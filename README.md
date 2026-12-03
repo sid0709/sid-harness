@@ -6,7 +6,7 @@
 Chromium 엔진, Gmail·MCP 연결은 이 라이브러리의 빌드 의존성이 아닙니다.
 
 Cargo 패키지 이름은 `sid-harness`, Rust 코드에서 사용하는 이름은 `sid_harness`입니다.
-현재 등록된 버전은 [crates.io의 0.1.0](https://crates.io/crates/sid-harness)입니다.
+현재 등록된 버전은 [crates.io의 0.1.1](https://crates.io/crates/sid-harness)입니다.
 Rust 1.96에서 빌드와 실행을 확인했습니다.
 원본 [라이선스](LICENSE)와 [제3자 고지](THIRD_PARTY.md)는 그대로 포함합니다.
 
@@ -36,7 +36,7 @@ crates.io에 올라간 버전은 다음처럼 사용합니다.
 
 ```toml
 [dependencies]
-sid-harness = "0.1.0"
+sid-harness = "0.1.1"
 ```
 
 같은 컴퓨터의 소스 트리를 직접 보려면 두 프로젝트가 같은 상위 디렉터리에 있을 때 다음을 사용합니다.
@@ -51,11 +51,11 @@ Rust 코드에서는 `use sid_harness::run::{Agent, Config};`처럼 가져옵니
 ### 로컬 패키지 만들기
 
 아래 명령은 `.crate` 파일을 만들고 별도의 예제 프로젝트에서 불러옵니다. 이 명령 자체는
-crates.io에 업로드하지 않습니다. 이미 공개된 버전은 위의 `sid-harness = "0.1.0"`으로 가져옵니다.
+crates.io에 업로드하지 않습니다. 이미 공개된 버전은 위의 `sid-harness = "0.1.1"`으로 가져옵니다.
 
 ```sh
 cargo package --locked --target-dir target
-tar -xzf target/package/sid-harness-0.1.0.crate -C examples/harness-consumer/vendor
+tar -xzf target/package/sid-harness-0.1.1.crate -C examples/harness-consumer/vendor
 cargo run --locked --manifest-path examples/harness-consumer/Cargo.toml
 ```
 
@@ -64,7 +64,7 @@ cargo run --locked --manifest-path examples/harness-consumer/Cargo.toml
 캐시에 있다면 각 Cargo 명령에 `--offline`을 추가할 수 있습니다.
 
 다른 프로젝트에서 아카이브를 사용하려면 그 프로젝트의 `vendor/`에 압축을 풀고,
-`Cargo.toml`의 경로를 `sid-harness = { path = "vendor/sid-harness-0.1.0" }`로 지정합니다.
+`Cargo.toml`의 경로를 `sid-harness = { path = "vendor/sid-harness-0.1.1" }`로 지정합니다.
 
 ## 유지보수와 테스트
 
@@ -78,23 +78,76 @@ cargo test --locked -- --skip scripts_see_every_document::no_driver_script_asks_
 원본 2.75.1에서도 Rust 1.96으로 실행 시 실패한 테스트 19개가 있으며, 패키지 분리 과정에서
 엔진이나 테스트 로직은 변경하지 않았습니다.
 
-## 브라우저와 모델 연결하기
+## 다른 브라우저에서 쓰는 법
 
-- **브라우저:** `sid_harness::ports::Browser`의 `observe`로 `Observation`을 반환하고, `act`로
-  받은 `Action`을 순서대로 수행하며 같은 ID가 담긴 `ActionResult`를 반환합니다. Chrome
-  확장을 쓴다면 Rust 백엔드의 어댑터가 이 두 요청을 사용자가 선택한 탭으로 전달하면 됩니다.
-  기본 `Image` 모드에서는 스크린샷 크기와 `viewport`가 일치해야 합니다. `Dom`은
-  `PageMap`을, Sid와 같은 `Hybrid`는 페이지 맵과 스크린샷을 넘깁니다.
-- **모델:** `Agent::new(Config::default(), model)`에 `Model` 구현을 넘깁니다. 네트워크 모델에는
-  `sid_harness::openrouter::{OpenRouter, UreqTransport}`를 쓸 수 있습니다. 기존 Sid처럼 별도의
-  판단 모델을 쓰려면 `with_decider`로 `Decider`를 연결합니다. 비동기 서버에서는 동기식인
-  이 호출들을 워커 스레드에서 실행하세요.
-- **실행:** `Agent::start(Task::new(goal), profile)`로 세션을 열고, 간단한 작업은
-  `sid_harness::run::drive(&agent, &id, &mut browser)`로 실행합니다. 앱에서 진행 상황, 질문,
-  승인 및 일시 정지를 처리하려면 `Agent::step`을 한 단계씩 호출하고 다음 관찰에 앞선
-  행동 결과를 담으세요. `NeedPerson`에서 멈췄다면 사용자가 필요한 조치를 완료한 뒤
-  `Agent::resume(&id)`를 호출하고 새 관찰로 이어갑니다. 세션이 끝나면 `Agent::end`로
-  정리합니다. 전체 구현 예제는 [`examples/fake_run.rs`](examples/fake_run.rs)에 있습니다.
+처음에는 `Config::default()`를 그대로 씁니다. 엔진의 정확도에 연결된 한계값이라, 문제를 보기 전에는 바꾸지 않습니다. 친구 프로젝트가 준비할 것은 브라우저와 모델 두 개입니다.
+
+```rust
+use sid_harness::ports::{Browser, Model};
+use sid_harness::profile::Profile;
+use sid_harness::run::{self, Agent, Config};
+use sid_harness::task::{Mode, Task};
+
+let agent = Agent::new(Config::default(), Box::new(model)).with_decider(Box::new(decider));
+let mut task = Task::new("주문서에서 이름을 입력하고 보내 줘.");
+task.mode = Mode::Hybrid;
+task.persistence.max_steps = 30;
+
+let id = agent.start(task, Profile::default());
+let step = run::drive(&agent, &id, &mut browser)?;
+agent.end(&id);
+```
+
+`step.status`는 `Working`, `Done`, `NeedPerson`, `Stuck` 중 하나입니다. `step.answer`가 페이지에서 읽은 결과이고, `step.actions`는 브라우저가 실행할 클릭·입력입니다.
+
+### 브라우저가 받을 값
+
+`Browser::observe`는 현재 화면의 `Observation`을 반환합니다.
+
+- `url`, `title`
+- `viewport`: 화면의 너비·높이·스크롤 위치. 스크린샷을 쓸 때 이미지 크기와 같아야 합니다.
+- `screenshot`: `data:image/jpeg;base64,...` 또는 `data:image/png;base64,...`
+- `page`: DOM이나 Hybrid 모드에서 제어 요소의 `PageMap`. 각 요소는 1번부터 번호, 역할, 이름, 화면 좌표를 가집니다.
+- `focus`: 지금 입력을 받는 요소. 입력이 도달했는지 엔진이 이 값으로 판단합니다.
+
+`Browser::act`는 엔진이 준 `Action` 배열을 순서대로 실행하고, 각 행동의 `id`를 그대로 넣은 `ActionResult`를 반환합니다. 행동의 `kind`는 `click`, `type`, `key`, `scroll`, `navigate`, `wait`입니다. 좌표는 모델이 본 화면의 픽셀입니다.
+
+`Mode::Image`는 스크린샷만, `Mode::Dom`은 페이지 맵만, `Mode::Hybrid`는 둘 다 사용합니다. Sid Browser와 같게 시작하려면 `Hybrid`를 씁니다.
+
+### 모델이 반환할 값
+
+`Model::complete`가 받는 `ModelRequest.messages`에는 엔진이 만든 화면 설명과 페이지 맵이 들어 있습니다. 반환하는 `ModelResponse.content`는 다음 형태의 JSON 문자열입니다.
+
+```json
+{
+  "status": "working",
+  "message": "이름을 입력합니다.",
+  "actions": [{ "kind": "click", "target": 3 }, { "kind": "type", "text": "Ada Lovelace" }]
+}
+```
+
+작업을 마치면 `status`를 `done`으로 하고, `answer`와 페이지에 실제로 있는 문장을 `source`에 넣습니다. 모델이 좌표를 직접 계산하기보다 DOM 모드에서는 `target`에 페이지 맵의 번호를 넣는 방식이 안전합니다. 엔진이 그 번호를 화면 좌표로 바꿉니다.
+
+OpenRouter를 그대로 쓰려면 `sid_harness::openrouter::OpenRouter::new(api_key, model, "https://openrouter.ai/api/v1", "none", Box::new(UreqTransport::default()))`를 모델로 넘깁니다. OpenAI 자체 API는 그 결과에 `.for_openai()`를 호출합니다.
+
+화면이 기대와 맞는지 검사하는 별도의 모델이 있으면 `Agent::with_decider`로 연결합니다. 이 모델은 계획을 세우지 않고 예·아니오로만 답합니다. 없으면 엔진이 구동 모델의 답만으로 진행합니다.
+
+### 처음부터 바꿀 설정
+
+| 값 | 기본값 | 의미 |
+|---|---|---|
+| `Task::new(goal)` | 없음 | 사람이 말한 지시. 목표를 여기에 적습니다. |
+| `task.mode` | `Image` | `Hybrid`를 권장합니다. |
+| `task.persistence.max_steps` | 150 | 한 작업의 최대 관찰 횟수입니다. |
+| `task.start_url` | 없음 | 현재 탭에서 시작합니다. 주소가 있으면 브라우저가 먼저 엽니다. |
+| `Config.max_actions` | 30 | 모델이 한 번에 계획할 수 있는 행동 수입니다. |
+| `Config.max_stale` | 6 | 화면이 이 횟수만큼 그대로면 막힌 것으로 종료합니다. |
+| `Config.done_confirm` | 0.7 | 검사 모델이 완료로 볼 최소 확률입니다. |
+| `Config.answer_waits` | false | 채팅으로 사용자 답을 기다릴 때 true로 둡니다. |
+
+진행 상황을 직접 보여 주려면 `drive` 대신 `agent.step(&id, observation)`을 한 번씩 호출합니다. 다음 관찰의 `results`에 직전 `step.actions`의 결과를 넣습니다. `NeedPerson`이면 사용자가 로그인이나 사람 확인을 끝낸 뒤 `agent.resume(&id)`를 호출하고 새 화면으로 이어갑니다. 작업이 끝나면 `agent.end(&id)`로 세션을 지웁니다.
+
+전체 호출 순서는 패키지에 포함된 [`examples/fake_run.rs`](examples/fake_run.rs)에 있습니다. Chrome으로 가격 읽기, 링크 열기, 주문서 작성을 실행하는 코드는 [`tests/browser_tasks.rs`](tests/browser_tasks.rs)에 있습니다.
 
 Gmail·Calendar·MCP 호출과 인증 토큰은 호스트의 도구 계층이 담당합니다. Sid 소스 체크아웃의
 `connect/`와 `runner/src/apps.rs`가 참고 구현입니다. `Task::new`의 스킬 목록은 비어
