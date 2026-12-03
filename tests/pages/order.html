@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Order</title>
+</head>
+<body style="margin: 40px; font: 20px sans-serif">
+  <h1>Order a kettle</h1>
+  <form id="order">
+    <p><label for="name">Full name</label><br><input id="name" aria-label="Full name" required></p>
+    <p><label for="email">Email</label><br><input id="email" type="email" aria-label="Email" required></p>
+    <p><button id="send" type="submit">Place order</button></p>
+  </form>
+  <p id="thanks" hidden></p>
+  <script>
+    document.getElementById('order').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const name = document.getElementById('name').value;
+      document.getElementById('order').hidden = true;
+      const thanks = document.getElementById('thanks');
+      thanks.hidden = false;
+      thanks.textContent = `Thank you, ${name}.`;
+      document.title = 'Sent';
+    });
+  </script>
+</body>
+</html>

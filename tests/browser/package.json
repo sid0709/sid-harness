@@ -1,0 +1,9 @@
+{
+  "name": "sid-harness-browser",
+  "private": true,
+  "type": "module",
+  "description": "A small Playwright Chromium used by the sid-harness browser tests.",
+  "dependencies": {
+    "playwright": "1.56.1"
+  }
+}

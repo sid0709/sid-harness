@@ -6,7 +6,8 @@
 Chromium 엔진, Gmail·MCP 연결은 이 라이브러리의 빌드 의존성이 아닙니다.
 
 Cargo 패키지 이름은 `sid-harness`, Rust 코드에서 사용하는 이름은 `sid_harness`입니다.
-패키지 버전은 `0.1.0`이고, Rust 1.96에서 빌드와 실행을 확인했습니다.
+현재 등록된 버전은 [crates.io의 0.1.0](https://crates.io/crates/sid-harness)입니다.
+Rust 1.96에서 빌드와 실행을 확인했습니다.
 원본 [라이선스](LICENSE)와 [제3자 고지](THIRD_PARTY.md)는 그대로 포함합니다.
 
 ## 빠른 시작
@@ -18,9 +19,27 @@ Cargo 패키지 이름은 `sid-harness`, Rust 코드에서 사용하는 이름�
 cargo run --locked --example fake_run
 ```
 
+## 브라우저와 함께 시험하기
+
+엔진이 실제 Chromium을 지시대로 움직이는 시험은 세 가지입니다. 상점에서 가격을 읽고, Docs 링크를 열어 제목을 읽고, 주문서에 이름과 이메일을 입력한 뒤 전송합니다. 모델은 시험용으로 페이지 내용을 읽고, 클릭과 입력은 컴퓨터에 설치된 Chrome이 수행합니다.
+
+```sh
+npm install --prefix tests/browser
+cargo test --locked --test browser_tasks -- --nocapture
+```
+
+각 시험은 `Done`과 페이지에서 읽은 문장으로 끝납니다. 이 명령은 API 키 없이 실행되며, Chrome과 Node.js가 필요합니다.
+
 ## 다른 프로젝트에서 가져오기
 
-두 프로젝트가 같은 상위 디렉터리에 있다면, 사용하는 프로젝트의 `Cargo.toml`에 추가합니다.
+crates.io에 올라간 버전은 다음처럼 사용합니다.
+
+```toml
+[dependencies]
+sid-harness = "0.1.0"
+```
+
+같은 컴퓨터의 소스 트리를 직접 보려면 두 프로젝트가 같은 상위 디렉터리에 있을 때 다음을 사용합니다.
 
 ```toml
 [dependencies]
@@ -31,8 +50,8 @@ Rust 코드에서는 `use sid_harness::run::{Agent, Config};`처럼 가져옵니
 
 ### 로컬 패키지 만들기
 
-아래 명령은 `.crate` 파일을 만들고 별도의 예제 프로젝트에서 불러옵니다. crates.io에는
-업로드하지 않습니다.
+아래 명령은 `.crate` 파일을 만들고 별도의 예제 프로젝트에서 불러옵니다. 이 명령 자체는
+crates.io에 업로드하지 않습니다. 이미 공개된 버전은 위의 `sid-harness = "0.1.0"`으로 가져옵니다.
 
 ```sh
 cargo package --locked --target-dir target
