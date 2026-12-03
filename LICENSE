@@ -1,0 +1,56 @@
+Sid Browser Proprietary License
+
+Copyright (c) 2026 sid0709. All rights reserved.
+
+This license covers Sid Browser and everything in this repository that is not listed in THIRD_PARTY.md
+as the work of others: the source code, the engine's patches and files, the scripts, the documentation,
+the designs, the names, the icons and the logos (together, the "Software"). The holder of the copyright
+above is called the "Licensor".
+
+1. Proprietary software. The Software is not open source and is not free software. It is licensed, not
+   sold. The Licensor keeps all rights, title and interest in the Software, including every copyright,
+   trademark and other intellectual property right in it. No right is granted except as this license
+   says.
+
+2. The source code. No one may use, copy, modify, merge, translate, publish, distribute, sublicense,
+   sell, rent, lease or lend the source code of the Software, or make works based on it, in whole or in
+   part, without a written agreement signed by the Licensor. Access to this repository is not such an
+   agreement and grants no license.
+
+3. The application. A person or organization may install and run the official builds of Sid Browser
+   that the Licensor publishes only under the terms the Licensor grants for them (an end-user license,
+   a subscription, or another written agreement). Commercial use of the Software, including use inside a
+   business, resale, bundling with another product, or offering it as a service, requires a commercial
+   license from the Licensor.
+
+4. Restrictions. Unless a written agreement with the Licensor allows it, no one may:
+   (a) reverse engineer, decompile or disassemble the Software, except as far as applicable law
+       allows it despite this restriction;
+   (b) remove, change or hide any notice of copyright, trademark or license in the Software;
+   (c) get around any licensing, signing or update check of the Software;
+   (d) use the Software, or any part of it, to build a product or service that competes with it.
+
+5. Third-party components. Parts of the Software come from others, including Chromium and the Chromium
+   Embedded Framework, and the material listed in THIRD_PARTY.md. Those parts stay under their own
+   licenses, which govern them as far as they apply, and nothing in this license limits a right those
+   licenses grant.
+
+6. Contributions. A contribution to the Software made by anyone other than the Licensor is licensed to
+   the Licensor, for any purpose and without charge, under the terms of the contribution agreement with
+   the Licensor, or, without one, with every right needed to use, change, license and sell it as part
+   of the Software.
+
+7. No warranty. The Software is provided "as is", without warranty of any kind, express or implied,
+   including the warranties of merchantability, fitness for a particular purpose and non-infringement,
+   except where a written agreement with the Licensor says otherwise.
+
+8. Limitation of liability. As far as the law allows, the Licensor is not liable for any claim, damages
+   or other liability, whether in contract, tort or otherwise, arising from, out of or in connection
+   with the Software or its use, except where a written agreement with the Licensor says otherwise.
+
+9. Termination. Any right granted to use the Software ends at once, without notice, if its terms or
+   this license are broken. On termination, all copies of the Software in the user's possession are to
+   be deleted.
+
+For a commercial license, or any permission this license does not give, contact the Licensor through
+https://github.com/sid0709.

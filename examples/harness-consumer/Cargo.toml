@@ -1,0 +1,8 @@
+[package]
+name = "sid-harness-consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sid-harness = { path = "vendor/sid-harness-0.1.0" }

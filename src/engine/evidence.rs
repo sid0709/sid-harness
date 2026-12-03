@@ -1,0 +1,238 @@
+//! Where the lines an answer was read from are found, among the pages the run saw.
+//!
+//! A run keeps the map of each page it looked at (`Session::seen_pages`, a bounded ledger), beside the pages it read out of sight
+//! and the maps of its tabs. A line the model quotes as its source is searched for in all of them, by the words it shares with
+//! a node's words: the search finds the lines that may be the quoted one, with the lines beside them, and no more. Whether such a
+//! line says what the quote says is the decision model's to say (`Agent::source_supported`); no word of a page is compared here
+//! with a word of the quote to decide that it does. The quote may be written as the page says it, as a line of the map
+//! (`clickable "4.7"`), or as a line out of sight in the map (`role "name"`): the words it shares are what is searched.
+
+use std::collections::BTreeSet;
+
+use crate::observe::{Observation, ReadPage, without_fragment};
+use crate::page::PageMap;
+use crate::session::Session;
+
+/// The pages kept in the ledger of what the run looked at.
+pub const MAX_SEEN_PAGES: usize = 12;
+/// The most candidate lines a quote is put to the decision model with.
+pub const MAX_CANDIDATES: usize = 3;
+/// The share of a quote's words a node must hold to be a candidate for it.
+const MIN_SHARE: f64 = 0.34;
+/// The most characters of a candidate line, with its neighbours.
+const MAX_LINE_CHARS: usize = 320;
+
+/// A page a quote may be found in.
+pub enum Pages<'a> {
+    Map(&'a PageMap),
+    /// The words of a page read as a document (`ReadPage::text`).
+    Words(&'a str),
+}
+
+/// A page of the run and where it is.
+pub struct Seen<'a> {
+    pub url: String,
+    pub pages: Pages<'a>,
+    /// Whether it is the page in view.
+    pub here: bool,
+}
+
+/// A line that may be the one a quote was read from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Located {
+    pub url: String,
+    /// The node the line is on the map of, for a page that was mapped.
+    pub node: Option<u32>,
+    /// The line, with the lines beside it on the page.
+    pub line: String,
+    pub here: bool,
+    /// The share of the quote's words the line holds.
+    pub share: f64,
+}
+
+/// The words of a text, lowercase, as a set; the words of a script that writes none apart (Chinese, Japanese) as their pairs of
+/// characters, so that a quote in one can still share something with a line.
+fn words_of(text: &str) -> BTreeSet<String> {
+    let lower = text.to_lowercase();
+    let mut out = BTreeSet::new();
+    for word in lower.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()) {
+        if word.is_ascii() {
+            out.insert(word.to_string());
+            continue;
+        }
+        let chars: Vec<char> = word.chars().collect();
+        if chars.len() < 2 {
+            out.insert(word.to_string());
+        } else {
+            for pair in chars.windows(2) {
+                out.insert(pair.iter().collect());
+            }
+        }
+    }
+    out
+}
+
+/// The share of the `wanted` words that `have` holds.
+fn share_of(wanted: &BTreeSet<String>, have: &BTreeSet<String>) -> f64 {
+    if wanted.is_empty() || have.is_empty() {
+        return 0.0;
+    }
+    wanted.intersection(have).count() as f64 / wanted.len() as f64
+}
+
+/// The pages of the run a quote is looked for in, the one in view first, then the ledger of pages looked at, the pages read out
+/// of sight (the newest first) and the maps of the other tabs.
+pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> Vec<Seen<'a>> {
+    let here_url = without_fragment(&obs.url).to_string();
+    let mut out = vec![Seen { url: here_url.clone(), pages: Pages::Map(page), here: true }];
+    let kept = |read: &'a ReadPage, out: &mut Vec<Seen<'a>>| {
+        let url = without_fragment(if read.url.is_empty() { &read.asked } else { &read.url }).to_string();
+        if url == here_url && read.page.is_some() {
+            return;
+        }
+        if let Some(page) = &read.page {
+            out.push(Seen { url, pages: Pages::Map(page), here: false });
+        } else if !read.text.is_empty() {
+            out.push(Seen { url, pages: Pages::Words(&read.text), here: false });
+        }
+    };
+    for read in s.read_pages.iter().rev() {
+        kept(read, &mut out);
+    }
+    for read in s.seen_pages.iter().rev() {
+        kept(read, &mut out);
+    }
+    for (number, read) in s.tab_maps.iter().rev() {
+        if Some(*number) != obs.tab_here() {
+            kept(read, &mut out);
+        }
+    }
+    out
+}
+
+/// The lines of the pages that may be the quote: the nodes (or lines of a document) that hold at least `MIN_SHARE` of its words,
+/// the best first and the page in view before another when they are alike, each with the lines beside it. Nothing for a quote with
+/// no words. This is a search; what it finds is not taken for an answer.
+pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
+    let wanted = words_of(&crate::page::squeeze(quote));
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let mut all: Vec<Located> = Vec::new();
+    for source in seen {
+        match &source.pages {
+            Pages::Map(page) => {
+                for (at, node) in page.nodes.iter().enumerate() {
+                    if node.name.is_empty() && node.value.is_empty() {
+                        continue;
+                    }
+                    let share = share_of(&wanted, &words_of(&format!("{} {}", node.name, node.value)));
+                    if share < MIN_SHARE {
+                        continue;
+                    }
+                    let near: Vec<String> = (at.saturating_sub(1)..=(at + 1).min(page.nodes.len() - 1)).map(|k| page.nodes[k].plain_line()).collect();
+                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, share });
+                }
+            }
+            Pages::Words(text) => {
+                let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+                for (at, line) in lines.iter().enumerate() {
+                    let share = share_of(&wanted, &words_of(line));
+                    if share < MIN_SHARE {
+                        continue;
+                    }
+                    let near = lines[at.saturating_sub(1)..=(at + 1).min(lines.len() - 1)].join(" | ");
+                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, share });
+                }
+            }
+        }
+    }
+    all.sort_by(|a, b| b.share.partial_cmp(&a.share).unwrap_or(std::cmp::Ordering::Equal).then(b.here.cmp(&a.here)));
+    let mut kept: Vec<Located> = Vec::new();
+    for found in all {
+        if kept.iter().any(|have| have.url == found.url && have.node == found.node && have.line == found.line) {
+            continue;
+        }
+        kept.push(found);
+        if kept.len() == MAX_CANDIDATES {
+            break;
+        }
+    }
+    kept
+}
+
+impl Session {
+    /// Keeps the map of the page this look is of in the ledger of what the run looked at, a page seen again replacing its map, the
+    /// newest `MAX_SEEN_PAGES` of them. Nothing for a look with no map.
+    pub(crate) fn keep_page_seen(&mut self, obs: &Observation) {
+        let Some(page) = obs.page.as_ref() else { return };
+        let url = without_fragment(&obs.url).to_string();
+        self.seen_pages.retain(|read| without_fragment(&read.url) != url);
+        self.seen_pages.push(ReadPage { asked: obs.url.clone(), url: obs.url.clone(), title: obs.title.clone(), page: Some(page.clone()), ..Default::default() });
+        let over = self.seen_pages.len().saturating_sub(MAX_SEEN_PAGES);
+        self.seen_pages.drain(..over);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::page::PageNode;
+
+    fn node(id: u32, role: &str, name: &str) -> PageNode {
+        PageNode { id, role: role.into(), name: name.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_quote_is_found_by_the_words_it_shares_however_it_is_written() {
+        let page = PageMap { nodes: vec![node(1, "heading", "Simple Pancake Stack"), node(2, "text", "Total time: 2 hrs 15 mins"), node(3, "clickable", "4.7"), node(4, "text", "Ratings")] };
+        let seen = vec![Seen { url: "https://shop.test/recipe".into(), pages: Pages::Map(&page), here: true }];
+        // The words as the page has them.
+        let found = locate("Total time: 2 hrs 15 mins", &seen);
+        assert_eq!(found[0].node, Some(2));
+        assert!(found[0].line.contains("Simple Pancake Stack") && found[0].line.contains("Total time"), "{}", found[0].line);
+        // A line as the map writes a node out of sight, which the page's own words do not include.
+        let found = locate("clickable \"4.7\"", &seen);
+        assert_eq!(found[0].node, Some(3));
+        // A quote that shares no word with any line finds nothing.
+        assert!(locate("Shipping and returns policy", &seen).is_empty());
+    }
+
+    #[test]
+    fn the_page_in_view_comes_before_another_page_that_holds_the_line_as_well() {
+        let here = PageMap { nodes: vec![node(1, "text", "Open 9:00 to 17:00")] };
+        let other = PageMap { nodes: vec![node(7, "text", "Open 9:00 to 17:00")] };
+        let seen = vec![Seen { url: "https://a.test/".into(), pages: Pages::Map(&here), here: true }, Seen { url: "https://b.test/".into(), pages: Pages::Map(&other), here: false }];
+        let found = locate("Open 9:00 to 17:00", &seen);
+        assert_eq!((found[0].url.as_str(), found[0].here), ("https://a.test/", true));
+        assert_eq!(found[1].url, "https://b.test/");
+    }
+
+    #[test]
+    fn a_document_read_as_words_is_searched_by_its_lines_and_a_script_without_spaces_by_pairs_of_characters() {
+        let seen = vec![Seen { url: "https://docs.test/a.pdf".into(), pages: Pages::Words("Annual report\nRevenue grew 12% in 2023\nOutlook"), here: false }];
+        let found = locate("Revenue grew 12% in 2023", &seen);
+        assert_eq!(found[0].node, None);
+        assert!(found[0].line.contains("Annual report") && found[0].line.contains("Outlook"), "{}", found[0].line);
+        let page = PageMap { nodes: vec![node(1, "text", "営業時間は午前九時から午後五時まで")] };
+        let seen = vec![Seen { url: "https://jp.test/".into(), pages: Pages::Map(&page), here: true }];
+        assert_eq!(locate("午前九時から", &seen)[0].node, Some(1));
+    }
+
+    #[test]
+    fn the_ledger_keeps_the_newest_pages_and_one_map_for_a_page_seen_again() {
+        let mut s = Session::new(crate::task::Task::new("x"), crate::profile::Profile::default());
+        for n in 0..(MAX_SEEN_PAGES + 3) {
+            let mut obs = Observation { url: format!("https://p.test/{n}#top"), ..Default::default() };
+            obs.page = Some(PageMap { nodes: vec![node(1, "text", &format!("page {n}"))] });
+            s.keep_page_seen(&obs);
+        }
+        assert_eq!(s.seen_pages.len(), MAX_SEEN_PAGES);
+        assert!(s.seen_pages[0].url.ends_with("/3#top"));
+        let mut again = Observation { url: "https://p.test/5#other".into(), ..Default::default() };
+        again.page = Some(PageMap { nodes: vec![node(1, "text", "page five, again")] });
+        s.keep_page_seen(&again);
+        assert_eq!(s.seen_pages.len(), MAX_SEEN_PAGES);
+        assert!(s.seen_pages.last().unwrap().url.ends_with("/5#other"));
+    }
+}
