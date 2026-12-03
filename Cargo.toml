@@ -5,8 +5,8 @@ edition = "2024"
 description = "A general-purpose agent harness: observe, plan, act, verify."
 license-file = "LICENSE"
 readme = "README.md"
+repository = "https://github.com/sid0709/sid-harness"
 homepage = "https://github.com/sid0709/sid-browser"
-publish = false
 
 [dependencies]
 base64 = "0.23.1"
