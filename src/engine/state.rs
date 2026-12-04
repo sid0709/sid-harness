@@ -75,6 +75,10 @@ pub struct RunState {
     /// The names of the skills the run read (`skill`), in order, so that a run taken up again keeps the count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills_read: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_events: Vec<crate::resource::ResourceEvent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_verified_milestone: Option<u32>,
     /// What the person said to the questions that asked leave to enter a vault detail, by key,
     /// and the keys already asked about.
     #[serde(default)]
@@ -220,6 +224,8 @@ impl RunState {
             last_stop: s.last_stop.clone(),
             recalled: s.recalled.clone(),
             skills_read: s.skills_read.clone(),
+            resource_events: s.resource_events.clone(),
+            tool_verified_milestone: s.tool_verified_milestone,
             vault_leave: s.vault_leave.clone(),
             vault_asked: s.vault_asked.iter().cloned().collect(),
             folds_total: s.folds_total,
@@ -288,6 +294,8 @@ impl Session {
         self.last_stop = state.last_stop;
         self.recalled = state.recalled;
         self.skills_read = state.skills_read;
+        self.resource_events = state.resource_events;
+        self.tool_verified_milestone = state.tool_verified_milestone;
         self.vault_leave = state.vault_leave;
         self.vault_asked = state.vault_asked.into_iter().collect();
         self.folds_total = state.folds_total;

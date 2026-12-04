@@ -90,17 +90,25 @@ pub struct Milestones {
     /// meanwhile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub halted: bool,
+    /// The current host can run connected tools during the mission.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub integrated_apps: bool,
 }
 
 impl Milestones {
     /// The plan as the intake wrote it: its first stage of the browser in progress, the rest waiting.
     pub fn of(plan: &[Milestone]) -> Self {
+        Self::with_tools(plan, false)
+    }
+
+    /// Creates a plan whose connected stages advance in order when tool I/O is available.
+    pub fn with_tools(plan: &[Milestone], integrated_apps: bool) -> Self {
         let items = plan
             .iter()
             .enumerate()
             .map(|(at, stage)| Item { id: at as u32 + 1, title: stage.title.clone(), done_when: stage.done_when.clone(), by: stage.by, state: State::Waiting, result: String::new(), sent_back: 0 })
             .collect();
-        let mut milestones = Milestones { items, why: String::new(), halted: false };
+        let mut milestones = Milestones { items, why: String::new(), halted: false, integrated_apps };
         milestones.advance();
         milestones
     }
@@ -148,7 +156,7 @@ impl Milestones {
         if self.halted || self.items.iter().any(|item| item.state == State::Now) {
             return;
         }
-        if let Some(next) = self.items.iter_mut().find(|item| item.state == State::Waiting && item.by == By::Browser) {
+        if let Some(next) = self.items.iter_mut().find(|item| item.state == State::Waiting && (self.integrated_apps || item.by == By::Browser)) {
             next.state = State::Now;
         }
     }
@@ -217,7 +225,8 @@ impl Milestones {
             let number = at + 1;
             let found = if item.result.is_empty() { String::new() } else { format!(" Result: {}", item.result) };
             let line = match (item.by, item.state) {
-                (By::Apps, _) => format!("{number}. after the run, by the connected apps: {}", item.title),
+                (By::Apps, _) if !self.integrated_apps => format!("{number}. after the run, by the connected apps: {}", item.title),
+                (By::Apps, State::Now) => format!("{number}. now, use a connected tool: {}. Done when: {}", item.title, item.done_when),
                 (_, State::Now) => format!("{number}. now: {}. Done when: {}", item.title, item.done_when),
                 (_, State::Done) => format!("{number}. done: {}.{found}", item.title),
                 (_, State::Failed) => format!("{number}. failed: {}.{found}", item.title),
@@ -236,6 +245,27 @@ impl Milestones {
 }
 
 impl Agent {
+    pub(crate) fn update_milestone(&self, s: &mut Session, obs: &Observation, report: &MilestoneReport, status: crate::run::Status) {
+        let Some(stage) = s.milestones.now().filter(|_| !s.task.milestones.is_empty()) else {
+            return;
+        };
+        let connected = stage.by == By::Apps;
+        if connected && report.reached() == Some(true) && s.tool_verified_milestone != Some(stage.id) {
+            s.notes.push("This connected stage needs a successful tool call before it can be marked done.".into());
+            return;
+        }
+        if let Some(id) = s.milestones.report(report) && status == crate::run::Status::Working {
+            if report.reached() == Some(true) {
+                if !connected {
+                    self.check_stage(s, obs, id);
+                }
+            } else {
+                let why = format!("Milestone {} failed: {}", s.milestones.number_of(id), report.result.trim());
+                self.start_replan(s, why, true, &obs.url, &obs.title);
+            }
+        }
+    }
+
     /// Has the decision model look, on a thread of its own, at whether the page shows the stage the model just said was
     /// done; the next stage is "now" already. The answer is taken in before the next look (`settle_stage`), or before a plan
     /// that commits something goes out. No checker, or one that failed this run: the model's word.

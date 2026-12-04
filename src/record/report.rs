@@ -68,6 +68,8 @@ pub struct Report {
     /// The names of the skills the run read (`skill.rs`), so that a run's trace says which ones it used.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resource_events: Vec<crate::resource::ResourceEvent>,
     /// What the run learned of how to work a kind of control on the site (`recipes.rs`), to be
     /// merged into what the person's data folder keeps.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -109,6 +111,7 @@ impl Session {
             source_pages: self.source_pages.clone(),
             recalled: self.recalled.clone(),
             skills: self.skills_read.clone(),
+            resource_events: self.resource_events.clone(),
             recipes: self.recipes_learned.clone(),
             plans: self.plans_learned.clone(),
             folded: self.folds_total,

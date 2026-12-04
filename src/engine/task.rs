@@ -5,6 +5,7 @@
 //! an account if you must", "do not stop unless you have to") lives here as numbers and lists the
 //! gates read, so the run keeps the promise whether or not the model remembers it.
 
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -103,6 +104,8 @@ pub struct Task {
     /// it, and its text comes with a look only when the model asks for it with a `skill` action. Fixed for the whole run, like the
     /// rest of what the standing instruction holds, so that the prompt the provider caches is the same at every step.
     pub skills: Vec<crate::skill::Skill>,
+    /// Connected tools made available by the host for this run.
+    pub tools: Vec<crate::tools::Tool>,
 }
 
 /// One stage of a task: what it is called for the person, what shows it done, and who does it.
@@ -199,6 +202,7 @@ impl Task {
             language: String::new(),
             tabs: false,
             skills: Vec::new(),
+            tools: Vec::new(),
         }
     }
 
@@ -481,36 +485,4 @@ pub enum Allowance {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_kind_not_listed_follows_the_mode_and_a_kind_listed_stays_as_listed() {
-        assert_eq!(Task::new("apply").allowance(Irreversible::Attest), Allowance::Ask);
-        let auto = Task::new("apply").allow(Irreversible::Delete, Allowance::Never).with_autonomy(Autonomy::Auto);
-        assert_eq!(auto.allowance(Irreversible::Attest), Allowance::Auto);
-        assert_eq!(auto.allowance(Irreversible::Pay), Allowance::Auto);
-        assert_eq!(auto.allowance(Irreversible::Delete), Allowance::Never);
-        // Auto mode stops only for what a person alone can do; ask mode also for a decision.
-        assert_eq!(auto.persistence.stop_for, Persistence::relentless().stop_for);
-        assert!(!auto.may_stop_for(StopReason::Decision));
-        assert!(Task::new("apply").may_stop_for(StopReason::Decision));
-        // A person who takes no part is not asked for a detail they have: the run leaves the field. Ask mode still asks.
-        assert!(!auto.may_stop_for(StopReason::MissingDetail));
-        assert!(Task::new("apply").may_stop_for(StopReason::MissingDetail));
-        assert_eq!(Autonomy::of(" Auto "), Some(Autonomy::Auto));
-        assert_eq!(Autonomy::of("whatever"), None);
-    }
-
-    #[test]
-    fn a_yes_kept_for_a_site_lets_an_ask_go_there_and_a_never_stays_never() {
-        let mut task = Task::new("apply");
-        task.grants.remember("https://acme.myworkdayjobs.com/apply", "", Irreversible::Attest, "2026-10-27", "apply");
-        let (other, elsewhere) = ("https://other.myworkdayjobs.com/x", "https://other.example.com/x");
-        assert_eq!(task.allowance_on(other, other, Irreversible::Attest), Allowance::Auto);
-        assert_eq!(task.allowance_on(elsewhere, elsewhere, Irreversible::Attest), Allowance::Ask);
-        assert_eq!(task.allowance_on(other, other, Irreversible::Pay), Allowance::Ask);
-        let task = task.allow(Irreversible::Attest, Allowance::Never);
-        assert_eq!(task.allowance_on(other, other, Irreversible::Attest), Allowance::Never);
-    }
-}
+mod tests;

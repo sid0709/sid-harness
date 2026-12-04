@@ -1,0 +1,232 @@
+use super::*;
+use super::codec::{ANTHROPIC_MAX_UNIONS, unions};
+use crate::ports::Message;
+
+#[test]
+fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
+    let request = ModelRequest {
+        messages: vec![
+            Message { role: Role::System, text: "rules".into(), images: vec![], cache: true },
+            Message { role: Role::User, text: "look".into(), images: vec!["data:image/png;base64,x".into()], cache: false },
+        ],
+        schema_name: "step".into(),
+        schema: json!({"type": "object"}),
+    };
+    let body = build_body("openai/gpt-x", "low", &request);
+    let system = &body["messages"][0];
+    assert_eq!(system["content"][0]["cache_control"]["type"], "ephemeral");
+    assert_eq!(body["messages"][1]["content"][1]["image_url"]["url"], "data:image/png;base64,x");
+    assert_eq!(body["response_format"]["json_schema"]["strict"], true);
+    assert_eq!(body["reasoning"]["effort"], "low");
+    assert_eq!(body["usage"]["include"], true);
+}
+
+#[test]
+fn claude_is_given_a_schema_with_many_unions_in_words_and_a_small_one_strictly() {
+    let request = |schema: Value| ModelRequest {
+        messages: vec![
+            Message { role: Role::System, text: "rules".into(), images: vec![], cache: true },
+            Message { role: Role::User, text: "look".into(), images: vec![], cache: false },
+        ],
+        schema_name: "step".into(),
+        schema,
+    };
+    let step = crate::llm::model::reply_schema_for(true, true, true, true, &crate::vault::Vault::default(), true);
+    assert!(unions(&step) > ANTHROPIC_MAX_UNIONS);
+    let body = build_body("anthropic/claude-haiku-5.5", "", &request(step.clone()));
+    assert!(body.get("response_format").is_none());
+    let system = body["messages"][0]["content"][0]["text"].as_str().unwrap();
+    assert!(system.starts_with("rules\n\nReply with only the JSON object") && system.ends_with(&step.to_string()), "{system}");
+    assert_eq!(body["messages"][0]["content"][0]["cache_control"]["type"], "ephemeral");
+    assert_eq!(body["messages"][1]["content"], "look");
+    // The same schema goes to OpenAI strictly, and a small one to Claude too.
+    assert_eq!(build_body("openai/gpt-x", "", &request(step))["response_format"]["json_schema"]["strict"], true);
+    let small = build_body("anthropic/claude-haiku-5.5", "", &request(crate::history::summary::schema()));
+    assert_eq!(small["response_format"]["json_schema"]["strict"], true);
+    assert_eq!(small["messages"][0]["content"][0]["text"], "rules");
+}
+
+#[test]
+fn the_openai_body_drops_what_only_openrouter_takes() {
+    let request = ModelRequest {
+        messages: vec![Message { role: Role::System, text: "rules".into(), images: vec![], cache: true }],
+        schema_name: "step".into(),
+        schema: json!({"type": "object"}),
+    };
+    let body = build_openai_body("openai/gpt-x", "low", &request);
+    assert_eq!(body["model"], "gpt-x");
+    assert_eq!(body["reasoning_effort"], "low");
+    assert!(body.get("usage").is_none() && body.get("reasoning").is_none());
+    assert!(body["messages"][0]["content"][0].get("cache_control").is_none());
+    assert_eq!(body["response_format"]["json_schema"]["strict"], true);
+}
+
+#[test]
+fn a_good_response_reads_content_and_usage() {
+    let payload = r#"{"model":"openai/gpt-x","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],
+        "usage":{"prompt_tokens":1200,"completion_tokens":40,"cost":0.004,"prompt_tokens_details":{"cached_tokens":1000}}}"#;
+    let got = parse_response(200, payload).unwrap();
+    assert_eq!(got.content, "{}");
+    assert_eq!(got.finish_reason, "stop");
+    assert_eq!(got.usage.input_tokens, 1200);
+    assert_eq!(got.usage.cached_tokens, 1000);
+    assert_eq!(got.usage.cost, 0.004);
+}
+
+#[test]
+fn errors_carry_the_kind_that_decides_a_retry() {
+    assert_eq!(parse_response(429, r#"{"error":{"message":"slow down"}}"#).unwrap_err().kind, ErrorKind::RateLimited);
+    assert_eq!(parse_response(400, r#"{"error":{"message":"bad"}}"#).unwrap_err().kind, ErrorKind::BadRequest);
+    assert_eq!(parse_response(503, "").unwrap_err().kind, ErrorKind::Server);
+    // A failure OpenRouter reports with 200 and an error code.
+    let in_body = parse_response(200, r#"{"error":{"message":"no credits","code":402}}"#).unwrap_err();
+    assert_eq!(in_body.kind, ErrorKind::BadRequest);
+    assert!(in_body.message.contains("402"));
+    // Credits that the requests in flight use up come back when those settle: a wait, like a rate limit.
+    let in_flight = r#"{"error":{"message":"This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits."}}"#;
+    assert_eq!(parse_response(402, in_flight).unwrap_err().kind, ErrorKind::RateLimited);
+    assert_eq!(parse_response(402, r#"{"error":{"message":"Insufficient credits. Add more using https://openrouter.ai/settings/credits"}}"#).unwrap_err().kind, ErrorKind::BadRequest);
+}
+
+#[test]
+fn a_providers_refusal_says_the_providers_reason() {
+    let raw = r#"{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Schema is too complex\"}}"#;
+    let payload = format!(r#"{{"error":{{"message":"Provider returned error","code":400,"metadata":{{"raw":"{raw}","provider_name":"Anthropic"}}}}}}"#);
+    let got = parse_response(400, &payload).unwrap_err();
+    assert_eq!(got.message, "model request failed (400): Provider returned error (Anthropic: Schema is too complex)");
+    // Without a raw reason the message is OpenRouter's own.
+    assert_eq!(parse_response(400, r#"{"error":{"message":"bad"}}"#).unwrap_err().message, "model request failed (400): bad");
+}
+
+#[test]
+fn complete_retries_a_server_failure_then_succeeds() {
+    use std::sync::Mutex;
+    struct Flaky(Mutex<u32>);
+    impl Transport for Flaky {
+        fn post(&self, _url: &str, _bearer: &str, _body: &[u8]) -> Result<HttpResponse, Error> {
+            let mut n = self.0.lock().unwrap();
+            *n += 1;
+            let status = if *n < 2 { 503 } else { 200 };
+            Ok(HttpResponse { status, body: r#"{"choices":[{"message":{"content":"{}"}}]}"#.to_string(), retry_after: None })
+        }
+    }
+    let client = OpenRouter::new("key", "openai/gpt-x", "https://openrouter.test/api/v1", "", Box::new(Flaky(Mutex::new(0))));
+    let got = client.complete(ModelRequest { schema: Value::Null, ..Default::default() }).unwrap();
+    assert_eq!(got.content, "{}");
+    assert_eq!(got.attempts, 2);
+}
+
+/// A request with no answer within the hedge is sent again beside itself, and the first answer
+/// is taken: the slow one is let go.
+#[test]
+fn a_call_with_no_answer_in_time_is_sent_again_and_the_first_answer_is_taken() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct SlowFirst(Arc<AtomicUsize>);
+    impl Transport for SlowFirst {
+        fn post(&self, _url: &str, _bearer: &str, _body: &[u8]) -> Result<HttpResponse, Error> {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Ok(HttpResponse { status: 200, body: r#"{"choices":[{"message":{"content":"{}"}}]}"#.to_string(), retry_after: None })
+        }
+    }
+    let sent = Arc::new(AtomicUsize::new(0));
+    let client = OpenRouter::new("key", "openai/gpt-x", "https://openrouter.test/api/v1", "", Box::new(SlowFirst(sent.clone()))).with_hedge(Some(Duration::from_millis(50)));
+    let started = Instant::now();
+    let got = client.complete(ModelRequest { schema: Value::Null, ..Default::default() }).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    assert_eq!(got.content, "{}");
+    assert_eq!(got.attempts, 1);
+    assert_eq!(sent.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_model_that_always_reasons_is_asked_for_the_least_effort_after_it_refuses_none() {
+    use std::sync::Mutex;
+    struct Mandatory(Arc<Mutex<Vec<String>>>);
+    impl Transport for Mandatory {
+        fn post(&self, _url: &str, _bearer: &str, body: &[u8]) -> Result<HttpResponse, Error> {
+            let body: Value = serde_json::from_slice(body).unwrap();
+            let effort = body["reasoning"]["effort"].as_str().unwrap_or("").to_string();
+            self.0.lock().unwrap().push(effort.clone());
+            Ok(if effort == "none" {
+                HttpResponse { status: 400, body: r#"{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}"#.to_string(), retry_after: None }
+            } else {
+                HttpResponse { status: 200, body: r#"{"choices":[{"message":{"content":"{}"}}]}"#.to_string(), retry_after: None }
+            })
+        }
+    }
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let client = OpenRouter::new("key", "openai/gpt-x-pro", "https://openrouter.test/api/v1", "none", Box::new(Mandatory(sent.clone()))).with_hedge(None);
+    assert_eq!(client.complete(ModelRequest { schema: Value::Null, ..Default::default() }).unwrap().content, "{}");
+    assert_eq!(client.complete(ModelRequest { schema: Value::Null, ..Default::default() }).unwrap().content, "{}");
+    assert_eq!(*sent.lock().unwrap(), vec!["none", "low", "low"]);
+    // A refusal of another kind is not taken for it.
+    assert!(reasoning_required("model request failed (400): Reasoning is mandatory for this endpoint and cannot be disabled."));
+    assert!(!reasoning_required("model request failed (400): Reasoning is not supported for this model"));
+}
+
+#[test]
+fn the_pages_a_searching_model_cited_are_read_off_its_annotations() {
+    let body = r#"{"model":"perplexity/sonar","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"20 seats[1]","annotations":[
+        {"type":"url_citation","url_citation":{"url":"https://library.example/visit/rooms.html","title":"Reading rooms","start_index":0,"end_index":0}},
+        {"type":"url_citation","url_citation":{"url":"https://library.example/visit/rooms.html","title":"again"}},
+        {"type":"url_citation","url_citation":{"url":"https://example.com/b","title":"B","content":"Main room 20 seats"}},
+        {"type":"file","file":{}}]}}],"usage":{"prompt_tokens":15,"completion_tokens":188,"cost":0.0052}}"#;
+    let got = parse_response(200, body).unwrap();
+    assert_eq!(got.citations.iter().map(|hit| hit.url.as_str()).collect::<Vec<_>>(), vec!["https://library.example/visit/rooms.html", "https://example.com/b"]);
+    assert_eq!(got.citations[0].title, "Reading rooms");
+    assert_eq!(got.citations[1].text, "Main room 20 seats");
+    assert!(parse_response(200, r#"{"choices":[{"message":{"content":"x"}}]}"#).unwrap().citations.is_empty());
+}
+
+/// Answers a stream of chunks, as OpenRouter does for a model that searched the web.
+struct Chunks(Vec<&'static str>);
+
+impl Transport for Chunks {
+    fn post(&self, _url: &str, _bearer: &str, _body: &[u8]) -> Result<HttpResponse, Error> {
+        unreachable!("a streamed call posts a stream")
+    }
+    fn post_stream(&self, _url: &str, _bearer: &str, body: &[u8], on_line: &mut dyn FnMut(&str)) -> Result<HttpResponse, Error> {
+        assert_eq!(serde_json::from_slice::<Value>(body).unwrap()["stream"], true);
+        self.0.iter().for_each(|line| on_line(line));
+        Ok(HttpResponse { status: 200, body: String::new(), retry_after: None })
+    }
+}
+
+#[test]
+fn a_streamed_answer_is_handed_over_as_it_grows_and_read_like_a_whole_one() {
+    let client = OpenRouter::new(
+        "key",
+        "perplexity/sonar",
+        "https://openrouter.test/api/v1",
+        "",
+        Box::new(Chunks(vec![
+            ": OPENROUTER PROCESSING",
+            r#"data: {"model":"perplexity/sonar","choices":[{"delta":{"role":"assistant","content":"{\"fo"}}]}"#,
+            "",
+            r#"data: {"choices":[{"delta":{"role":"assistant","content":"","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/a","title":"A"}}]}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":"und\":true}"}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":""},"finish_reason":"stop"}]}"#,
+            r#"data: {"choices":[{"delta":{"content":""}}],"usage":{"prompt_tokens":15,"completion_tokens":188,"cost":0.0052}}"#,
+            "data: [DONE]",
+        ])),
+    );
+    let mut seen: Vec<String> = Vec::new();
+    let got = client.complete_streaming(ModelRequest { schema: Value::Null, ..Default::default() }, &mut |text| seen.push(text.to_string())).unwrap();
+    assert_eq!(seen, ["{\"fo", "{\"found\":true}"]);
+    assert_eq!(got.content, "{\"found\":true}");
+    assert_eq!((got.model.as_str(), got.finish_reason.as_str()), ("perplexity/sonar", "stop"));
+    assert_eq!((got.usage.output_tokens, got.usage.cost), (188, 0.0052));
+    assert_eq!(got.citations.iter().map(|hit| hit.url.as_str()).collect::<Vec<_>>(), ["https://example.com/a"]);
+}
+
+#[test]
+fn a_stream_that_carries_an_error_or_nothing_fails_like_a_whole_answer() {
+    let stream = |lines: Vec<&'static str>| OpenRouter::new("key", "m", "https://openrouter.test/api/v1", "", Box::new(Chunks(lines)));
+    let ask = |client: OpenRouter| client.complete_streaming(ModelRequest { schema: Value::Null, ..Default::default() }, &mut |_| {});
+    let failed = ask(stream(vec![r#"data: {"error":{"message":"no credits","code":402}}"#])).unwrap_err();
+    assert_eq!(failed.kind, ErrorKind::BadRequest);
+    assert!(failed.message.contains("402"));
+    assert_eq!(ask(stream(vec!["data: [DONE]"])).unwrap_err().kind, ErrorKind::Server);
+}

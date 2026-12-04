@@ -1,0 +1,189 @@
+use super::*;
+use crate::ports::ModelResponse;
+
+#[test]
+fn a_request_with_no_conversation_is_read_with_the_prompt_it_always_had() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Find the opening hours of the town library".to_string());
+    values.insert("profile", "Name: B.".to_string());
+    values.insert("site_notes", notes_text(&["library.example:".to_string(), "  The hours are on /visit/hours.html.".to_string()]));
+    assert!(render(INTAKE_TEMPLATE, &values) == include_str!("../fixtures/prompt-intake.txt"));
+    // With a conversation, it is told before the request.
+    values.insert("conversation", "Person: read my mail".to_string());
+    let told = render(INTAKE_TEMPLATE, &values);
+    assert!(told.find("# The conversation so far").unwrap() < told.find("# The request").unwrap() && told.contains("Person: read my mail"));
+}
+
+#[test]
+fn a_request_that_goes_on_with_a_page_is_told_that_the_page_is_open_and_that_no_address_opens_it_again() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Please click submit button.".to_string());
+    let alone = render(INTAKE_TEMPLATE, &values);
+    assert!(!alone.contains("still open") && !alone.contains("clears what was typed"), "a request with no conversation is told nothing of it");
+    values.insert("conversation", "Person said: \"https://jobs.test/apply Apply with this link\" -> handled by the act route".to_string());
+    let told = render(INTAKE_TEMPLATE, &values);
+    let rule = told.find("that page is still open in the browser: \"start_url\" is null").expect("the rule");
+    // It is part of what is said of the conversation: after the record, before the request.
+    assert!(told.find("jobs.test/apply").unwrap() < rule && rule < told.find("# The request").unwrap());
+    assert!(told.contains("clears what was typed on it") && told.contains("Give an address only when the request itself names another site or page."));
+}
+
+#[test]
+fn an_answer_to_what_the_agent_asked_is_told_to_belong_to_the_task_that_was_being_done() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Yes, click Create Account".to_string());
+    let alone = render(INTAKE_TEMPLATE, &values);
+    assert!(!alone.contains("waiting for the person's answer"), "a request with no conversation is told nothing of it");
+    values.insert("conversation", "- Person said: \"apply with this link\" -> handled by the act route\nThe agent stopped there, waiting for the person's answer to: \"May I create an account?\".".to_string());
+    let told = render(INTAKE_TEMPLATE, &values);
+    let rule = told.find("the task is still the one that was being done").expect("the rule");
+    assert!(told.find("waiting for the person's answer to: \"May I create an account?\"").unwrap() < rule && rule < told.find("# The request").unwrap());
+    assert!(told.contains("Never make the answer itself the whole task"));
+    assert!(told.contains("write \"keep\" in \"allow\"") && !alone.contains("keep"), "only a request with a conversation is told of keeping what was allowed");
+}
+
+#[test]
+fn in_auto_mode_the_sheet_is_told_the_agent_answers_every_question_itself() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Apply for the job".to_string());
+    let ask = render(INTAKE_TEMPLATE, &values);
+    assert!(!ask.contains("In auto mode") && !ask.contains("The person works in auto mode"), "{ask}");
+    values.insert("auto", "1".to_string());
+    let auto = render(INTAKE_TEMPLATE, &values);
+    assert!(auto.contains("The person works in auto mode and has handed over every decision"), "{auto}");
+    assert!(auto.contains("In auto mode the agent answers every question itself") && auto.contains("most favorable to what the person is trying to do"), "{auto}");
+    assert!(!auto.contains("{{"), "{auto}");
+}
+
+#[test]
+fn what_the_person_allowed_before_is_kept_when_the_answer_says_nothing_new() {
+    let model = Fixed(r#"{"start_url":null,"done_when":"draw a flowchart","approach":[],"watch_out":[],"allow":{"send":"keep","pay":"keep","post":"ask","delete":"never","create_account":"keep"},"relentless":false,"show_screen":false,"summary":"draw a flowchart"}"#);
+    let in_force: BTreeMap<Irreversible, Allowance> = [(Irreversible::Send, Allowance::Auto), (Irreversible::CreateAccount, Allowance::Auto)].into();
+    let sheet = understand(&model, "draw a flowchart", &Profile::new(""), &[], "- Person said: \"draw it and send it\"", &in_force).unwrap();
+    assert_eq!(sheet.allowances.get(&Irreversible::Send), Some(&Allowance::Auto));
+    assert_eq!(sheet.allowances.get(&Irreversible::CreateAccount), Some(&Allowance::Auto));
+    // Nothing was in force for pay: asking first. What the request says itself is as it says.
+    assert_eq!(sheet.allowances.get(&Irreversible::Pay), Some(&Allowance::Ask));
+    assert_eq!(sheet.allowances.get(&Irreversible::Post), Some(&Allowance::Ask));
+    assert_eq!(sheet.allowances.get(&Irreversible::Delete), Some(&Allowance::Never));
+    // The word is offered only to a request that has a conversation behind it.
+    assert!(schema(true).to_string().contains("keep") && !schema(false).to_string().contains("keep"));
+}
+
+#[test]
+fn the_permissions_of_a_task_are_carried_to_a_follow_up_as_the_thread_keeps_them() {
+    let mut task = Task::new("apply").allow(Irreversible::Send, Allowance::Auto).allow(Irreversible::CreateAccount, Allowance::Auto).allow(Irreversible::Pay, Allowance::Never);
+    task.done_when = "the application is submitted".to_string();
+    let carried = carried(&task, " Apply for the job ");
+    assert_eq!((carried.summary.as_str(), carried.done_when.as_str()), ("Apply for the job", "the application is submitted"));
+    assert_eq!(carried.allow.get("create_account").map(String::as_str), Some("auto"));
+    assert_eq!(in_force(&carried), task.allowances);
+}
+
+struct Fixed(&'static str);
+
+impl Model for Fixed {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        assert!(request.messages[0].text.contains("draw a flowchart"));
+        assert_eq!(request.schema_name, "task_sheet");
+        Ok(ModelResponse { content: self.0.to_string(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "fixed"
+    }
+}
+
+#[test]
+fn a_request_becomes_a_sheet_that_fills_what_the_task_lacks() {
+    let model = Fixed(r#"{"start_url":"https://excalidraw.com","done_when":"the canvas shows a flowchart","requirements":["a flowchart"," ","of a login flow","drawn in excalidraw"],"approach":["If a shape tool is in view, pick the rectangle first.","  ","Join the boxes with the arrow tool."],"watch_out":["A library panel may cover the canvas; close it."],"allow":{"send":"ask","pay":"never","post":"auto","delete":"ask","create_account":"ask"},"relentless":true,"show_screen":true,"summary":"Draw a flowchart in Excalidraw"}"#);
+    let sheet = understand(&model, "draw a flowchart of a login flow in excalidraw", &Profile::new(""), &[], "", &BTreeMap::new()).unwrap();
+    assert_eq!(sheet.start_url.as_deref(), Some("https://excalidraw.com"));
+    assert_eq!(sheet.allowances.get(&Irreversible::Post), Some(&Allowance::Auto));
+    assert!(sheet.relentless);
+    assert!(sheet.show_screen);
+
+    let mut task = Task::new("draw a flowchart of a login flow in excalidraw").allow(Irreversible::Post, Allowance::Never);
+    assert!(needed(&task));
+    apply(&sheet, &mut task);
+    assert_eq!(task.start_url.as_deref(), Some("https://excalidraw.com"));
+    assert_eq!(task.done_when, "the canvas shows a flowchart");
+    // The requirements keep the request's own words, in order, without the blank one.
+    assert_eq!(task.requirements, vec!["a flowchart", "of a login flow", "drawn in excalidraw"]);
+    assert_eq!(task.requirements_or_goal(), task.requirements);
+    assert_eq!(Task::new(" draw it ").requirements_or_goal(), vec!["draw it"], "with none written, the request is the one requirement");
+    // The approach keeps its lines in order, without the blank one.
+    assert_eq!(task.approach, vec!["If a shape tool is in view, pick the rectangle first.", "Join the boxes with the arrow tool."]);
+    assert_eq!(task.watch_out, vec!["A library panel may cover the canvas; close it."]);
+    // What the task was given stays.
+    assert_eq!(task.allowance(Irreversible::Post), Allowance::Never);
+    assert_eq!(task.allowance(Irreversible::Pay), Allowance::Never);
+    assert_eq!(task.persistence.stop_for, Persistence::relentless().stop_for);
+    assert!(task.show_screen);
+    assert!(!needed(&task));
+}
+
+#[test]
+fn the_stages_are_kept_only_as_a_run_can_take_them() {
+    let stage = |title: &str, by: &str| RawMilestone { title: title.into(), done_when: format!("{title} shown"), by: by.into() };
+    // A stage of the apps before one of the browser is left out; the one after them stays.
+    let kept = milestones(vec![stage("Code from the mail", "apps"), stage("Find the flight", "browser"), stage("Book it", "browser"), stage("Receipt", "apps")]);
+    assert_eq!(kept.iter().map(|m| (m.title.as_str(), m.by)).collect::<Vec<_>>(), vec![("Find the flight", By::Browser), ("Book it", By::Browser), ("Receipt", By::Apps)]);
+    // One stage is the task itself; stages of the apps alone are none of the browser's; an empty one is dropped.
+    assert!(milestones(vec![stage("Book it", "browser")]).is_empty());
+    assert!(milestones(vec![stage("Receipt", "apps"), stage("Reply", "apps")]).is_empty());
+    assert!(milestones(vec![stage("Book it", "browser"), stage(" ", "browser")]).is_empty());
+    assert_eq!(milestones((0..8).map(|n| stage(&format!("Stage {n}"), "browser")).collect()).len(), MAX_MILESTONES);
+
+    let model = Fixed(
+        r#"{"start_url":null,"done_when":"a flowchart is drawn","approach":[],"watch_out":[],"allow":{},"relentless":false,"show_screen":false,"milestones":[{"title":"Open a canvas","done_when":"a canvas is open","by":"browser"},{"title":"Draw","done_when":"a flowchart is drawn","by":"browser"}],"summary":"draw a flowchart"}"#,
+    );
+    let sheet = understand(&model, "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).unwrap();
+    let mut task = Task::new("draw a flowchart");
+    apply(&sheet, &mut task);
+    assert_eq!(task.milestones.iter().map(|m| m.title.as_str()).collect::<Vec<_>>(), vec!["Open a canvas", "Draw"]);
+}
+
+/// Answers with what cannot be read, then with a sheet.
+struct Twice(std::sync::atomic::AtomicU32);
+
+impl Model for Twice {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Ok(ModelResponse { content: r#"{"start_url": "#.to_string(), ..Default::default() });
+        }
+        assert_eq!(request.messages.len(), 3);
+        assert!(request.messages[1].role == Role::Assistant && request.messages[2].text.contains("could not be read as the sheet"));
+        Ok(ModelResponse { content: r#"{"done_when":"a flowchart is drawn","summary":"draw a flowchart"}"#.to_string(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "twice"
+    }
+}
+
+#[test]
+fn a_sheet_that_cannot_be_read_is_asked_for_once_more() {
+    let model = Twice(std::sync::atomic::AtomicU32::new(0));
+    let sheet = understand(&model, "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).unwrap();
+    assert_eq!(sheet.done_when, "a flowchart is drawn");
+    assert_eq!(model.0.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[test]
+fn the_notes_are_listed_under_their_sites() {
+    assert_eq!(notes_text(&["The table is at /prices.html".into(), "Prices differ by size".into()]), "- The table is at /prices.html\n- Prices differ by size");
+    assert_eq!(
+        notes_text(&["shop.example:".into(), "  The table is at /prices.html".into(), "library.example:".into(), "  The hours are at /visit".into()]),
+        "shop.example:\n- The table is at /prices.html\nlibrary.example:\n- The hours are at /visit"
+    );
+    // A note that only ends with a colon is a note, not a site.
+    assert_eq!(notes_text(&["Sort by the column headed Price:".into()]), "- Sort by the column headed Price:");
+}
+
+#[test]
+fn an_address_that_is_not_one_is_dropped() {
+    let model = Fixed(r#"{"start_url":"excalidraw","done_when":"","allow":{},"relentless":false,"summary":""}"#);
+    let sheet = understand(&model, "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).unwrap();
+    assert_eq!(sheet.start_url, None);
+    let bad = Fixed("not json");
+    assert!(understand(&bad, "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).is_err());
+}

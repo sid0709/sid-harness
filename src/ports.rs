@@ -5,6 +5,8 @@
 //! wait (a review of the last batch while the next one runs) goes on its own thread. This keeps
 //! the port of Sid's design one to one: a goroutine becomes a thread, a channel a channel.
 
+pub use crate::tools::ToolPort;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;

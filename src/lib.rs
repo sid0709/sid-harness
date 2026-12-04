@@ -27,12 +27,12 @@ pub(crate) mod testing;
 // The modules keep the paths they had before they were grouped (`harness::run`, `harness::task`, ...), so
 // the code that uses them, here and in the runner, the kit and the app, names each one the same way.
 pub use act::{action, ask, check, ledger, pointcheck, review, todo, verify};
-pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task};
+pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
 pub use history::{compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};
 pub use llm::{model, openrouter, prompt};
 pub use person::{grants, profile, skill, vault};
-pub use record::{report, trace};
+pub use record::{report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};
 pub use start::{intake, lookup, queries, replan, route};
 
@@ -69,6 +69,9 @@ mod no_hardcoding {
             if let Ok(entries) = std::fs::read_dir(&folder) {
                 files.extend(entries.flatten().map(|entry| entry.path()).filter(|path| {
                     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+                    if name == "tests.rs" || folder.ends_with("tests") {
+                        return false;
+                    }
                     // The driver and the page map are where the browser's work is; the app's other files are a window.
                     let driver = folder.ends_with("Agent") && (name == "AgentDriver.swift" || name == "PageMap.swift");
                     driver || (!folder.ends_with("Agent") && (name.ends_with(".rs") || name.ends_with(".md")))
