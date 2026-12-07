@@ -100,12 +100,27 @@ pub struct Task {
     /// provider caches is the same at every step. The runner sets it for the app's browser; a task
     /// read from a file never has it.
     pub tabs: bool,
+    /// Optional browser actions the host can execute throughout this run.
+    pub browser: BrowserActions,
     /// The skills the person turned on (`skill.rs`): the standing instruction holds a line for each, its name and when to read
     /// it, and its text comes with a look only when the model asks for it with a `skill` action. Fixed for the whole run, like the
     /// rest of what the standing instruction holds, so that the prompt the provider caches is the same at every step.
     pub skills: Vec<crate::skill::Skill>,
     /// Connected tools made available by the host for this run.
     pub tools: Vec<crate::tools::Tool>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BrowserActions {
+    pub read_pages: bool,
+    pub read_document: bool,
+    pub paste: bool,
+}
+
+impl Default for BrowserActions {
+    fn default() -> Self {
+        Self { read_pages: true, read_document: true, paste: false }
+    }
 }
 
 /// One stage of a task: what it is called for the person, what shows it done, and who does it.
@@ -201,6 +216,7 @@ impl Task {
             conversation: String::new(),
             language: String::new(),
             tabs: false,
+            browser: BrowserActions::default(),
             skills: Vec::new(),
             tools: Vec::new(),
         }

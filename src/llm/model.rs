@@ -4,6 +4,7 @@
 mod checks;
 mod actions;
 mod schema;
+pub(crate) use schema::reply_schema_with_browser;
 pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
 use actions::{commit_of, fill, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};
@@ -267,6 +268,10 @@ pub struct RawAction {
     /// For a new_tab: true leaves the tab loading while the run stays where it is.
     #[serde(default)]
     pub background: Option<bool>,
+    #[serde(default)]
+    pub table: Option<Vec<Vec<String>>>,
+    #[serde(default)]
+    pub replace: Option<bool>,
 }
 
 /// A point of a drag's path as the model writes it.

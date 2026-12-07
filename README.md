@@ -4,11 +4,7 @@ A Rust browser-agent library extracted from [Sid Browser 2.75.1](https://github.
 
 ## Quick start
 
-```sh
-cargo run --example fake_run
-```
-
-The example uses a fake browser and model. Three integration tests use installed Chromium to read a price, follow a link, and submit a form. They require Node.js and Chrome and use a scripted model.
+Three integration tests use installed Chromium to read a price, follow a link, and submit a form. They require Node.js and Chrome and use a scripted model.
 
 ```sh
 npm ci --prefix tests/browser
@@ -23,16 +19,6 @@ sid-harness = "0.3.0"
 ```
 
 With sibling checkouts, use `sid-harness = { path = "../sid-harness" }` during development.
-
-### Verify a local package
-
-```sh
-cargo package
-tar -xzf target/package/sid-harness-0.3.0.crate -C examples/harness-consumer/vendor/
-cargo run --manifest-path examples/harness-consumer/Cargo.toml
-```
-
-The consumer prints `Read from sid-harness: Sid Harness Demo` after observing a page, opening a link, and returning its title.
 
 ## Browser and model ports
 

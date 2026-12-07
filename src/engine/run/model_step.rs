@@ -203,7 +203,7 @@ impl Agent {
         // Fold the oldest turns before building the prompt when the history passes budget.
         let system_tokens = system.len() / 4;
         self.compact(s, system_tokens);
-        let schema = model::reply_schema_full(s.task.survey, checks, dom, hybrid, &s.profile.vault, s.task.tabs, !s.task.milestones.is_empty(), !s.task.skills.is_empty());
+        let schema = model::reply_schema_with_browser(s.task.survey, checks, dom, hybrid, &s.profile.vault, s.task.tabs, !s.task.milestones.is_empty(), !s.task.skills.is_empty(), s.task.browser);
         let schema = crate::tools::with_tool_schema(schema, &s.task.tools);
         // The prompt may still be too long for the model; one overflow folds the history to its
         // most recent turn and the step is tried once more.

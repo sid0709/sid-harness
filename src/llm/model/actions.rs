@@ -157,6 +157,20 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             }
             Kind::Choose { option, hint: String::new() }
         }
+        "paste" => {
+            let text = input.text.clone().unwrap_or_default();
+            let table = input.table.clone().unwrap_or_default();
+            let replace = input.replace.unwrap_or(false);
+            let width = table.first().map_or(0, Vec::len);
+            if (text.trim().is_empty() && table.is_empty()) || (replace && aimed.is_none()) {
+                return Err("paste needs text or a table and replacing text needs an explicit target".into());
+            }
+            if text.len() > 48_000 || table.len() > 50 || (!table.is_empty() && width == 0) || width > 20
+                || table.iter().any(|row| row.len() != width) || table.iter().flatten().map(String::len).sum::<usize>() > 48_000 {
+                return Err("paste exceeds its content limits or has a table with unequal row lengths".into());
+            }
+            Kind::Paste { text, table, replace }
+        }
         "read_pages" => {
             let mut urls: Vec<String> = Vec::new();
             for url in input.urls.as_deref().unwrap_or(&[]).iter().map(|url| url.trim()) {

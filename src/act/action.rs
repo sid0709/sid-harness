@@ -264,6 +264,14 @@ pub enum Kind {
     /// Open these pages out of sight, all at once, map each, and close them: their maps come
     /// with the next look, below the page in view, which stays as it is.
     ReadPages { urls: Vec<String> },
+    /// Insert text or a table into the verified editor at the current selection.
+    Paste {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        table: Vec<Vec<String>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        replace: bool,
+    },
     /// Ask the web search (the runner's, not a search engine's page) for a query: what the pages
     /// say of it and the pages themselves come in the action's result. The page in view stays as
     /// it is.
@@ -358,6 +366,11 @@ impl Kind {
     /// out, and a plan ends at it, since what comes after was planned for the page the run is leaving.
     pub fn is_tab(&self) -> bool {
         matches!(self, Kind::SwitchTab { .. } | Kind::NewTab { .. } | Kind::CloseTab { .. } | Kind::ParkTab { .. })
+    }
+
+    /// A browser action whose result must be observed before another action is planned.
+    pub fn needs_fresh_look(&self) -> bool {
+        matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. })
     }
 
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the

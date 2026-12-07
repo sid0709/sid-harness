@@ -17,6 +17,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
     // The action that went to another tab, or let one go: what the model planned after it was made for the page it left.
     let mut tab_action: Option<usize> = None;
     let mut mail_action: Option<usize> = None;
+    let mut fresh_look = None;
     for (i, input) in raw.into_iter().enumerate() {
         let n = i + 1;
         if let Some(first) = tab_action {
@@ -25,6 +26,10 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         }
         if let Some(first) = mail_action {
             dropped.push(format!("action {n} ({}): not sent, since action {first} takes a code or a link from the mail, which comes with the next look; plan it again then", input.kind));
+            continue;
+        }
+        if let Some(first) = fresh_look {
+            dropped.push(format!("action {n} ({}): wait for the result of action {first} before planning the next action", input.kind));
             continue;
         }
         if valid.len() >= max_actions {
@@ -132,6 +137,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         }
         if action.kind.is_mail() {
             mail_action = Some(n);
+        }
+        if action.kind.needs_fresh_look() {
+            fresh_look = Some(n);
         }
         valid.push(action);
     }

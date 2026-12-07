@@ -31,6 +31,11 @@ pub fn reply_schema_with(survey: bool, checks: bool, dom: bool, points: bool, va
 /// the rest.
 #[allow(clippy::too_many_arguments)]
 pub fn reply_schema_full(survey: bool, checks: bool, dom: bool, points: bool, vault: &crate::vault::Vault, tabs: bool, milestones: bool, skills: bool) -> Value {
+    reply_schema_with_browser(survey, checks, dom, points, vault, tabs, milestones, skills, crate::task::BrowserActions::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, points: bool, vault: &crate::vault::Vault, tabs: bool, milestones: bool, skills: bool, browser: crate::task::BrowserActions) -> Value {
     // DOM mode plans from the map: no survey, no screens, no settled parts, no field list.
     let survey = survey && !dom;
     let string = json!({"type": "string"});
@@ -117,8 +122,10 @@ pub fn reply_schema_full(survey: bool, checks: bool, dom: bool, points: bool, va
         object(vec![("kind", kind_enum(&["resume"]))]),
         // Whatever the mode: a search's result and a document's text are words, not a map.
         plain("search", vec![("query", string.clone())]),
-        plain("read_document", vec![("url", string.clone())]),
     ];
+    if browser.read_document {
+        shapes.push(plain("read_document", vec![("url", string.clone())]));
+    }
     if survey {
         shapes.push(object(vec![("kind", kind_enum(&["survey"]))]));
     }
@@ -135,7 +142,12 @@ pub fn reply_schema_full(survey: bool, checks: bool, dom: bool, points: bool, va
     }
     if dom {
         shapes.push(plain("read", vec![("target", integer.clone())]));
-        shapes.push(plain("read_pages", vec![("urls", json!({"type": "array", "items": {"type": "string"}}))]));
+        if browser.paste {
+            shapes.push(plain("paste", vec![("target", null_integer.clone()), ("text", null_string.clone()), ("replace", or_null(json!({"type": "boolean"}))), ("table", or_null(json!({"type": "array", "items": {"type": "array", "items": {"type": "string"}}})))]));
+        }
+        if browser.read_pages {
+            shapes.push(plain("read_pages", vec![("urls", json!({"type": "array", "items": {"type": "string"}}))]));
+        }
     }
     if tabs {
         // The number is the one the list of tabs gives; a close without one closes the tab the run is in.

@@ -236,7 +236,10 @@ impl Agent {
         let short_form = Check::parse(&expect).is_some() || Check::parse_combined(&expect).is_some();
         let mut pictured = false;
         let mut deferred = false;
-        let outcome = if asked.unaskable {
+        let outcome = if verified_navigation(s, obs, &expect) && !next_cannot_be_taken_back(&s.plan) {
+            s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().to_string(), reason: "the browser confirmed the loaded page's exact address".into(), ..Default::default() });
+            Outcome::Continue
+        } else if asked.unaskable {
             // What a password box holds is shown by no map and no screen: nothing is asked.
             s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().to_string(), reason: "a password box shows nothing to be asked about".to_string(), ..Default::default() });
             Outcome::Continue
@@ -380,4 +383,13 @@ impl Agent {
             }
         }
     }
+}
+
+fn verified_navigation(s: &Session, obs: &Observation, expect: &str) -> bool {
+    let Some(Check { test: crate::act::check::Test::Url(expected), .. }) = Check::parse(expect) else {
+        return false;
+    };
+    expected == obs.url && obs.load.as_ref().is_some_and(|load| load.drawn)
+        && obs.results.iter().any(|result| result.ok && s.by_id.get(&result.id)
+            .is_some_and(|action| matches!(&action.kind, Kind::Navigate { url } if *url == obs.url)))
 }
