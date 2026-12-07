@@ -86,6 +86,10 @@ impl Agent {
         if s.questions.is_empty() {
             return false;
         }
+        // The same words as a question already asked need no decision model.
+        if s.questions.iter().any(|q| q.text == text) {
+            return true;
+        }
         let Some(decider) = self.decider_for(s) else { return false };
         let listing: String = s.questions.iter().map(|q| if q.about.is_empty() { format!("- {}\n", q.text) } else { format!("- {} (their {})\n", q.text, q.about) }).collect();
         let now = if about.is_empty() { text.to_string() } else { format!("{text} (their {about})") };

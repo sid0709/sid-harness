@@ -164,10 +164,11 @@ mod tests {
             let answers = decision
                 .questions
                 .keys()
-                .map(|key| {
-                    let line: usize = key.trim_start_matches("same").parse().unwrap();
+                .filter_map(|key| {
+                    // Only the questions about the lines are its to answer; the run's other decisions (the requirements, say) are left unanswered.
+                    let line: usize = key.strip_prefix("same")?.parse().unwrap();
                     let earlier = self.0.iter().find(|(at, _)| *at == line).map(|(_, k)| format!("i{k}")).unwrap_or_else(|| "new".to_string());
-                    (key.clone(), Answer { choice: Some(earlier.clone()), probabilities: std::collections::BTreeMap::from([(earlier, 0.95)]), ..Default::default() })
+                    Some((key.clone(), Answer { choice: Some(earlier.clone()), probabilities: std::collections::BTreeMap::from([(earlier, 0.95)]), ..Default::default() }))
                 })
                 .collect();
             Ok(crate::ports::Verdicts { answers, ..Default::default() })

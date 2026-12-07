@@ -209,7 +209,9 @@ impl Check {
         let mut parts: Vec<String> = Vec::new();
         for piece in rest.split("; ") {
             match parts.last_mut() {
-                Some(last) if Check::parse(piece).is_none() => {
+                // Only a value whose quote is still open takes the piece on: the "; " was inside it. A part in the model's own
+                // words that follows a closed check is a part of its own, and leaves the whole to the checker.
+                Some(last) if last.matches('"').count() % 2 == 1 => {
                     last.push_str("; ");
                     last.push_str(piece);
                 }
