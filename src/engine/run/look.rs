@@ -49,6 +49,12 @@ impl Agent {
         }
         s.page = obs.page.clone();
         s.see_page(&obs.url);
+        let tab = obs.tab_here();
+        if s.last_tab != tab {
+            s.last_tab = tab;
+            s.last_signature = None;
+            s.stale = 0;
+        }
         // The map of each tab the run looks at is kept, to look an answer's lines up in a tab it has left.
         s.see_tab(obs);
         s.keep_page_seen(obs);

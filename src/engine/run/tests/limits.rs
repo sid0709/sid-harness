@@ -333,3 +333,39 @@ fn the_same_error_from_different_actions_does_not_end_the_run() {
     }
     assert!(seen.lock().unwrap()[1].contains("change approach"));
 }
+
+#[test]
+fn switching_tabs_is_progress_even_if_the_pages_look_the_same() {
+    use crate::observe::{TabInfo, TabState};
+
+    let reply = r#"{"status":"working","actions":[{"kind":"switch_tab","tab":2}]}"#;
+    let agent = Agent::new(Config { max_stale: 1, ..Config::default() }, Box::new(Fixed(reply)));
+    let mut task = Task::new("Check the other tab");
+    task.tabs = true;
+    let id = agent.start(task, Profile::default());
+    let mut obs = look();
+    obs.tabs = vec![TabInfo { number: 1, ..Default::default() }, TabInfo { number: 2, state: TabState::Left, ..Default::default() }];
+    let step = agent.step(&id, obs.clone()).unwrap();
+    assert_eq!(step.status, Status::Working);
+    obs.tabs[0].state = TabState::Left;
+    obs.tabs[1].state = TabState::Here;
+    obs.results = vec![ActionResult { id: step.actions[0].id.clone(), ok: true, ..Default::default() }];
+    assert_eq!(agent.step(&id, obs).unwrap().status, Status::Working);
+}
+
+#[test]
+fn a_configured_escalation_model_can_replan_before_repeated_failure_ends_the_run() {
+    let click = r#"{"status":"working","actions":[{"kind":"click","x":5,"y":5}]}"#;
+    let navigate = r#"{"status":"working","actions":[{"kind":"navigate","url":"https://source.example/details"}]}"#;
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Fixed(click)))
+        .with_escalation(Box::new(Fixed(navigate)));
+    let id = agent.start(Task::new("Open the details"), Profile::default());
+    let mut step = agent.step(&id, look()).unwrap();
+    for _ in 0..2 {
+        let mut obs = look();
+        obs.results = vec![ActionResult { id: step.actions[0].id.clone(), error: "covered".into(), ..Default::default() }];
+        step = agent.step(&id, obs).unwrap();
+        assert_eq!(step.status, Status::Working);
+    }
+    assert!(matches!(&step.actions[0].kind, Kind::Navigate { .. }));
+}
