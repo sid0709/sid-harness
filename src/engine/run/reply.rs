@@ -3,7 +3,7 @@ use super::*;
 pub(super) struct AnsweredLook {
     pub(super) sig: change::Signature,
     pub(super) stale: u32,
-    pub(super) failure: String,
+    pub(super) failure: Option<FailedAttempt>,
     pub(super) streak: u32,
     pub(super) number: u32,
     pub(super) checks: bool,
@@ -217,15 +217,13 @@ impl Agent {
             if scrolls.is_empty()
                 && let Some(url) = read_elsewhere
             {
-                // The answer was read in another tab of the run: the run goes to it, so it is the one
-                // in front for the person. Or on a page read out of sight: that page is opened, so it
-                // is the one left open for the person.
-                let tab = obs.tabs.iter().find(|tab| tab.state != observe::TabState::Here && observe::without_fragment(&tab.url) == observe::without_fragment(&url)).map(|tab| tab.number);
-                let kind = match tab {
-                    Some(tab) => Kind::SwitchTab { tab },
-                    None => Kind::Navigate { url },
-                };
-                scrolls.push(Action::new(format!("s{number}a1"), kind));
+                // A multi-tab run ends in the tab where it finished the work. Show the source on
+                // screen when requested, or when the browser works in a single tab as before.
+                if !s.task.tabs || s.task.show_screen {
+                    let tab = obs.tabs.iter().find(|tab| tab.state != observe::TabState::Here && observe::without_fragment(&tab.url) == observe::without_fragment(&url)).map(|tab| tab.number);
+                    let kind = tab.map_or(Kind::Navigate { url }, |tab| Kind::SwitchTab { tab });
+                    scrolls.push(Action::new(format!("s{number}a1"), kind));
+                }
             } else if scrolls.is_empty() {
                 // Each region of the page the answer was read from is brought into view in turn, up to `MAX_CLOSING_FRAMES`, and the
                 // runner keeps a picture of each (`closing-N.jpg`).

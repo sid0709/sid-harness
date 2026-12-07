@@ -232,17 +232,37 @@ pub(super) fn bring_into_view(node: &crate::page::PageNode, viewport: &observe::
     Some((node.y - viewport.height as f64 / 3.0).max(0.0))
 }
 
-/// What the model is told of a draft the page did not confirm: the draft, where it came from,
-/// and what the map made of it.
-pub(super) fn first_failure(results: &[ActionResult]) -> String {
-    let mut first = String::new();
+/// The first failure in a step with no successful actions.
+pub(super) fn first_failure(results: &[ActionResult]) -> Option<&ActionResult> {
+    let mut first = None;
     for result in results {
         if result.ok {
-            return String::new();
+            return None;
         }
-        if first.is_empty() && !result.unreached && !result.error.is_empty() {
-            first = result.error.clone();
+        if first.is_none() && !result.skipped && !result.unreached && !result.error.is_empty() {
+            first = Some(result);
         }
     }
     first
+}
+
+pub(super) fn failed_attempt(s: &Session, obs: &Observation, results: &[ActionResult]) -> Option<FailedAttempt> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let failed = first_failure(results)?;
+    let action = s.by_id.get(&failed.id).map(|action| {
+        let mut hash = DefaultHasher::new();
+        if let Some(target) = &action.target {
+            std::mem::discriminant(&action.kind).hash(&mut hash);
+            target.identity().hash(&mut hash);
+            target.frame.hash(&mut hash);
+            if target.name.is_empty() {
+                target.id.hash(&mut hash);
+            }
+        } else if let Ok(kind) = serde_json::to_string(&action.kind) {
+            kind.hash(&mut hash);
+        }
+        hash.finish()
+    });
+    Some(FailedAttempt { error: failed.error.clone(), page: obs.url.clone(), tab: obs.tab_here(), action })
 }

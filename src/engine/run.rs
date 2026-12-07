@@ -35,7 +35,7 @@ use crate::ports::{Browser, Decider, Error, ErrorKind, Message, Model, Role, Usa
 use crate::profile::Profile;
 use crate::progress;
 use crate::report::Report;
-use crate::session::{Awaiting, Session};
+use crate::session::{Awaiting, FailedAttempt, Session};
 use crate::task::{Allowance, Autonomy, Irreversible, StopReason, Task};
 use crate::todo::FieldState;
 use crate::trace::{self, ModelCall, SessionTrace, StartTrace, StepTrace, Tracer};
@@ -51,7 +51,7 @@ pub struct Config {
     pub unchecked_actions: usize,
     /// How many steps in a row the screen may stay the same before the run ends as stuck.
     pub max_stale: u32,
-    /// How many model steps in a row may end with every action failing the same way before the
+    /// How many model steps in a row may end with the same action failing before the
     /// run ends as stuck. 0 turns the check off.
     pub max_failed_steps: u32,
     /// The most actions that run before the screen is checked, when a decision model is wired

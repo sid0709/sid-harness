@@ -60,6 +60,14 @@ pub struct LastLook {
     pub screenshot: String,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct FailedAttempt {
+    pub error: String,
+    pub page: String,
+    pub tab: Option<u32>,
+    pub action: Option<u64>,
+}
+
 /// The most characters of a look's map kept for the next look's done check.
 const LAST_LOOK_MAP_CHARS: usize = 12_000;
 
@@ -390,6 +398,7 @@ pub struct Session {
     pub cover: Coverage,
     /// The previous screenshot's signature, for telling whether the page changed.
     pub last_signature: Option<Signature>,
+    pub(super) last_tab: Option<u32>,
     /// The signatures of the last few screens the model planned from, newest last, and how many times a look went
     /// back to the screen of two looks before (a list opened and closed, a box ticked and cleared), which the model
     /// cannot see from inside the loop; whether it was told.
@@ -401,5 +410,5 @@ pub struct Session {
     /// Model steps in a row whose every action failed the same way, and that failure. A plan
     /// refused whole, step after step, is a loop the model cannot see out of.
     pub failed_streak: u32,
-    pub last_failure: String,
+    pub(super) last_failure: Option<FailedAttempt>,
 }

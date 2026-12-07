@@ -156,12 +156,13 @@ impl Session {
             settled: Settled::default(),
             cover: Coverage::default(),
             last_signature: None,
+            last_tab: None,
             recent_signatures: Vec::new(),
             returns: 0,
             returns_told: false,
             stale: 0,
             failed_streak: 0,
-            last_failure: String::new(),
+            last_failure: None,
         }
     }
 

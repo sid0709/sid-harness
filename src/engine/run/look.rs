@@ -4,7 +4,7 @@ pub(super) struct PreparedLook {
     pub(super) sig: change::Signature,
     pub(super) results: Vec<ActionResult>,
     pub(super) stale: u32,
-    pub(super) failure: String,
+    pub(super) failure: Option<FailedAttempt>,
     pub(super) streak: u32,
     pub(super) uneasy: bool,
     pub(super) hollow_told: bool,
@@ -370,27 +370,36 @@ impl Agent {
             // The next step is planned by the stronger model, when there is one.
             s.escalate_next = self.escalation.is_some();
         }
-        let failure = first_failure(&results);
-        let streak = if failure.is_empty() {
+        let failure = failed_attempt(s, obs, &results);
+        let streak = if failure.is_none() {
             0
         } else if failure == s.last_failure {
             s.failed_streak + 1
         } else {
             1
         };
-        if self.config.max_failed_steps > 0 && streak >= self.config.max_failed_steps {
+        if let Some(failure) = &failure
+            && self.config.max_failed_steps > 0 && streak >= self.config.max_failed_steps
+        {
+            let error = &failure.error;
             return Ok(LookOutcome::Reply(Box::new(self.end_run(
                 s,
                 obs,
                 stale,
                 Status::Stuck,
-                format!("The same action failed {streak} steps in a row: {failure}"),
+                format!("The same action failed {streak} steps in a row: {error}"),
                 StopInfo {
                     reason: StopReason::RepeatedFailure,
-                    problem: format!("The run tried the same step {streak} times and the page would not take it: {failure}"),
+                    problem: format!("The run tried the same step {streak} times and the page would not take it: {error}"),
                     action: "Do that part on the page yourself, then let the run go on.".to_string(),
                 },
             ))));
+        }
+        if streak > 0 {
+            s.notes.push("An action failed. Use the live result and current view to change approach. Retry that action only after a relevant change. If this part remains blocked, continue any independent work and record the problem in the requested destination before ending when that is possible.".to_owned());
+            if streak >= 2 {
+                s.escalate_next = self.escalation.is_some();
+            }
         }
         Ok(LookOutcome::Ready(PreparedLook {
             sig, results, stale, failure, streak, uneasy, hollow_told, undrawn_told, undrawn_seen,

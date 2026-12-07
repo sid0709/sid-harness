@@ -314,5 +314,22 @@ fn the_same_failure_step_after_step_ends_the_run() {
     let step = agent.step(&id, third).unwrap();
     assert_eq!(step.status, Status::Stuck);
     assert_eq!(step.stop.unwrap().reason, StopReason::RepeatedFailure);
-    assert_eq!(first_failure(&[refused("a"), ActionResult { id: "b".into(), ok: true, ..Default::default() }]), "");
+    assert!(first_failure(&[refused("a"), ActionResult { id: "b".into(), ok: true, ..Default::default() }]).is_none());
+}
+
+#[test]
+fn the_same_error_from_different_actions_does_not_end_the_run() {
+    let first = r#"{"status":"working","message":"","actions":[{"kind":"click","x":5,"y":5}]}"#;
+    let second = r#"{"status":"working","message":"","actions":[{"kind":"click","x":15,"y":15}]}"#;
+    let (model, seen) = crate::testing::Sequenced::new(&[first, second, second]);
+    let agent = Agent::new(Config { max_failed_steps: 2, max_stale: 100, ..Config::default() }, model);
+    let id = agent.start(Task::new("find a working link"), Profile::default());
+    let mut step = agent.step(&id, look()).unwrap();
+    for _ in 0..2 {
+        let mut obs = look();
+        obs.results = vec![ActionResult { id: step.actions[0].id.clone(), error: "covered".into(), ..Default::default() }];
+        step = agent.step(&id, obs).unwrap();
+        assert_eq!(step.status, Status::Working);
+    }
+    assert!(seen.lock().unwrap()[1].contains("change approach"));
 }
