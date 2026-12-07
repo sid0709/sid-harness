@@ -192,6 +192,55 @@ fn resources_are_step_deltas_and_the_run_report_keeps_the_history() {
 }
 
 #[test]
+fn a_readable_vault_note_emits_validated_usage_metadata() {
+    use crate::resource::{MemoryPurpose, ResourceKey};
+    use crate::vault::{Field, Policy};
+
+    let (model, _) = Sequenced::new(&[r#"{
+        "status":"working",
+        "memoryUses":[
+            {"id":"field:seat","purpose":"choose","relatedId":"calendar"},
+            {"id":"field:seat","purpose":"choose","relatedId":"calendar"},
+            {"id":"field:private","purpose":"answer","relatedId":null},
+            {"id":"saved","purpose":"answer","relatedId":null},
+            {"id":"invented","purpose":"answer","relatedId":null}
+        ],
+        "tool":{"id":"calendar","argumentsJson":"{}"},
+        "actions":[]
+    }"#]);
+    let profile = Profile::default().with_vault(Vault {
+        fields: vec![
+            Field::new("seat", "Seat preference", "Window seat", Policy::Fill, false),
+            Field::new("private", "Private detail", "Private value", Policy::Ask, true),
+        ],
+        answers: vec![Answer {
+            id: "saved".into(),
+            title: "Kept answer".into(),
+            text: "Unread answer".into(),
+        }],
+        ..Vault::default()
+    });
+    let task = task();
+    let config = Config::default();
+    let prompt = crate::prompt::system_prompt(&task, &profile, &config, false);
+    assert!(prompt.contains("Memory reference: field:seat"));
+    let schema = crate::model::reply_schema(false, false, false, false, &profile.vault);
+    assert!(schema["properties"]["memoryUses"].is_object());
+    let agent = Agent::new(config, model);
+    let id = agent.start(task, profile);
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    let [event] = step.resource_events.as_slice() else {
+        panic!("expected one usage event: {:?}", step.resource_events);
+    };
+    assert_eq!(event.id, "field:seat");
+    assert_eq!(event.title, "Seat preference");
+    assert_eq!(event.purpose, Some(MemoryPurpose::Choose));
+    assert_eq!(event.related, Some(ResourceKey { kind: ResourceKind::App, id: "calendar".into() }));
+    let encoded = serde_json::to_string(event).unwrap();
+    assert!(!encoded.contains("Window seat") && !encoded.contains("Private value"));
+}
+
+#[test]
 fn a_connected_milestone_completes_after_tool_success_and_a_report() {
     use crate::milestones::State;
     use crate::task::{By, Milestone};

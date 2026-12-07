@@ -31,6 +31,10 @@ impl Agent {
 
         // Only a step the model answered counts: a retry of a failed call sends the same screen.
         s.step = number;
+        // A remembered answer is attributable after the model has been given its text.
+        if !replay_origin_used {
+            s.record_memory_uses(reply.memory_uses.take().unwrap_or_default());
+        }
         if !replay_origin_used && !s.task.conversation.trim().is_empty()
             && !s.resource_events.iter().any(|event| event.kind == crate::resource::ResourceKind::Memory && event.id == "conversation")
         {

@@ -5,4 +5,4 @@ edition = "2024"
 publish = false
 
 [dependencies]
-sid-harness = { path = "vendor/sid-harness-0.2.0" }
+sid-harness = { path = "vendor/sid-harness-0.3.0" }

@@ -85,6 +85,9 @@ pub struct Reply {
     /// line each; `None` when it took none.
     #[serde(default)]
     pub assumed: Option<Vec<String>>,
+    /// Optional attribution for vault memories that actually informed this reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_uses: Option<Vec<serde_json::Value>>,
     /// For a task with milestones: what became of the one in progress on this step; `None` when nothing did.
     #[serde(default)]
     pub milestone: Option<MilestoneReport>,

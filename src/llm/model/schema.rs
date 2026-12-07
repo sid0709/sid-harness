@@ -185,6 +185,9 @@ pub fn reply_schema_full(survey: bool, checks: bool, dom: bool, points: bool, va
         ]);
         fields.push(("fields", or_null(json!({"type": "array", "items": field}))));
     }
+    if vault.has_readable_memory() {
+        fields.push(("memoryUses", crate::resource::MemoryUse::schema()));
+    }
     fields.push(("actions", json!({"type": "array", "items": {"anyOf": shapes}})));
     object(fields)
 }

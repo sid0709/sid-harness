@@ -100,7 +100,12 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
             String::new()
         },
     );
-    values.insert("vault", profile.vault.prompt_block());
+    let mut vault = profile.vault.prompt_block();
+    if profile.vault.has_readable_memory() {
+        vault.push_str("\n\n");
+        vault.push_str(crate::resource::MEMORY_USE_INSTRUCTION);
+    }
+    values.insert("vault", vault);
     values.insert("vault_refs", if profile.vault.has_references() { "yes".to_string() } else { String::new() });
     values.insert("vault_answers", if profile.vault.has_answers() { "yes".to_string() } else { String::new() });
     values.insert("today", today().unwrap_or_default());

@@ -19,7 +19,7 @@ cargo test --test browser_tasks
 
 ```toml
 [dependencies]
-sid-harness = "0.2.0"
+sid-harness = "0.3.0"
 ```
 
 With sibling checkouts, use `sid-harness = { path = "../sid-harness" }` during development.
@@ -28,7 +28,7 @@ With sibling checkouts, use `sid-harness = { path = "../sid-harness" }` during d
 
 ```sh
 cargo package
-tar -xzf target/package/sid-harness-0.2.0.crate -C examples/harness-consumer/vendor/
+tar -xzf target/package/sid-harness-0.3.0.crate -C examples/harness-consumer/vendor/
 cargo run --manifest-path examples/harness-consumer/Cargo.toml
 ```
 
@@ -66,6 +66,7 @@ For a live UI, call `agent.step(&id, observation)` after each look and include t
 - Supply approved saved answers in `Profile::vault` and selected skills in `Task::skills`. The agent explicitly opens these by ID. Each successful open appears in `Step::resource_events`, including repeated opens. `Agent::report` returns the cumulative activity.
 - Supply tool metadata in `Task::tools` and implement `ports::ToolPort` in the host. A choice is checked against the catalog before the step exposes an approval question. `drive` returns when an approval is needed. Pass the person's decision and the question ID to `Agent::resolve_tool`.
 - `Agent::resolve_tool` emits a start event and then an outcome event through its callback. A declined call never reaches the port. The host owns credentials and controls which result text can go back to the model.
+- A model can report how a readable vault note or a recalled answer informed a step. A memory event has an optional `purpose` and `related` skill or tool reference. Show a relationship once the other resource has its own activity in the run. Hosts that answer chat outside the harness can validate the same report with `MemoryUse::events`.
 - Events contain display metadata and sequence numbers. The contents of memories, credentials, tool arguments, and tool output are kept out of events. A skill changes the agent's available guidance. The host's tool catalog and the person's approvals grant the authority to call tools.
 
 ## Verification

@@ -164,6 +164,10 @@ impl Vault {
         !self.answers.is_empty()
     }
 
+    pub fn has_readable_memory(&self) -> bool {
+        self.has_answers() || self.fields.iter().any(Field::shown)
+    }
+
     /// The keys that can be typed by reference, for a note to a model that named another.
     pub fn reference_keys(&self) -> Vec<&str> {
         self.fields.iter().filter(|field| field.by_reference()).map(|field| field.key.as_str()).collect()
@@ -181,7 +185,7 @@ impl Vault {
             out.push_str("Details of the person, as they gave them; use them for the page's questions:\n");
             for field in shown {
                 // A note of many lines keeps its lines under its label.
-                out.push_str(&format!("- {}: {}\n", field.label, field.value.lines().collect::<Vec<_>>().join("\n  ")));
+                out.push_str(&format!("- {}: {}\n  Memory reference: {}\n", field.label, field.value.lines().collect::<Vec<_>>().join("\n  "), crate::resource::MemoryUse::field_id(&field.key)));
             }
         }
         if !held.is_empty() {

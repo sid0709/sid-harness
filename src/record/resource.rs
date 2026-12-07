@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+mod memory;
+pub use memory::{MEMORY_USE_INSTRUCTION, MemoryPurpose, MemoryUse};
+
 /// The source of a resource used by an agent run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +23,12 @@ pub enum ResourceStatus {
     Failed,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ResourceKey {
+    pub kind: ResourceKind,
+    pub id: String,
+}
+
 /// Display metadata for resource activity. Bodies, tool arguments, results and
 /// credentials are kept out of this record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +41,22 @@ pub struct ResourceEvent {
     pub id: String,
     pub title: String,
     pub status: ResourceStatus,
+    /// How the model reported using a memory it could actually read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<MemoryPurpose>,
+    /// The skill or tool the model associated with the memory. Consumers can
+    /// confirm it was opened or called from that resource's own activity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<ResourceKey>,
+}
+
+impl ResourceEvent {
+    pub fn key(&self) -> ResourceKey {
+        ResourceKey {
+            kind: self.kind,
+            id: self.id.clone(),
+        }
+    }
 }
 
 impl crate::session::Session {
@@ -51,6 +76,8 @@ impl crate::session::Session {
             id,
             title,
             status,
+            purpose: None,
+            related: None,
         });
         &self.resource_events[sequence]
     }
