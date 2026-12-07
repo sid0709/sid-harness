@@ -46,6 +46,35 @@ impl ToolPort for TestPort<'_> {
 }
 
 #[test]
+fn only_a_read_authorized_by_the_host_runs_without_a_question() {
+    struct Approved;
+
+    impl ToolPort for Approved {
+        fn approved_read(&self, tool: &Tool) -> bool {
+            tool.id == "calendar"
+        }
+
+        fn call(&self, _: &Tool, _: Value) -> Result<String, String> {
+            Ok("meeting tomorrow".into())
+        }
+    }
+
+    let (model, _) = Sequenced::new(&[CALL, DONE]);
+    let agent = Agent::new(Config::default(), model);
+    let id = agent.start(task(), Profile::default());
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    let question = &step.questions[0].id;
+    let events = RefCell::new(Vec::new());
+    let ordinary = TestPort { calls: Cell::new(0), events: &events, fail: false };
+    assert!(!agent.resolve_approved_read(&id, question, &ordinary, |_| {}).unwrap());
+    assert_eq!(ordinary.calls.get(), 0);
+    assert!(agent.resolve_approved_read(&id, question, &Approved, |event| {
+        events.borrow_mut().push(event.clone());
+    }).unwrap());
+    assert!(!agent.resolve_approved_read(&id, question, &Approved, |_| {}).unwrap());
+}
+
+#[test]
 fn tool_calls_wait_for_an_exact_decision_and_report_the_outcome() {
     for fail in [false, true] {
         let (model, seen) = Sequenced::new(&[CALL, DONE]);

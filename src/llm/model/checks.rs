@@ -28,10 +28,6 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             dropped.push(format!("action {n} ({}): not sent, since action {first} takes a code or a link from the mail, which comes with the next look; plan it again then", input.kind));
             continue;
         }
-        if let Some(first) = fresh_look {
-            dropped.push(format!("action {n} ({}): wait for the result of action {first} before planning the next action", input.kind));
-            continue;
-        }
         if valid.len() >= max_actions {
             dropped.push(format!("action {n} ({}): only {max_actions} actions run per step", input.kind));
             continue;
@@ -105,6 +101,10 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
                 continue;
             }
         };
+        if let Some(first) = fresh_look {
+            dropped.push(format!("action {n} ({}): wait for the result of action {first} before planning the next action", input.kind));
+            continue;
+        }
         let mut action = Action::new(format!("s{step}a{n}"), kind);
         // A targeted action is placed by the browser, on the node, wherever the page is scrolled.
         if target.is_none()

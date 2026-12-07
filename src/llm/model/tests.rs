@@ -319,6 +319,22 @@ fn pages_to_read_out_of_sight_are_whole_addresses_and_few() {
 }
 
 #[test]
+fn optional_browser_operations_match_the_hosts_capabilities() {
+    let features = crate::task::BrowserActions { read_pages: false, read_document: false, paste: true };
+    let schema = reply_schema_with_browser(false, true, true, true, &Vault::default(), true, false, false, features).to_string();
+    assert!(schema.contains("\"paste\""));
+    assert!(!schema.contains("\"read_pages\"") && !schema.contains("\"read_document\""));
+
+    let viewport = Viewport { width: 800, height: 600, ..Default::default() };
+    let paste = raw(r#"{"kind":"paste","text":"Results","table":[["A","B"],["1","2"]]}"#);
+    let followed = raw(r#"{"kind":"key","keys":"Enter"}"#);
+    let (actions, dropped) = check_actions(1, vec![paste, followed], &viewport, 5, &[], None, &NoResolver);
+    assert!(matches!(&actions[0].kind, Kind::Paste { table, .. } if table.len() == 2));
+    assert_eq!(actions.len(), 1);
+    assert!(dropped[0].contains("wait for the result"));
+}
+
+#[test]
 fn a_search_and_a_document_are_actions_in_every_mode() {
     let vp = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
     let page = crate::page::PageMap::default();

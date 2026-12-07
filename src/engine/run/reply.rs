@@ -104,12 +104,27 @@ impl Agent {
         }
         let screens: Vec<f64> = obs.survey.iter().map(|screen| screen.scroll_y).collect();
         let written = reply.actions.len();
+        let capabilities = s.task.browser;
+        let mut unavailable = Vec::new();
+        reply.actions.retain(|action| {
+            let enabled = match action.kind.as_str() {
+                "read_pages" => capabilities.read_pages && s.task.dom_mode(),
+                "read_document" => capabilities.read_document,
+                "paste" => capabilities.paste && s.task.dom_mode(),
+                _ => true,
+            };
+            if !enabled {
+                unavailable.push(format!("{} is unavailable in this browser mode", action.kind));
+            }
+            enabled
+        });
         // Which control a label names, when it does not fit the number beside it, is the decision model's to say (`ask.rs`).
         let resolver: Box<dyn model::LabelResolver> = match self.decider_for(s) {
             Some(decider) if self.checks_on(s) => Box::new(crate::ask::LabelAsker::new(decider)),
             _ => Box::new(model::NoResolver),
         };
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
+        dropped.extend(unavailable);
         // How many actions of the plan could not be carried out: the click that sends the page
         // waits for them.
         // A survey or a resume is a request the harness grants, not an action lost.
