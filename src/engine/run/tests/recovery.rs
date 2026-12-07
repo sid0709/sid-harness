@@ -167,6 +167,66 @@ fn a_stronger_model_that_fails_leaves_the_step_to_the_driving_model() {
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
+/// A model that never answers: it counts how often it was asked and fails the way a request that timed out does.
+struct Silent(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Model for Silent {
+    fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, Error> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(Error::new(ErrorKind::Transport, "read model response: timeout: global"))
+    }
+    fn name(&self) -> &str {
+        "silent"
+    }
+}
+
+#[test]
+fn a_driving_model_that_fails_leaves_the_step_to_the_stronger_model_once() {
+    let (driving_asked, stronger_asked) = (std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let wait = r#"{"status":"working","message":"Waiting.","actions":[{"kind":"wait","ms":100}]}"#;
+    let agent = Agent::new(Config::default(), Box::new(Silent(driving_asked.clone()))).with_escalation(Box::new(Planning(wait, stronger_asked.clone())));
+    let id = agent.start(Task::new("fill the form"), Profile::default());
+    let count = |asked: &std::sync::Arc<std::sync::atomic::AtomicUsize>| asked.load(std::sync::atomic::Ordering::SeqCst);
+    // The driving model does not answer: the stronger model plans the step, and the run goes on.
+    let first = agent.step(&id, look()).unwrap();
+    assert_eq!(first.status, Status::Working);
+    assert_eq!(first.actions[0].kind, Kind::Wait { ms: 100 });
+    assert_eq!((count(&driving_asked), count(&stronger_asked)), (1, 1));
+    // The next step asks the driving model first again: a model that failed once is not given up for the run.
+    agent.step(&id, look()).unwrap();
+    assert_eq!((count(&driving_asked), count(&stronger_asked)), (2, 2));
+}
+
+#[test]
+fn a_step_that_both_models_fail_ends_with_both_errors_and_asks_each_model_once() {
+    let (driving_asked, stronger_asked) = (std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let agent = Agent::new(Config::default(), Box::new(Silent(driving_asked.clone()))).with_escalation(Box::new(Silent(stronger_asked.clone())));
+    let id = agent.start(Task::new("fill the form"), Profile::default());
+    match agent.step(&id, look()) {
+        Err(StepError::Model(error)) => {
+            assert!(error.message.contains("the stronger model that took over failed too"), "{}", error.message);
+            assert_eq!(error.kind, ErrorKind::Transport, "the driving model's own kind is kept");
+        }
+        other => panic!("expected the model error, got {other:?}"),
+    }
+    // Neither model is asked again for the same step: the driving model is not called back after the stronger one failed.
+    assert_eq!((driving_asked.load(std::sync::atomic::Ordering::SeqCst), stronger_asked.load(std::sync::atomic::Ordering::SeqCst)), (1, 1));
+    // The step after it starts with the driving model, as every step does: the stronger model is not left to go first.
+    assert!(!agent.session(&id).unwrap().lock().unwrap().escalate_next);
+}
+
+#[test]
+fn a_driving_model_that_fails_with_no_stronger_model_to_ask_ends_the_step_as_it_did() {
+    let driving_asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let agent = Agent::new(Config::default(), Box::new(Silent(driving_asked.clone())));
+    let id = agent.start(Task::new("fill the form"), Profile::default());
+    match agent.step(&id, look()) {
+        Err(StepError::Model(error)) => assert_eq!(error.message, "read model response: timeout: global"),
+        other => panic!("expected the model error, got {other:?}"),
+    }
+    assert_eq!(driving_asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[test]
 fn a_control_the_run_keeps_flipping_is_told_to_the_model_with_a_picture_and_then_ends_the_run() {
     use crate::page::{PageMap, PageNode};

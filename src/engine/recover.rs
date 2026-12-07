@@ -2,7 +2,7 @@
 //! (here), retry a transport failure with backoff (`retry_delay`), and, later, compact when the
 //! context window is exceeded.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 
@@ -61,23 +61,49 @@ fn hinted(err: &Error) -> Option<String> {
     err.message.rsplit_once("retry-after ").map(|(_, after)| after.trim().to_string())
 }
 
+/// How long an attempt may wait for its answer and still be sent again as it was. A model answers in seconds (half of
+/// the driving calls recorded on 2026-10-29 within 5 s, 98 in a hundred within 18 s), so an attempt that waited this long
+/// for nothing is not slow but stuck, and the same request sent again is stuck the same way: a run waited three
+/// attempts of 140 s each (7 minutes) on a request that no attempt ever answered, and then ended.
+pub const SLOW_ATTEMPT: Duration = Duration::from_secs(30);
+
 /// Runs a transport call up to [`MAX_HTTP_ATTEMPTS`] times ([`MAX_RATE_LIMIT_ATTEMPTS`] while it is rate-limited),
 /// waiting [`retry_delay`] ([`rate_limit_delay`]) between tries while the error is retryable. `sleep` is how the
 /// caller waits (so a test need not); `retry_after` reads the server's hint off the last error, and a rate limit's
 /// own message is read when it gives none. Returns the last error when every attempt failed.
-pub fn with_retries<T>(
+pub fn with_retries<T>(call: impl FnMut() -> Result<T, Error>, retry_after: impl Fn(&Error) -> Option<String>, sleep: impl FnMut(Duration)) -> Result<T, Error> {
+    retry(None, call, retry_after, sleep)
+}
+
+/// [`with_retries`], except that an attempt which waited `slow` or longer before it failed is not tried again: the
+/// error goes to the caller at once, who has something else to do about a request that nothing answers (another
+/// model, the person). An attempt that failed fast (a dropped connection, a busy provider, a rate limit) is
+/// tried again as before.
+pub fn with_retries_unless_slow<T>(
+    slow: Duration,
+    call: impl FnMut() -> Result<T, Error>,
+    retry_after: impl Fn(&Error) -> Option<String>,
+    sleep: impl FnMut(Duration),
+) -> Result<T, Error> {
+    retry(Some(slow), call, retry_after, sleep)
+}
+
+fn retry<T>(
+    slow: Option<Duration>,
     mut call: impl FnMut() -> Result<T, Error>,
     retry_after: impl Fn(&Error) -> Option<String>,
     mut sleep: impl FnMut(Duration),
 ) -> Result<T, Error> {
     let mut attempt = 0;
     loop {
+        let started = Instant::now();
         match call() {
             Ok(value) => return Ok(value),
             Err(err) => {
                 let limited = err.kind == ErrorKind::RateLimited;
                 let allowed = if limited { MAX_RATE_LIMIT_ATTEMPTS } else { MAX_HTTP_ATTEMPTS };
-                if !retryable(&err) || attempt + 1 >= allowed {
+                let waited_for_nothing = slow.is_some_and(|slow| started.elapsed() >= slow);
+                if !retryable(&err) || attempt + 1 >= allowed || waited_for_nothing {
                     return Err(err);
                 }
                 let after = retry_after(&err).or_else(|| hinted(&err));
@@ -155,7 +181,8 @@ pub fn ask(model: &(dyn Model + Send + Sync), mut messages: Vec<Message>, schema
         usage.add(response.usage);
         match model::parse_reply(&response.content) {
             Ok(reply) => {
-                return Ok(Answer { reply, content: response.content.trim().to_string(), usage, attempts: attempt as u32 + 1, calls });
+                // What the history keeps is the object the run acts on, not the whole text the model sent: the trace holds that.
+                return Ok(Answer { reply, content: model::first_json_object(&response.content).to_string(), usage, attempts: attempt as u32 + 1, calls });
             }
             Err(why) => {
                 last = why.clone();
@@ -270,6 +297,46 @@ mod tests {
         };
         assert!(with_retries(always_bad, |_| None, |_| {}).is_err());
         assert_eq!(tries.get(), 1);
+    }
+
+    #[test]
+    fn a_reply_with_more_after_it_is_remembered_as_its_first_object_and_the_trace_keeps_all_of_it() {
+        // The object twice, with a stray tag between: the run acts on the first, and so the history keeps the first, or the
+        // model reads its own debris back as the way it answers.
+        const TWICE: &str = "{\"status\":\"working\",\"message\":\"ok\",\"actions\":[]} \n</STRAY>\n\n{\"status\":\"working\",\"message\":\"ok again\",\"actions\":[]}";
+        let model = Script { replies: vec![TWICE], seen: Mutex::new(Vec::new()) };
+        let answer = ask(&model, base(), "step", json!({})).unwrap();
+        assert_eq!(answer.reply.message, "ok");
+        assert_eq!(answer.content, r#"{"status":"working","message":"ok","actions":[]}"#);
+        assert_eq!(answer.attempts, 1);
+        assert_eq!(answer.calls[0].response.as_ref().unwrap().content, TWICE, "the trace shows what the model sent");
+    }
+
+    #[test]
+    fn an_attempt_that_waited_long_for_nothing_is_not_sent_again_as_it_was_but_a_quick_failure_is() {
+        use std::cell::Cell;
+        let tries: Cell<u32> = Cell::new(0);
+        let stuck = || -> Result<u32, Error> {
+            tries.set(tries.get() + 1);
+            std::thread::sleep(Duration::from_millis(30));
+            Err(Error::new(ErrorKind::Transport, "read model response: timeout: global"))
+        };
+        let got = with_retries_unless_slow(Duration::from_millis(20), stuck, |_| None, |_| {});
+        assert_eq!(got.unwrap_err().message, "read model response: timeout: global", "the caller gets the error itself");
+        assert_eq!(tries.get(), 1, "a request that nothing answered would be answered the same way");
+
+        tries.set(0);
+        let dropped = || -> Result<u32, Error> {
+            tries.set(tries.get() + 1);
+            Err(Error::new(ErrorKind::Transport, "connection reset"))
+        };
+        assert!(with_retries_unless_slow(Duration::from_millis(20), dropped, |_| None, |_| {}).is_err());
+        assert_eq!(tries.get(), MAX_HTTP_ATTEMPTS, "a dropped connection is tried again");
+
+        // `with_retries` is what it was: it sends a slow failure again too.
+        tries.set(0);
+        assert!(with_retries(stuck, |_| None, |_| {}).is_err());
+        assert_eq!(tries.get(), MAX_HTTP_ATTEMPTS);
     }
 
     #[test]

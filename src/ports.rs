@@ -286,6 +286,17 @@ impl Error {
     pub fn is_retryable(&self) -> bool {
         matches!(self.kind, ErrorKind::Transport | ErrorKind::RateLimited | ErrorKind::Server)
     }
+
+    /// Whether the call failed for want of an answer in the time it was given (a request that timed out, a pair of
+    /// requests of which neither answered), not for a connection that could not be made or was dropped. The words are
+    /// those the clients of this crate write, and are read here, beside them, so that no caller reads them for itself.
+    pub fn timed_out(&self) -> bool {
+        if self.kind != ErrorKind::Transport {
+            return false;
+        }
+        let message = self.message.to_ascii_lowercase();
+        ["timeout", "timed out", "no answer", "neither request answered"].iter().any(|words| message.contains(words))
+    }
 }
 
 impl fmt::Display for Error {
@@ -295,3 +306,21 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_says_whether_no_answer_came_in_time() {
+        // What the clients of this crate write when a request is given up at its limit.
+        for said in ["read model response: timeout: global", "call model: timeout: connect", "call model: the request ended with no answer", "call model: neither request answered"] {
+            assert!(Error::new(ErrorKind::Transport, said).timed_out(), "{said}");
+        }
+        // A connection that could not be made or was dropped did get an answer, of a kind.
+        assert!(!Error::new(ErrorKind::Transport, "call model: connection reset by peer").timed_out());
+        // Only a failure of the transport is a time out: a provider's own words are not read for it.
+        assert!(!Error::new(ErrorKind::BadRequest, "the provider says the request timed out upstream").timed_out());
+        assert!(!Error::new(ErrorKind::Server, "gateway timeout").timed_out());
+    }
+}

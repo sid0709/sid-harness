@@ -221,6 +221,12 @@ impl Agent {
         // Whether this step is the stronger model's to plan. It had its turn even when it failed and the driving model
         // answered for it (`gate::hold_stop` lets a stop that comes again with nothing done since stand only after it).
         let meant_stronger = self.escalation.is_some() && s.escalate_next && !replay_origin_used;
+        // The stronger model also stands in for a driving model that failed, so that a run does not end on the one model that
+        // did not answer while it has another to ask: whether it was asked for this step, how the driving model failed when it
+        // did first, and whether it was the stronger model that answered.
+        let mut stronger_tried = false;
+        let mut driving_error: Option<Error> = None;
+        let mut stronger_answered = false;
         let answer = if let Some((replayed, _)) = replay {
             replayed
         } else { loop {
@@ -240,18 +246,24 @@ impl Agent {
             let history_tokens = s.memory.budget_used(system.len() / 4);
             let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
             let escalated = self.escalation.is_some() && s.escalate_next;
+            stronger_tried |= escalated;
+            // A driving model that failed (a request nothing answers, a reply that never fits) leaves the step to the
+            // stronger model, once, in place of ending a run that has another model to ask.
+            let stands_in = !escalated && !stronger_tried && self.escalation.is_some();
             let planner: &(dyn Model + Send + Sync) = match (&self.escalation, escalated) {
                 (Some(stronger), true) => stronger.as_ref(),
                 _ => self.model.as_ref(),
             };
             match recover::ask(planner, messages, REPLY_SCHEMA_NAME, schema.clone()) {
                 Ok(answer) => {
+                    stronger_answered = escalated;
                     calls.extend(driving(&answer.calls));
                     break answer;
                 }
                 // The stronger model failed (a provider that does not know it, a reply that does not fit): the
-                // driving model plans the step, as it would have.
-                Err(recover::AskError::Model { calls: made, .. } | recover::AskError::Reply { calls: made, .. }) if escalated => {
+                // driving model plans the step, as it would have. Not when the driving model failed first: the step has
+                // no model left then.
+                Err(recover::AskError::Model { calls: made, .. } | recover::AskError::Reply { calls: made, .. }) if escalated && driving_error.is_none() => {
                     calls.extend(driving(&made));
                     s.escalate_next = false;
                     continue;
@@ -262,14 +274,38 @@ impl Agent {
                     s.folded_now += s.memory.fold_to(1);
                     continue;
                 }
+                Err(recover::AskError::Model { error, calls: made }) if stands_in => {
+                    calls.extend(driving(&made));
+                    driving_error = Some(error);
+                    s.escalate_next = true;
+                    continue;
+                }
+                Err(recover::AskError::Reply { why, usage, calls: made }) if stands_in => {
+                    s.usage.add(usage);
+                    calls.extend(driving(&made));
+                    driving_error = Some(Error::new(ErrorKind::Other, format!("reply: {why}")));
+                    s.escalate_next = true;
+                    continue;
+                }
                 Err(recover::AskError::Model { error, calls: made }) => {
                     calls.extend(driving(&made));
+                    // Both models failed: the person is told how each did. The next step starts with the driving model.
+                    s.escalate_next = false;
+                    let error = match driving_error.take() {
+                        Some(first) => Error::new(first.kind, format!("{}; the stronger model that took over failed too: {}", first.message, error.message)),
+                        None => error,
+                    };
                     self.fail(s, &obs, stale, error.to_string(), calls);
                     return Err(StepError::Model(error));
                 }
                 Err(recover::AskError::Reply { why, usage, calls: made }) => {
                     s.usage.add(usage);
                     calls.extend(driving(&made));
+                    s.escalate_next = false;
+                    let why = match driving_error.take() {
+                        Some(first) => format!("{why} (the driving model failed first: {first})"),
+                        None => why,
+                    };
                     self.fail(s, &obs, stale, why.clone(), calls);
                     return Err(StepError::Reply(why));
                 }
@@ -277,7 +313,7 @@ impl Agent {
         } };
         s.usage.add(answer.usage);
         // The stronger model plans the one step, and the driving model goes on.
-        s.by_stronger = meant_stronger;
+        s.by_stronger = meant_stronger || stronger_answered;
         s.escalate_next = false;
         // The provider's own count of the request teaches the budget what a token is worth here.
         if let Some(reported) = answer.calls.iter().find_map(|call| call.response.as_ref().ok().map(|response| response.usage.input_tokens)) {

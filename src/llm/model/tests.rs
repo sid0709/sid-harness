@@ -488,3 +488,16 @@ fn a_skill_action_is_in_the_schema_only_for_a_run_that_was_given_skills() {
     // A run with no skills is asked for the same reply as before.
     assert_eq!(without, reply_schema_full(true, true, true, true, &vault, true, true, false).to_string());
 }
+
+#[test]
+fn only_the_first_json_object_of_an_answer_is_kept_of_it() {
+    assert_eq!(first_json_object(r#"{"a":1}"#), r#"{"a":1}"#);
+    // Text before it, and a repeat of it after a stray tag: the object the run acts on, and no more.
+    assert_eq!(first_json_object("Sure. {\"a\":{\"b\":\"}\"}} \n</STRAY>\n\n{\"a\":2}"), r#"{"a":{"b":"}"}}"#);
+    // A code fence around it is not kept.
+    assert_eq!(first_json_object("```json\n{\"a\":1}\n```"), r#"{"a":1}"#);
+    // What holds no object that reads is given back as it is, trimmed.
+    assert_eq!(first_json_object("  no object here  "), "no object here");
+    assert_eq!(first_json_object("{ broken"), "{ broken");
+    assert_eq!(first_json_object(""), "");
+}

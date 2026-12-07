@@ -302,6 +302,21 @@ pub fn parse_json<T: serde::de::DeserializeOwned>(content: &str) -> Result<T, St
     }
 }
 
+/// The first JSON object of a model's answer, as the model wrote it, and nothing before or after it: what `parse_json`
+/// reads and what the run acts on. A model may repeat the object, close a code fence, or add a stray tag after it; the
+/// run takes the first object and the history must keep that and no more, or the model reads its own debris back as
+/// the way it answers and writes more of it. An answer with no object that reads is given back as it is.
+pub fn first_json_object(content: &str) -> &str {
+    let content = content.trim();
+    let Some(start) = content.find('{') else { return content };
+    let object = &content[start..];
+    let mut values = serde_json::Deserializer::from_str(object).into_iter::<serde::de::IgnoredAny>();
+    match values.next() {
+        Some(Ok(_)) => &object[..values.byte_offset()],
+        _ => content,
+    }
+}
+
 /// The first `max_chars` characters of the text.
 pub fn clip_text(text: &str, max_chars: usize) -> String {
     match text.char_indices().nth(max_chars) {

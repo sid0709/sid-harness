@@ -172,7 +172,9 @@ impl OpenRouter {
         let bearer = format!("Bearer {}", self.api_key);
         let started = Instant::now();
         let mut attempts = 0u32;
-        let got = recover::with_retries(
+        // An attempt that waited `SLOW_ATTEMPT` for nothing is not sent again as it was (`recover::SLOW_ATTEMPT`).
+        let got = recover::with_retries_unless_slow(
+            recover::SLOW_ATTEMPT,
             || {
                 attempts += 1;
                 let http = self.post_hedged(&url, &bearer, &body)?;
@@ -197,7 +199,8 @@ impl OpenRouter {
         let bearer = format!("Bearer {}", self.api_key);
         let started = Instant::now();
         let mut attempts = 0u32;
-        let got = recover::with_retries(
+        let got = recover::with_retries_unless_slow(
+            recover::SLOW_ATTEMPT,
             || {
                 attempts += 1;
                 let mut streamed = Streamed::default();
