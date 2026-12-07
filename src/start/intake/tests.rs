@@ -187,3 +187,75 @@ fn an_address_that_is_not_one_is_dropped() {
     let bad = Fixed("not json");
     assert!(understand(&bad, "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).is_err());
 }
+
+fn notion_tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            id: "notion-session-search".into(),
+            title: "Notion · search".into(),
+            description: "Find pages by title. An empty query lists recent pages. Input schema: {\"type\":\"object\"}".into(),
+            kind: crate::resource::ResourceKind::App,
+        },
+        Tool {
+            id: "notion-session-page".into(),
+            title: "Notion · read a page".into(),
+            description: "Read a page as Markdown or its properties.".into(),
+            kind: crate::resource::ResourceKind::App,
+        },
+    ]
+}
+
+#[test]
+fn a_run_with_tools_tells_the_sheet_to_start_nowhere_for_what_a_tool_gives() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Read two of my Notion pages".to_string());
+    let alone = render(INTAKE_TEMPLATE, &values);
+    assert!(!alone.contains("Connected tools") && !alone.contains("gives what its pages give"), "no tools, no word of them");
+
+    values.insert("tools", tools_text(&notion_tools()));
+    let told = render(INTAKE_TEMPLATE, &values);
+    // The list comes after the request, with what each tool does and never its schema.
+    assert!(told.find("# The request").unwrap() < told.find("# Connected tools").unwrap());
+    assert!(told.contains("- Notion · search: Find pages by title.\n- Notion · read a page: Read a page as Markdown or its properties."), "{told}");
+    assert!(!told.contains("Input schema") && !told.contains("An empty query"));
+    // The start is null when a tool covers the site, unless the request names a way that the tool does not follow.
+    assert!(told.contains("\"start_url\" is null when such a tool covers what the request asks of the site"));
+    assert!(told.contains("names no way to get there that the tool does not follow (a menu, a sidebar, a row to open"));
+    assert!(told.contains("never to open a page for it, unless the request names the way to go"));
+}
+
+#[test]
+fn only_the_first_tools_are_told_to_the_sheet_and_the_rest_counted() {
+    let many: Vec<Tool> = (0..15)
+        .map(|n| Tool { id: format!("t{n}"), title: format!("Tool {n}"), description: "Does one thing. And more.".into(), kind: crate::resource::ResourceKind::Mcp })
+        .collect();
+    let text = tools_text(&many);
+    assert_eq!(text.lines().count(), MAX_TOOLS_TOLD + 1);
+    assert!(text.ends_with("- and 3 more tools"));
+    assert!(text.contains("- Tool 11: Does one thing.") && !text.contains("Tool 12"));
+    assert_eq!(tools_text(&[]), "");
+}
+
+struct Recording(std::sync::Mutex<String>);
+
+impl Model for Recording {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        *self.0.lock().unwrap() = request.messages[0].text.clone();
+        Ok(ModelResponse { content: r#"{"start_url":null,"done_when":"the titles are named","requirements":["two pages"],"approach":["Use the Notion tool."],"summary":"Read two Notion pages"}"#.into(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "recording"
+    }
+}
+
+#[test]
+fn the_sheet_is_read_with_the_tools_the_run_has_and_may_start_nowhere() {
+    let model = Recording(Default::default());
+    let sheet = understand_with_tools(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &notion_tools()).unwrap();
+    assert_eq!(sheet.start_url, None);
+    let prompt = model.0.lock().unwrap().clone();
+    assert!(prompt.contains("# Connected tools") && prompt.contains("Notion · read a page"));
+    // The plain call is the same call with no tools.
+    understand_in_language(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "").unwrap();
+    assert!(!model.0.lock().unwrap().contains("Connected tools"));
+}

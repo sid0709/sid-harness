@@ -29,6 +29,7 @@ use crate::profile::Profile;
 use crate::prompt::render;
 use crate::task::{Allowance, Autonomy, By, Irreversible, Milestone, Persistence, Task};
 use crate::thread::Carried;
+use crate::tools::Tool;
 
 const INTAKE_TEMPLATE: &str = include_str!("prompts/intake.md");
 
@@ -126,7 +127,26 @@ pub fn understand_in_language(
     autonomy: Autonomy,
     language: &str,
 ) -> Result<Sheet, Error> {
+    understand_with_tools(model, request, profile, site_notes, conversation, in_force, autonomy, language, &[])
+}
+
+/// The same, told which tools the run will have. A tool that reaches the site the request names gives what the site's pages
+/// give with no page opened, so the sheet starts nowhere (`start_url` null) for what such a tool covers, unless the request
+/// names a way to go that the tool does not follow (a menu, a sidebar, a row to open).
+#[allow(clippy::too_many_arguments)]
+pub fn understand_with_tools(
+    model: &dyn Model,
+    request: &str,
+    profile: &Profile,
+    site_notes: &[String],
+    conversation: &str,
+    in_force: &BTreeMap<Irreversible, Allowance>,
+    autonomy: Autonomy,
+    language: &str,
+    tools: &[Tool],
+) -> Result<Sheet, Error> {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("tools", tools_text(tools));
     values.insert("request", request.trim().to_string());
     if autonomy == Autonomy::Auto {
         values.insert("auto", "1".to_string());
@@ -196,6 +216,27 @@ fn milestones(raw: Vec<RawMilestone>) -> Vec<Milestone> {
     let Some(last_browser) = stages.iter().rposition(|stage| stage.by == By::Browser) else { return Vec::new() };
     let kept: Vec<Milestone> = stages.into_iter().enumerate().filter(|(at, stage)| stage.by == By::Browser || *at > last_browser).map(|(_, stage)| stage).take(MAX_MILESTONES).collect();
     if kept.len() < 2 { Vec::new() } else { kept }
+}
+
+/// The most tools the sheet is told of, and the most characters of what each one does.
+const MAX_TOOLS_TOLD: usize = 12;
+const MAX_TOOL_CHARS: usize = 160;
+
+/// The tools as the sheet's prompt lists them: a line each, with the first sentence of what it does (never its input schema).
+fn tools_text(tools: &[Tool]) -> String {
+    let mut lines: Vec<String> = tools
+        .iter()
+        .take(MAX_TOOLS_TOLD)
+        .map(|tool| {
+            let does = tool.description.split(" Input schema:").next().unwrap_or_default().trim();
+            let first = does.split_inclusive(['.', '!', '?']).next().unwrap_or(does).trim();
+            format!("- {}: {}", tool.title.trim(), crate::model::clip_text(first, MAX_TOOL_CHARS))
+        })
+        .collect();
+    if tools.len() > MAX_TOOLS_TOLD {
+        lines.push(format!("- and {} more tools", tools.len() - MAX_TOOLS_TOLD));
+    }
+    lines.join("\n")
 }
 
 /// The notes as the sheet's prompt lists them: a site's name as a heading line, its notes as
