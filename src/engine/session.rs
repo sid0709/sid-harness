@@ -247,6 +247,8 @@ pub struct Session {
     /// The sites a connected tool reaches that the run was told so of when it first went to a page of them, or whose tool failed: it
     /// is told once, and a page it asks for again is gone to (`run::reply`).
     pub(crate) tool_nudged: std::collections::BTreeSet<String>,
+    /// How the tools fared: the ones withdrawn after failing, and what a failure is told (`tools::health`).
+    pub(crate) tool_health: crate::tools::health::ToolHealth,
     pub(crate) tool_verified_milestone: Option<u32>,
     /// The page the run was last looked at on, for the saved state.
     pub page_url: String,

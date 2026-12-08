@@ -371,6 +371,23 @@ impl Agent {
                 },
             ))));
         }
+        // A tool withdrawn after it failed, asked for again and again in spite of the notes that say what to do instead: the run is
+        // ended before it asks a sixth time (`tools::health`).
+        if self.config.repeat_stop > 0 && s.tool_health.refused >= self.config.repeat_stop {
+            let times = s.tool_health.refused;
+            return Ok(LookOutcome::Reply(Box::new(self.end_run(
+                s,
+                obs,
+                stale,
+                Status::Stuck,
+                format!("A tool that was withdrawn was asked for {times} times."),
+                StopInfo {
+                    reason: StopReason::NoProgress,
+                    problem: format!("The run asked {times} times for a connected tool that had failed and was withdrawn, and was told each time to reach the same end through the site's pages."),
+                    action: "Do that part on the site's pages yourself, or tell the run to go on without the tool, then let the run go on.".to_string(),
+                },
+            ))));
+        }
         if self.config.repeat_stop > 0 && s.returns >= self.config.repeat_stop {
             let times = s.returns;
             return Ok(LookOutcome::Reply(Box::new(self.end_run(

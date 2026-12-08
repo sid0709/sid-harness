@@ -9,9 +9,9 @@ use crate::testing::{Asked, Sequenced, look};
 use crate::vault::{Answer, Vault};
 
 const CALL: &str = r#"{"status":"working","message":"Reading the calendar","tool":{"id":"calendar","argumentsJson":"{}"},"actions":[{"kind":"navigate","url":"https://example.test"}]}"#;
-const DONE: &str = r#"{"status":"done","answer":"You have a meeting tomorrow."}"#;
+pub(super) const DONE: &str = r#"{"status":"done","answer":"You have a meeting tomorrow."}"#;
 
-fn task() -> Task {
+pub(super) fn task() -> Task {
     let mut task = Task::new("Read my calendar");
     task.autonomy = Autonomy::Auto;
     task.tools.push(Tool {
@@ -321,7 +321,7 @@ impl ToolPort for Reads {
     }
 }
 
-fn call(n: usize) -> String {
+pub(super) fn call(n: usize) -> String {
     format!(r#"{{"status":"working","message":"Looking {n}","tool":{{"id":"calendar","argumentsJson":"{{\"n\":{n}}}"}},"actions":[]}}"#)
 }
 
@@ -405,16 +405,16 @@ fn the_checker_of_a_done_is_shown_what_the_tools_returned() {
     assert!(asked.iter().any(|q| q.contains("A requirement that names a step on the way (open, expand, go through, click) is met when what the step was for is reached")), "{asked:?}");
 }
 
-const GO_TO_NOTES: &str = r#"{"status":"working","message":"Opening it","actions":[{"kind":"navigate","url":"https://www.notion.so/"}]}"#;
+pub(super) const GO_TO_NOTES: &str = r#"{"status":"working","message":"Opening it","actions":[{"kind":"navigate","url":"https://www.notion.so/"}]}"#;
 
-fn notes_task() -> Task {
+pub(super) fn notes_task() -> Task {
     let mut task = task();
     task.tools[0].title = "Notes · read a page".into();
     task.tools[0].reaches = vec!["notion.so".into()];
     task
 }
 
-fn goes_to_a_page(actions: &[crate::action::Action]) -> bool {
+pub(super) fn goes_to_a_page(actions: &[crate::action::Action]) -> bool {
     actions.iter().any(|action| matches!(action.kind, Kind::Navigate { .. }))
 }
 

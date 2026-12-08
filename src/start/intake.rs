@@ -320,7 +320,7 @@ fn tools_first(tools: &[&Tool]) -> Option<String> {
     sites.dedup();
     let titles: Vec<&str> = tools.iter().map(|tool| tool.title.trim()).collect();
     Some(format!(
-        "Use the connected tools ({}) for what {} holds: each finds, reads or writes it in one step, so open, expand or click through none of its pages for what they give, whatever way into it the request lays out; go to a page of it only for what the tools cannot do.",
+        "Use the connected tools ({}) for what {} holds: each finds, reads or writes it in one step, so open, expand or click through none of its pages for what they give, whatever way into it the request lays out; go to a page of it only for what the tools cannot do, or when a tool fails and its answer names nothing to change: the pages are the way then, slower and as sure.",
         titles.join(", "),
         sites.join(" and ")
     ))

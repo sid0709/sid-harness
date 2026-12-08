@@ -88,6 +88,7 @@ impl Session {
             last_tool_call: String::new(),
             tool_repeats: 0,
             tool_nudged: std::collections::BTreeSet::new(),
+            tool_health: Default::default(),
             tool_verified_milestone: None,
             page_url: String::new(),
             page_title: String::new(),
