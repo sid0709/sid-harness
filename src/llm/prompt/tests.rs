@@ -355,6 +355,9 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
         "All the addresses go in one read_pages.",
         "Pages that need clicks each go in a tab of their own, opened together with new_tab",
         "gather first, then write once, finished",
+        "What says how the work ended (a summary, a status, a mark of done, a score) is written last",
+        "mended where it stands",
+        "not left as it was with a correction added beside it",
     ] {
         assert!(with.contains(text), "{text}");
     }
