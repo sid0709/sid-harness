@@ -263,6 +263,8 @@ const ASK_CONFLATED: &str = "conflated";
 const AUDIT_TEXT_BYTES: usize = 24_000;
 const AUDIT_WAIT_MS: u64 = 2_500;
 const AUDIT_QUOTE_CHARS: usize = 240;
+/// The most characters of an earlier look's tool result the audit is given, as context.
+const AUDIT_EARLIER_CHARS: usize = 700;
 
 /// The check of what the model said it saw against the text of the page, being made on a thread of its own while the plan runs
 /// (`Agent::start_audit`), taken in at the next look (`Agent::settle_audit`).
@@ -355,17 +357,18 @@ fn ask_loading(decider: &(dyn Decider + Send + Sync), map: &str, picture: &str, 
     }
 }
 
-/// What the connected tools returned, as the audit is given it: the results at this look whole, then the lines the run keeps of the ones
-/// before, so that what is cut, when it is cut, is the oldest.
+/// What the connected tools returned, as the audit is given it: the results at this look whole, as the model was shown them (what it
+/// reports of them is judged against all of it), then the lines the run keeps of the ones before, each a digest of its first
+/// `AUDIT_EARLIER_CHARS` characters, newest first: they are context, so that a look after others is not told it cannot be found.
 fn tools_text(before: &[String], this_look: &[String]) -> String {
     let mut text = String::new();
     for result in this_look {
         text.push_str(&format!("(at this look) {result}\n"));
     }
     for line in before.iter().rev() {
-        text.push_str(&format!("(earlier, clipped) {line}\n"));
+        text.push_str(&format!("(earlier, clipped) {}\n", crate::model::clip_text(line, AUDIT_EARLIER_CHARS)));
     }
-    crate::model::clip_text(text.trim(), AUDIT_TEXT_BYTES)
+    text.trim().to_string()
 }
 
 /// Puts what the model said it saw on a look to the decision model, with the text of the page it was looking at, what the connected tools

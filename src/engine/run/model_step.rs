@@ -184,9 +184,9 @@ impl Agent {
             crate::ledger::table(&s.ledger),
             crate::gate::requirements_text(s, self.config.done_confirm)
         );
-        let text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
+        let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         // What the history keeps of this step once it is answered: the same, without its map.
-        let kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
+        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
         // What the person wrote since the last answer is kept word for word past any fold.
         let person = s.inbox.clone();
         // A survey's screens go to the model with their numbers written on them; DOM mode sends
@@ -208,6 +208,8 @@ impl Agent {
         // The prompt may still be too long for the model; one overflow folds the history to its
         // most recent turn and the step is tried once more.
         let mut compacted_for_overflow = false;
+        // How many times the answers of the connected tools were cut for the same reason, after that.
+        let mut shrunk = 0;
         let mut calls: Vec<ModelCall> = Vec::new();
         // A page the person has had filled before, seen again in the same state: the plan that carried it on is made
         // again with this page's numbers, and the driving model is not asked (`plans.rs`). Not when there is
@@ -272,6 +274,16 @@ impl Agent {
                     calls.extend(driving(&made));
                     compacted_for_overflow = true;
                     s.folded_now += s.memory.fold_to(1);
+                    continue;
+                }
+                // Still too long, and an answer of a connected tool is long: it is the one thing cut, and only now that the provider has said so.
+                // The answers are given whole (`tools::resolve_tool`); a run is not ended for one that no model could take in.
+                Err(recover::AskError::Model { error, calls: made }) if error.kind == ErrorKind::ContextWindow && shrunk < crate::tools::OVERFLOW_KEEP.len() && crate::tools::has_long_answer(&notes, crate::tools::OVERFLOW_KEEP[shrunk]) => {
+                    calls.extend(driving(&made));
+                    crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
+                    shrunk += 1;
+                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
                     continue;
                 }
                 Err(recover::AskError::Model { error, calls: made }) if stands_in => {

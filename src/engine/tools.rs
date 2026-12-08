@@ -8,10 +8,13 @@ use crate::session::Session;
 pub(crate) mod health;
 
 const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
-const MAX_RESULT_CHARS: usize = 8000;
-/// What of each tool's result the checker of the end of the run is shown, and how many results it is shown.
-const EVIDENCE_CHARS: usize = 700;
+/// How many results of the tools the checker of the end of the run is shown, the latest of them. Each is shown whole: how much of an answer
+/// is wanted is for the tool and the model to say, not the harness (a cut of 8000 characters hid the row a run was looking for, and the
+/// note that said the list went on).
 const MAX_EVIDENCE: usize = 8;
+/// What the answer of a tool is cut to, in turn, once the model's provider has said that the request does not fit (`shrink_notes`). Nothing
+/// is cut before that: the answers are given whole.
+pub(crate) const OVERFLOW_KEEP: [usize; 2] = [40_000, 4_000];
 /// The same call asked for this many times in a row is told to the model that asks.
 const TOOL_REPEAT_WARN: u32 = 3;
 
@@ -219,13 +222,12 @@ impl Agent {
             Ok(text) => ("returned data", text),
             Err(text) => ("failed", text),
         };
-        let text = shown(&text);
         if status == ResourceStatus::Failed {
             // A tool that failed is no way in: the site's own pages are, so the run is not held back from them.
             guard.tool_nudged.extend(tool.reaches.iter().cloned());
         }
         guard.tool_fresh.push(format!("{} {label}: {text}", tool.title));
-        guard.tool_evidence.push(format!("{} {label}: {}", tool.title, crate::model::clip_text(&text, EVIDENCE_CHARS)));
+        guard.tool_evidence.push(format!("{} {label}: {text}", tool.title));
         let over = guard.tool_evidence.len().saturating_sub(MAX_EVIDENCE);
         guard.tool_evidence.drain(..over);
         guard.notes.push(format!(
@@ -255,16 +257,36 @@ impl Agent {
     }
 }
 
-/// What a tool returned, as the model is shown it: cut at `MAX_RESULT_CHARS`, and said to be cut when it was. A result that is cut with
-/// no word reads as the whole of it, and what the model never saw is taken for what is not there: a run was shown the first 17 of the 25
-/// rows a tool had read, with the end that said so cut off, and looked for the row it needed among the 17.
-fn shown(text: &str) -> String {
-    let total = text.chars().count();
-    let kept = crate::model::clip_text(text, MAX_RESULT_CHARS);
-    if total <= MAX_RESULT_CHARS {
-        return kept;
-    }
-    format!("{kept}\n[Cut here: {MAX_RESULT_CHARS} of the {total} characters are shown, and the rest is missing. If the answer needs it, ask the tool for less: a filter, a narrower question, one item at a time.]")
+/// The start of a note that holds what a connected tool answered (`resolve_tool`), and the start of the line a cut leaves at its end.
+const NOTE_START: &str = "Connected tool ";
+const CUT_MARK: &str = "\n[Cut here: ";
+
+/// What a note holds before the line of a cut, and how long the answer was before it was cut: the note's own length when it was not.
+fn whole_and_total(note: &str) -> (&str, usize) {
+    let marked = note.rfind(CUT_MARK).and_then(|at| {
+        let total = note[at + CUT_MARK.len()..].split_once(" of the ")?.1.split_once(' ')?.0.parse().ok()?;
+        Some((&note[..at], total))
+    });
+    marked.unwrap_or((note, note.chars().count()))
+}
+
+/// Whether a note among `notes` holds an answer of a connected tool longer than `keep` characters.
+pub(crate) fn has_long_answer(notes: &[String], keep: usize) -> bool {
+    notes.iter().any(|note| note.starts_with(NOTE_START) && whole_and_total(note).0.chars().nth(keep).is_some())
+}
+
+/// Cuts the longest answer of a connected tool among `notes` to `keep` characters and says so in it, with how long it was; false when none
+/// is longer than that. The last thing done for a request that the model's provider says does not fit (`run::model_step`): a tool's answer
+/// is given whole, and what no provider can take is cut only once it is known not to fit, so that a run is not ended for an answer that was
+/// too long.
+pub(crate) fn shrink_notes(notes: &mut [String], keep: usize) -> bool {
+    let Some(longest) = notes.iter_mut().filter(|note| note.starts_with(NOTE_START) && whole_and_total(note).0.chars().nth(keep).is_some()).max_by_key(|note| whole_and_total(note).1) else {
+        return false;
+    };
+    let (body, total) = whole_and_total(longest);
+    let head = crate::model::clip_text(body, keep);
+    *longest = format!("{head}{CUT_MARK}{keep} of the {total} characters are shown, because the whole did not fit what the model can take in at once. If the answer needs the rest, ask the tool for less: a filter, a narrower question, one item at a time.]");
+    true
 }
 
 /// The connected tools that reach the site of the first of these addresses a tool reaches, and that site: the way in to what the
