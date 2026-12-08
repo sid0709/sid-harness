@@ -272,6 +272,9 @@ pub struct RawAction {
     pub table: Option<Vec<Vec<String>>>,
     #[serde(default)]
     pub replace: Option<bool>,
+    /// For a paste: the words now on the page that its text takes the place of.
+    #[serde(default)]
+    pub find: Option<String>,
 }
 
 /// A point of a drag's path as the model writes it.

@@ -330,3 +330,17 @@ fn optional_browser_operations_match_the_hosts_capabilities() {
     assert_eq!(actions.len(), 1);
     assert!(dropped[0].contains("wait for the result"));
 }
+
+/// A paste that finds words on the page takes the text for them, or none to take them out, and nothing else: no table, no
+/// replacing of a whole field, and no insertion point.
+#[test]
+fn a_paste_that_finds_words_needs_no_target_and_takes_only_text() {
+    let viewport = Viewport { width: 800, height: 600, ..Default::default() };
+    let ok = |json: &str| check_actions(1, vec![raw(json)], &viewport, 5, &[], None, &NoResolver);
+    let (actions, _) = ok(r#"{"kind":"paste","find":" 부분 완료 ","text":"완료"}"#);
+    assert_eq!(actions[0].kind, Kind::Paste { text: "완료".into(), table: vec![], replace: false, find: "부분 완료".into() });
+    let (actions, _) = ok(r#"{"kind":"paste","find":"(작성 중)","text":""}"#);
+    assert!(matches!(&actions[0].kind, Kind::Paste { text, find, .. } if text.is_empty() && find == "(작성 중)"));
+    let (actions, dropped) = ok(r#"{"kind":"paste","find":"old","text":"new","table":[["A"],["1"]]}"#);
+    assert!(actions.is_empty() && dropped[0].contains("finds words"), "{dropped:?}");
+}
