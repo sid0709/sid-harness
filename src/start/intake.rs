@@ -335,7 +335,7 @@ pub fn apply_checks(sheet: &Sheet, task: &mut Task) {
 }
 
 /// The tools whose sites the request is about: the site the sheet starts on, or one the request's own words name (the first
-/// label of its domain: `notion` for `notion.so`).
+/// label of its domain: `example` for `example.com`).
 fn tools_reaching<'a>(task: &'a Task, start: Option<&str>) -> Vec<&'a Tool> {
     let goal = task.goal.to_lowercase();
     task.tools

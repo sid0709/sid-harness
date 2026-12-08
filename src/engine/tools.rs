@@ -25,7 +25,7 @@ pub struct Tool {
     pub title: String,
     pub description: String,
     pub kind: ResourceKind,
-    /// The sites (registrable domains, `notion.so`) whose pages this tool gives the content of: finding, reading
+    /// The sites (registrable domains, `example.com`) whose pages this tool gives the content of: finding, reading
     /// or writing what a person would open them for. A run does not begin on such a site, and its way in is the tool
     /// (`intake::apply`). Empty for a tool that is no stand-in for a site's pages.
     pub reaches: Vec<String>,
