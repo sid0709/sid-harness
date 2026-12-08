@@ -287,6 +287,17 @@ impl Error {
         matches!(self.kind, ErrorKind::Transport | ErrorKind::RateLimited | ErrorKind::Server)
     }
 
+    /// Whether a provider's refusal says the prompt is too long for the model, in the words the providers use (Anthropic's "prompt is too
+    /// long", OpenAI's and OpenRouter's "maximum context length" and `context_length_exceeded`, Gemini's "exceeds the maximum number of
+    /// tokens", the context window of Claude Code and Codex). A client that reads one of them gives the error the kind `ContextWindow`,
+    /// which is what lets a run shorten its prompt (`run::model_step`); without it a refusal for length was a failed request.
+    pub fn says_prompt_too_long(message: &str) -> bool {
+        let message = message.to_ascii_lowercase();
+        ["prompt is too long", "input is too long", "context length", "context_length", "context window", "too many tokens", "maximum number of tokens", "request_too_large", "request too large", "exceeds the maximum allowed number of bytes"]
+            .iter()
+            .any(|words| message.contains(words))
+    }
+
     /// Whether the call failed for want of an answer in the time it was given (a request that timed out, a pair of
     /// requests of which neither answered), not for a connection that could not be made or was dropped. The words are
     /// those the clients of this crate write, and are read here, beside them, so that no caller reads them for itself.
@@ -310,6 +321,24 @@ impl std::error::Error for Error {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_for_the_length_of_the_prompt_is_read_in_the_providers_words() {
+        for said in [
+            "invalid_request_error: prompt is too long: 215000 tokens > 200000 maximum",
+            "Prompt is too long",
+            "This model's maximum context length is 128000 tokens. However, your messages resulted in 150000 tokens.",
+            "context_length_exceeded",
+            "The input token count (1100000) exceeds the maximum number of tokens allowed (1048576).",
+            "Your input exceeds the context window of this model.",
+            "Request exceeds the maximum allowed number of bytes.",
+        ] {
+            assert!(Error::says_prompt_too_long(said), "{said}");
+        }
+        for said in ["Invalid API key", "rate limit reached for requests", "Your credit balance is too low", "model not found"] {
+            assert!(!Error::says_prompt_too_long(said), "{said}");
+        }
+    }
 
     #[test]
     fn an_error_says_whether_no_answer_came_in_time() {

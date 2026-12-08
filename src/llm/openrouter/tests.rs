@@ -230,3 +230,18 @@ fn a_stream_that_carries_an_error_or_nothing_fails_like_a_whole_answer() {
     assert!(failed.message.contains("402"));
     assert_eq!(ask(stream(vec!["data: [DONE]"])).unwrap_err().kind, ErrorKind::Server);
 }
+
+/// Nothing gave a refusal for the length of the prompt its own kind, so a run that was refused for it was a failed request, and the
+/// fold of its history, and the cut of an answer too long to take in, never came.
+#[test]
+fn a_refusal_for_the_length_of_the_prompt_is_a_context_window_error_and_other_refusals_are_not() {
+    use super::codec::status_error;
+    let long = status_error(400, "This endpoint's maximum context length is 200000 tokens. However, you requested about 260000 tokens.");
+    assert_eq!(long.kind, ErrorKind::ContextWindow, "{long}");
+    assert_eq!(status_error(413, "Request exceeds the maximum allowed number of bytes").kind, ErrorKind::ContextWindow);
+    assert!(!long.is_retryable());
+    // Another refusal, a rate limit that speaks of tokens, and a server's failure keep their kinds.
+    assert_eq!(status_error(400, "Invalid schema for response_format").kind, ErrorKind::BadRequest);
+    assert_eq!(status_error(429, "Too many tokens per minute").kind, ErrorKind::RateLimited);
+    assert_eq!(status_error(502, "prompt is too long").kind, ErrorKind::Server);
+}

@@ -185,6 +185,8 @@ pub(super) fn status_error(status: u16, message: &str) -> Error {
         402 if settles_by_itself(message) => ErrorKind::RateLimited,
         402 => ErrorKind::BadRequest,
         429 => ErrorKind::RateLimited,
+        // A prompt that is too long is a request that only a shorter one mends: the run shortens it (`run::model_step`).
+        400 | 413 | 422 if Error::says_prompt_too_long(message) => ErrorKind::ContextWindow,
         400..=499 => ErrorKind::BadRequest,
         _ => ErrorKind::Server,
     };
