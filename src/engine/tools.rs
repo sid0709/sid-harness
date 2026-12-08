@@ -47,9 +47,26 @@ pub trait ToolPort {
         false
     }
 
+    /// Whether the tool changes something in the person's data (creates, adds, edits). Only such a tool is offered to be allowed for the
+    /// whole task, once, at the start (`Agent::offer_tool_grant`): a call of any other is asked about, or authorized, as before.
+    fn writes(&self, _: &Tool) -> bool {
+        false
+    }
+
     /// The text of an `Err` is what the model reads of a failure: put the reason in it (an HTTP status, an error name and message),
     /// for the run is told what to do from it, and a tool that fails with the same words twice is withdrawn (`tools::health`).
     fn call(&self, tool: &Tool, arguments: Value) -> Result<String, String>;
+}
+
+/// What the person said, once and for the whole task, of the calls of a tool that changes something (`Agent::offer_tool_grant`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolGrant {
+    /// Asked at the start and not answered yet: a call waits for the answer, which is the one card the person has, and is not asked about again.
+    Asked,
+    /// Allowed: the calls are made without asking (`Agent::resolve_approved_read`).
+    Allowed,
+    /// Not allowed: the calls are not made, and the run is told so.
+    Denied,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -104,6 +121,16 @@ impl Session {
             self.notes.push(note);
             return None;
         }
+        // A tool the person did not allow for this task is not called, and not asked about again: the note says what to do instead, and a
+        // run that goes on asking is ended as one that asks for a withdrawn tool is (`run::look`).
+        if self.tool_grants.get(&tool.id) == Some(&ToolGrant::Denied) {
+            self.tool_health.refused += 1;
+            self.notes.push(format!(
+                "The person did not allow {:?} to run in this task, so this call was not made. Do not make the same change another way; say in your answer what was left undone for that reason.",
+                tool.title
+            ));
+            return None;
+        }
         self.tool_health.refused = 0;
         // The same call answers the same way: it is told at the third time, and the run ends at the fifth (`run::look`).
         let call = format!("{}\n{}", tool.id, arguments);
@@ -119,7 +146,13 @@ impl Session {
                 tool.title, self.tool_repeats
             ));
         }
-        let question = Question {
+        // A call that waits for the answer to the question asked at the start has that question, which the person has on the screen already:
+        // it is not asked a second time.
+        let offered = (self.tool_grants.get(&tool.id) == Some(&ToolGrant::Asked))
+            .then(|| self.questions.iter().find(|question| question.answer.is_none() && question.grants.contains(&tool.id)))
+            .flatten()
+            .map(|offer| Question { tool: true, ..offer.clone() });
+        let question = offered.unwrap_or_else(|| Question {
             id: format!("tool-{}", self.step),
             text: format!(
                 "Allow {} to run with these arguments? {}",
@@ -127,7 +160,7 @@ impl Session {
             ),
             tool: true,
             ..Question::default()
-        };
+        });
         self.pending_tool = Some(PendingTool {
             tool,
             arguments,
@@ -137,7 +170,62 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Takes the person's answer to the question for the calls of these tools: a yes lets them be made without asking, a no refuses them
+    /// for the task, and the run is told so.
+    pub(crate) fn settle_grants(&mut self, ids: &[String], yes: bool) {
+        for id in ids {
+            self.tool_grants.insert(id.clone(), if yes { ToolGrant::Allowed } else { ToolGrant::Denied });
+        }
+        if !yes {
+            let titles: Vec<String> = ids.iter().filter_map(|id| self.task.tools.iter().find(|tool| &tool.id == id)).map(|tool| format!("{:?}", tool.title)).collect();
+            self.notes.push(format!(
+                "The person did not allow {} to run in this task. Do not call them, and do not make the same change another way; say in your answer what was left undone for that reason.",
+                titles.join(", ")
+            ));
+        }
+    }
+}
+
 impl Agent {
+    /// Asks the person, once and at the start, for the calls of the connected tools the request is to write with (`Task::writes_with`, those
+    /// of them that change something, as the port says) to be made for the whole task without asking about each: the question comes back for
+    /// the host to show, and the run goes on while it waits (a run was held 15 minutes at the first write, with nothing left to read, for a
+    /// person who was at another task). A yes lets the calls through (`resolve_approved_read`); a no refuses them. A call made before the answer
+    /// waits for it, on the same question. `None` when there is nothing to ask: the request does not write, or its tools are asked already.
+    pub fn offer_tool_grant(&self, id: &str, port: &dyn ToolPort) -> Result<Option<Question>, StepError> {
+        let session = self.session(id).ok_or(StepError::NoSession)?;
+        let mut s = session.lock().unwrap();
+        if s.finished {
+            return Err(StepError::SessionOver);
+        }
+        let tools: Vec<Tool> = s
+            .task
+            .writes_with
+            .iter()
+            .filter_map(|id| s.task.tools.iter().find(|tool| &tool.id == id))
+            .filter(|tool| port.writes(tool) && !s.tool_grants.contains_key(&tool.id))
+            .cloned()
+            .collect();
+        if tools.is_empty() {
+            return Ok(None);
+        }
+        let titles: Vec<&str> = tools.iter().map(|tool| tool.title.as_str()).collect();
+        let question = Question {
+            id: "tools-grant".to_string(),
+            text: format!("Sid will change things with these connected tools in this task: {}. Allow them for this task, so that each call is not asked about one by one?", titles.join(", ")),
+            grants: tools.iter().map(|tool| tool.id.clone()).collect(),
+            ..Question::default()
+        };
+        for tool in &tools {
+            s.tool_grants.insert(tool.id.clone(), ToolGrant::Asked);
+        }
+        s.questions.push(question.clone());
+        self.log_event(&s, "grant", json!({"outcome": "asked", "tools": question.grants}));
+        self.save_state(&s);
+        Ok(Some(question))
+    }
+
     /// Resolves a pending tool with the host's existing authorization for that read.
     pub fn resolve_approved_read(
         &self,
@@ -151,8 +239,8 @@ impl Agent {
             let guard = session.lock().unwrap();
             guard.pending_tool.as_ref()
                 .filter(|pending| pending.question.id == question_id)
-                .map(|pending| pending.tool.clone())
-        }.is_some_and(|tool| port.approved_read(&tool));
+                .map(|pending| (pending.tool.clone(), guard.tool_grants.get(&pending.tool.id) == Some(&ToolGrant::Allowed)))
+        }.is_some_and(|(tool, allowed_for_the_task)| allowed_for_the_task || port.approved_read(&tool));
         if approved {
             self.resolve_tool(id, question_id, true, port, observe)?;
         }
@@ -187,6 +275,13 @@ impl Agent {
             .pending_tool
             .take()
             .expect("the tool request was checked under the same lock");
+        // The question was the one asked at the start for the calls of these tools: its answer settles them all, not this call alone.
+        if let Some(offer) = guard.questions.iter_mut().find(|question| question.id == question_id && !question.grants.is_empty()) {
+            offer.answer = Some(if allow { "Allow for this task" } else { "Don’t allow" }.to_string());
+            let ids = offer.grants.clone();
+            guard.settle_grants(&ids, allow);
+            self.log_event(&guard, "grant", json!({"outcome": if allow { "allowed" } else { "denied" }, "tools": ids}));
+        }
         if !allow {
             guard.notes.push(format!(
                 "The person declined the tool {}. Continue without that call.",
@@ -257,9 +352,15 @@ impl Agent {
     }
 }
 
-/// The start of a note that holds what a connected tool answered (`resolve_tool`), and the start of the line a cut leaves at its end.
-const NOTE_START: &str = "Connected tool ";
+/// The start of a note that holds what a connected tool answered (`resolve_tool`) or the words of documents read out of sight (a run in a
+/// mode with no map to put them under, `run::model_step`), and the start of the line a cut leaves at its end.
+const NOTE_STARTS: [&str; 2] = ["Connected tool ", "PAGES READ OUT OF SIGHT"];
 const CUT_MARK: &str = "\n[Cut here: ";
+
+/// Whether a note holds an answer that is told whole and can be cut once the provider says that it does not fit.
+fn is_answer(note: &str) -> bool {
+    NOTE_STARTS.iter().any(|start| note.starts_with(start))
+}
 
 /// What a note holds before the line of a cut, and how long the answer was before it was cut: the note's own length when it was not.
 fn whole_and_total(note: &str) -> (&str, usize) {
@@ -272,7 +373,7 @@ fn whole_and_total(note: &str) -> (&str, usize) {
 
 /// Whether a note among `notes` holds an answer of a connected tool longer than `keep` characters.
 pub(crate) fn has_long_answer(notes: &[String], keep: usize) -> bool {
-    notes.iter().any(|note| note.starts_with(NOTE_START) && whole_and_total(note).0.chars().nth(keep).is_some())
+    notes.iter().any(|note| is_answer(note) && whole_and_total(note).0.chars().nth(keep).is_some())
 }
 
 /// Cuts the longest answer of a connected tool among `notes` to `keep` characters and says so in it, with how long it was; false when none
@@ -280,7 +381,7 @@ pub(crate) fn has_long_answer(notes: &[String], keep: usize) -> bool {
 /// is given whole, and what no provider can take is cut only once it is known not to fit, so that a run is not ended for an answer that was
 /// too long.
 pub(crate) fn shrink_notes(notes: &mut [String], keep: usize) -> bool {
-    let Some(longest) = notes.iter_mut().filter(|note| note.starts_with(NOTE_START) && whole_and_total(note).0.chars().nth(keep).is_some()).max_by_key(|note| whole_and_total(note).1) else {
+    let Some(longest) = notes.iter_mut().filter(|note| is_answer(note) && whole_and_total(note).0.chars().nth(keep).is_some()).max_by_key(|note| whole_and_total(note).1) else {
         return false;
     };
     let (body, total) = whole_and_total(longest);
@@ -350,6 +451,8 @@ pub(crate) fn catalog_prompt(catalog: &[Tool]) -> String {
 
 #[cfg(test)]
 mod audit_tests;
+#[cfg(test)]
+mod grant_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]

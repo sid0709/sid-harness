@@ -251,6 +251,9 @@ pub struct Session {
     /// The sites a connected tool reaches that the run was told so of when it first went to a page of them, or whose tool failed: it
     /// is told once, and a page it asks for again is gone to (`run::reply`).
     pub(crate) tool_nudged: std::collections::BTreeSet<String>,
+    /// What the person said, once and for the whole task, of the calls of the connected tools that change something, by tool ID
+    /// (`Agent::offer_tool_grant`): asked and not answered yet, allowed, or not allowed.
+    pub(crate) tool_grants: std::collections::BTreeMap<String, crate::tools::ToolGrant>,
     /// How the tools fared: the ones withdrawn after failing, and what a failure is told (`tools::health`).
     pub(crate) tool_health: crate::tools::health::ToolHealth,
     pub(crate) tool_verified_milestone: Option<u32>,
@@ -313,6 +316,9 @@ pub struct Session {
     /// the next look the model gets says.
     pub hollow_waits: u32,
     pub hollow_told: bool,
+    /// How many looks in a row a DOM-mode page had no map after it was waited for: a page of that kind is told to the model, and ends the run
+    /// only when the looks go on (`run::model_step`).
+    pub unmapped_looks: u32,
     /// The address the browser said drew nothing and the decision model saw something on, in what the browser's word does not cover
     /// (a frame of another site): it is not asked again at each look of that page.
     pub seen_drawn: Option<String>,

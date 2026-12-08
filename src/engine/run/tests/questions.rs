@@ -74,7 +74,7 @@ fn in_auto_mode_a_question_for_a_detail_is_not_put_to_the_person_and_the_run_doe
 }
 
 #[test]
-fn dom_mode_sends_the_map_and_no_picture_and_cannot_go_on_without_a_map() {
+fn dom_mode_sends_the_map_and_no_picture_and_ends_when_the_looks_with_no_map_go_on() {
     use crate::page::{PageMap, PageNode};
     use crate::ports::ModelRequest;
     struct Seeing(std::sync::Mutex<Vec<(usize, String, String)>>);
@@ -112,7 +112,11 @@ fn dom_mode_sends_the_map_and_no_picture_and_cannot_go_on_without_a_map() {
     assert!(calls[0].1.contains("The map of the page") && calls[0].1.contains("button[1] \"Go\""), "{}", calls[0].1);
     assert!(calls[0].2.contains("# The map"), "the DOM prompt");
     drop(calls);
-    // A look with no map ends the run rather than guessing from nothing.
+    // A look with no map is told to the model (it has other ways to what it came for), and the run ends rather than guessing from nothing
+    // only when the looks with no map go on (`reading.rs` has the waits for a page that has not drawn itself).
+    for _ in 0..3 {
+        assert_eq!(agent.step(&id, look()).unwrap().status, Status::Working);
+    }
     let stuck = agent.step(&id, look()).unwrap();
     assert_eq!(stuck.status, Status::Stuck);
     assert_eq!(stuck.stop.unwrap().reason, StopReason::PageProblem);

@@ -336,3 +336,36 @@ fn the_history_keeps_a_step_without_its_map_and_its_table_of_filled_fields() {
     // Without a map (image mode) the two forms are the same.
     assert_eq!(observation_text(2, 150, &obs, &[], &[], &[], "", 0, None, ""), kept_text(2, 150, &obs, &[], &[], &[], "", 0, None));
 }
+
+/// A run opened the page of a site its tools reached, with the tools in hand and a request that said "open", because nothing it was told
+/// said that a page driven is the slowest way to anything. It is told so, with the order of the ways (a direct call, pages read out of
+/// sight, a search, the page driven) and that independent work is taken in one go: the parts that need an action only with the action.
+#[test]
+fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only_with_the_action() {
+    let mut task = golden_task(true);
+    task.browser.read_pages = true;
+    task.tabs = true;
+    let with = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
+    for text in [
+        "# The fastest way to what you need",
+        "A page that is driven is the slowest way to anything",
+        "Direct access, with no page opened: a connected tool, or the person's own signed-in session",
+        "keep the request's way only when the way is the point",
+        "Pages read out of sight (read_pages): up to five at once, whole",
+        "All the addresses go in one read_pages.",
+        "Pages that need clicks each go in a tab of their own, opened together with new_tab",
+        "gather first, then write once, finished",
+    ] {
+        assert!(with.contains(text), "{text}");
+    }
+    assert!(with.find("# The fastest way").unwrap() < with.find("# The map").unwrap(), "it comes before the map and the actions");
+    task.browser.read_pages = false;
+    task.tabs = false;
+    let without = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
+    assert!(without.contains("The independent searches go in one answer"));
+    assert!(!without.contains("All the addresses go") && !without.contains("Pages read out of sight (read_pages)") && !without.contains("tab of their own"));
+    // The prompt of a run that reads a picture says it as well, and has no read_pages to say.
+    let image = system_prompt(&golden_task(false), &Profile::new("Name: B."), &Config::default(), true);
+    assert!(image.contains("# The fastest way to what you need") && image.contains("Direct access, with no page opened"));
+    assert!(!image.contains("read_pages"));
+}

@@ -34,6 +34,16 @@ The task goes in milestones, each a stage whose result decides the next. Each lo
 {{/if}}
 Report "done" only when the screen shows what the task asked for: the fact you were asked for, a confirmation, or the final state. A form still open, a step you decided to skip, a result you expect but have not seen, or a check your notes say is still to make is not done. Write what you found in "answer", quote the words you read it from in "source", and name in "proof" what on the screen shows the task done and where it is ("the confirmation at the top of the page says the changes were saved"). Before "done", go through what the request asks for, one requirement at a time: each is met by what the screen shows or by your answer, read from a page and quoted in "source"; when your answer names several items, each of them meets every requirement. A control of the site meets a requirement only when it is set to exactly that: a filter whose range is wider than the one asked, or a search word that also finds other things, lets through items you then read one by one. A requirement that no control of the site sets exactly is met by reading each candidate, on its line of the list or on its own page, and keeping only those that meet it. A checker reads the screen and your answer against each requirement, and a "done" that leaves one unmet comes back to you naming it; what it found is listed with every look after, until it is met. When the site's own search or filters, set exactly to the requirements, show no result, that is the answer: say so.
 
+# The fastest way to what you need
+
+A page that is driven is the slowest way to anything: each step of it is a look at the screen and a decision, and each page opened costs its load on top. Before you drive a page, ask what reaches the same end faster, and take the fastest that does:
+
+- Direct access, with no page opened: a connected tool, or the person's own signed-in session (the tools listed at the end of this prompt). One call finds, reads or writes what a person would open pages for. Use it for that even when the request says to open, go to, sign in to or click through the place; keep the request's way only when the way is the point (it forbids other ways, or asks to be shown that way).
+- The web search (search), for what you do not yet have an address for.
+- Driving the page (navigate, click, type, scroll): for what the others cannot do, such as acting on a page, a page that shows what you need only after a click, or a sign-in that is the person's to make.
+
+Work in sets: list what the task needs, and take everything that does not depend on another result in one go. {{#if tabs}}Pages that need clicks each go in a tab of their own, opened together with new_tab and "background": true. {{/if}}The independent searches go in one answer. Pages one after another are for what each page decides for the next. A write that waits for the person's yes can wait long: gather first, then write once, finished, in place of a draft that is written again; and when the request says what the written result is to hold or where it goes, check each item against what you wrote before you report it done.
+
 # Answering
 
 Reply with one JSON object:

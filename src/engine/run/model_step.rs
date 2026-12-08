@@ -3,6 +3,9 @@ use super::*;
 use super::look::{LookOutcome, PreparedLook};
 use super::reply::AnsweredLook;
 
+/// How many looks in a row at a DOM-mode page with no map (after it was waited for) the run is told of before it ends for it.
+const UNMAPPED_LOOKS: u32 = 3;
+
 impl Agent {
     pub(super) fn step_locked(&self, s: &mut Session, mut obs: Observation) -> Result<Step, StepError> {
         let prepared = match self.prepare_look(s, &mut obs)? {
@@ -79,12 +82,12 @@ impl Agent {
         } else {
             let documents: Vec<observe::ReadPage> = obs.pages_read.iter().filter(|page| page.page.is_none()).cloned().collect();
             s.keep_read(&documents);
-            let told = read_text(&documents);
+            let told = read_text(&documents, None);
             if !told.is_empty() {
                 notes.push(told);
             }
         }
-        let read = if dom { read_text(&obs.pages_read) } else { String::new() };
+        let mut read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
         let view_map = if dom { obs.page.as_ref().map(|page| page.text(&obs.viewport)) } else { None };
         let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
         let unmapped = obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
@@ -154,26 +157,40 @@ impl Agent {
             }
             s.site_error_seen = Some(obs.url.clone());
         }
-        let picture = hybrid && !obs.screenshot.is_empty();
+        // A DOM-mode page the browser sent no map for is shown by its picture, when there is one: the model can read it there.
+        let picture = (hybrid || (dom && unmapped)) && !obs.screenshot.is_empty();
         if let Some(why) = s.picture_due.take()
             && picture
         {
             uneasy = true;
             notes.push(format!("Look at the picture of the screen closely this time, since {why}."));
         }
-        if dom && unmapped && !picture {
-            return Ok(self.end_run(
-                s,
-                &obs,
-                stale,
-                Status::Stuck,
-                "The page could not be read in DOM mode: the browser sent no page map for it.".to_string(),
-                StopInfo {
-                    reason: StopReason::PageProblem,
-                    problem: "This page cannot be read in DOM mode.".to_string(),
-                    action: "Run the task in image mode, or do this page yourself and let the run go on.".to_string(),
-                },
+        if dom && unmapped && (!hybrid || !picture) {
+            // A page with no map is waited for first (`look`), and then told to the model, which has other ways to what it came for: the
+            // address read out of sight, another page, a search. A run was ended at the first look of a store page that had not drawn itself
+            // yet, with two of its prices unread. It ends only when the looks at pages with no map go on.
+            s.unmapped_looks += 1;
+            if s.unmapped_looks > UNMAPPED_LOOKS {
+                return Ok(self.end_run(
+                    s,
+                    &obs,
+                    stale,
+                    Status::Stuck,
+                    "The page could not be read in DOM mode: the browser sent no page map for it.".to_string(),
+                    StopInfo {
+                        reason: StopReason::PageProblem,
+                        problem: "This page cannot be read in DOM mode.".to_string(),
+                        action: "Run the task in image mode, or do this page yourself and let the run go on.".to_string(),
+                    },
+                ));
+            }
+            uneasy = true;
+            let shown = if picture { " Its picture comes with this look: read it there." } else { "" };
+            notes.push(format!(
+                "The browser sent no map for this page, so it cannot be read as text.{shown} Do not stop for it: open its address again, read it out of sight (read_pages), take what you came for from another page, or search for it."
             ));
+        } else {
+            s.unmapped_looks = 0;
         }
         // The milestones as they stand and the saved sign-ins that fit this page come with this look alone, beside the table
         // of what was filled in and what the last check of a "done" found of the request: none of them is kept in the history.
@@ -210,6 +227,8 @@ impl Agent {
         let mut compacted_for_overflow = false;
         // How many times the answers of the connected tools were cut for the same reason, after that.
         let mut shrunk = 0;
+        // And how many times the pages read out of sight were told less (`observation::READ_LESS`).
+        let mut read_less = 0;
         let mut calls: Vec<ModelCall> = Vec::new();
         // A page the person has had filled before, seen again in the same state: the plan that carried it on is made
         // again with this page's numbers, and the driving model is not asked (`plans.rs`). Not when there is
@@ -282,6 +301,18 @@ impl Agent {
                     calls.extend(driving(&made));
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
+                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
+                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
+                    continue;
+                }
+                // Still too long, with pages read out of sight in it: they are told whole, and it is the provider that says they do not fit, so
+                // they are told less, and the model reads in them that they were cut.
+                Err(recover::AskError::Model { error, calls: made }) if error.kind == ErrorKind::ContextWindow && dom && !obs.pages_read.is_empty() && read_less < observation::READ_LESS.len() => {
+                    calls.extend(driving(&made));
+                    read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
+                    read_less += 1;
+                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
                     continue;
@@ -332,7 +363,7 @@ impl Agent {
             let sent = s.memory.estimate(system_tokens) + text.len() / 4 + images.len() * memory::APPROX_IMAGE_TOKENS;
             s.memory.calibrate(sent, reported);
         }
-        let observed_map = map.map(|map| map.joined());
+        let observed_map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read }).map(|map| map.joined());
         Ok(self.apply_model_reply(s, &obs, AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
             person, replay_origin, replay_origin_used, answer, calls, observed_map,

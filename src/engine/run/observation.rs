@@ -1,14 +1,19 @@
 use super::*;
 
-/// The bytes of out-of-sight pages one look shows, and the minimum for one page.
-const READ_BUDGET: usize = 30 * 1024;
+/// What of the pages read out of sight one look shows, once the model's provider has said that the whole does not fit (`read_text` with a
+/// `cap`): all the pages together, the biggest first, then the budget this look always had. Nothing is cut before that: three pages read
+/// at once were each cut to a third of 30 KB, which left out the half of the table a run had read them for, and it went on to open the
+/// pages one after another, the slow way.
+pub(super) const READ_LESS: [usize; 2] = [120 * 1024, 30 * 1024];
+/// The least bytes of one page when the pages are told less.
 const READ_PAGE_MIN_BUDGET: usize = 6 * 1024;
 
-pub(super) fn read_text(pages: &[observe::ReadPage]) -> String {
+/// The pages read out of sight as the model reads them: whole, or, with a `cap`, within that many bytes in all, shared between them.
+pub(super) fn read_text(pages: &[observe::ReadPage], cap: Option<usize>) -> String {
     if pages.is_empty() {
         return String::new();
     }
-    let budget = (READ_BUDGET / pages.len()).max(READ_PAGE_MIN_BUDGET);
+    let budget = cap.map_or(usize::MAX, |cap| (cap / pages.len()).max(READ_PAGE_MIN_BUDGET));
     let mut out = String::from("PAGES READ OUT OF SIGHT (as your read_pages or read_document asked, or ahead of your first look; they are closed again, and your actions still go to the page above):\n");
     for page in pages {
         let title = if page.title.trim().is_empty() { "(no title)" } else { page.title.trim() };

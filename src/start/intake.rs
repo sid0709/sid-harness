@@ -49,6 +49,9 @@ pub struct Sheet {
     pub relentless: bool,
     /// Whether the request asks to be shown the page, so that the end must have it on the screen.
     pub show_screen: bool,
+    /// Whether the request asks to write something (create, add, change) with the connected tools: the person is asked once, at the
+    /// start, to allow it (`Task::writes_with`).
+    pub writes: bool,
     /// One line for the person: what will be done and where.
     pub summary: String,
     pub usage: Usage,
@@ -74,6 +77,8 @@ struct RawSheet {
     relentless: bool,
     #[serde(default)]
     show_screen: bool,
+    #[serde(default)]
+    writes_with_tools: bool,
     #[serde(default)]
     summary: String,
 }
@@ -191,6 +196,7 @@ pub fn understand_with_tools(
         allowances: raw.allow.iter().filter_map(|(kind, allowance)| Some((kind_of(kind)?, allowance_of(allowance, kind_of(kind)?, in_force)?))).collect(),
         relentless: raw.relentless,
         show_screen: raw.show_screen,
+        writes: raw.writes_with_tools,
         summary: raw.summary.trim().to_string(),
         usage,
     })
@@ -294,6 +300,38 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     if sheet.show_screen {
         task.show_screen = true;
     }
+    set_writes_with(sheet, task);
+}
+
+/// The tools the request is to write with: when it asks to write, those that reach the site it is about (`Task::writes_with`).
+fn set_writes_with(sheet: &Sheet, task: &mut Task) {
+    if sheet.writes && task.writes_with.is_empty() {
+        task.writes_with = tools_reaching(task, sheet.start_url.as_deref()).iter().map(|tool| tool.id.clone()).collect();
+    }
+}
+
+/// Fills in what the end of a run is checked against (when it is done, what the request asks for, what to watch out for) and nothing of how the run
+/// goes about it but the way in the tools give: for a run that works by connected tools, whose way the steps the request lays out are not (`apply` would hand it the steps of
+/// the page, and a place to start). A run on that route had no list of what the request asks for, and ended with a record page that left out the
+/// closing line, the result page under it and the final address the request listed. What the task already has stays.
+pub fn apply_checks(sheet: &Sheet, task: &mut Task) {
+    if task.done_when.trim().is_empty() {
+        task.done_when = sheet.done_when.clone();
+    }
+    if task.requirements.is_empty() {
+        task.requirements = sheet.requirements.clone();
+    }
+    if task.watch_out.is_empty() {
+        task.watch_out = sheet.watch_out.clone();
+    }
+    // The one line of approach such a run takes from it: the tools that reach the site the request is about, told before the first step, so
+    // that the run does not begin by opening the site (it tried, with the tools listed at the end of its prompt, and was held back).
+    if task.approach.is_empty()
+        && let Some(line) = tools_first(&tools_reaching(task, sheet.start_url.as_deref()))
+    {
+        task.approach.push(line);
+    }
+    set_writes_with(sheet, task);
 }
 
 /// The tools whose sites the request is about: the site the sheet starts on, or one the request's own words name (the first
@@ -398,7 +436,7 @@ fn schema(conversation: bool) -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["start_url", "done_when", "requirements", "approach", "watch_out", "allow", "relentless", "show_screen", "milestones", "summary"],
+        "required": ["start_url", "done_when", "requirements", "approach", "watch_out", "allow", "relentless", "show_screen", "writes_with_tools", "milestones", "summary"],
         "properties": {
             "start_url": {"type": ["string", "null"]},
             "done_when": {"type": "string"},
@@ -424,6 +462,7 @@ fn schema(conversation: bool) -> Value {
             },
             "relentless": {"type": "boolean"},
             "show_screen": {"type": "boolean"},
+            "writes_with_tools": {"type": "boolean"},
             "summary": {"type": "string"}
         }
     })

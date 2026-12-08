@@ -108,6 +108,9 @@ pub struct Task {
     pub skills: Vec<crate::skill::Skill>,
     /// Connected tools made available by the host for this run.
     pub tools: Vec<crate::tools::Tool>,
+    /// The IDs of the connected tools the request is to write with, when it asks to write something where they reach (set by `intake`,
+    /// from the sheet): the one question asked at the start for their calls to be made without asking each time (`Agent::offer_tool_grant`).
+    pub writes_with: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -219,6 +222,7 @@ impl Task {
             browser: BrowserActions::default(),
             skills: Vec::new(),
             tools: Vec::new(),
+            writes_with: Vec::new(),
         }
     }
 

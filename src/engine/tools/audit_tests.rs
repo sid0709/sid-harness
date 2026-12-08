@@ -102,8 +102,8 @@ fn what_a_tool_returned_is_given_whole_however_long_it_is() {
     assert!(states.iter().any(|(_, text)| text.contains(&long)), "the checker was shown less of it");
 }
 
-/// A model that takes in at most `limit` characters in all: a request over it fails as a provider's does for a context too long. It answers
-/// the first call with a call of the tool, and the others with `then`; it keeps what each call was sent.
+/// A model that takes in at most `limit` characters beyond its system prompt (whatever size that has): a request over it fails as a provider's
+/// does for a context too long. It answers the first call with a call of the tool, and the others with `then`; it keeps what each call was sent.
 struct Takes {
     limit: usize,
     then: &'static str,
@@ -115,12 +115,12 @@ impl Model for Takes {
     fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let text = request.messages.last().map(|message| message.text.clone()).unwrap_or_default();
-        let all: usize = request.messages.iter().map(|message| message.text.len()).sum();
+        let beyond_system: usize = request.messages.iter().skip(1).map(|message| message.text.len()).sum();
         self.sent.lock().unwrap().push(text);
         if n == 0 {
             return Ok(ModelResponse { content: call(1), ..Default::default() });
         }
-        if all > self.limit {
+        if beyond_system > self.limit {
             return Err(Error::new(ErrorKind::ContextWindow, "prompt is too long"));
         }
         Ok(ModelResponse { content: self.then.to_string(), ..Default::default() })
@@ -136,8 +136,8 @@ impl Model for Takes {
 /// history keeps of the look is the cut one, so that the next look does not overflow again.
 #[test]
 fn an_answer_is_cut_only_once_the_provider_has_said_it_does_not_fit() {
-    // The prompt alone is some 27000 characters, so 32000 takes in a cut to 4000 and not one to 40000.
-    for (limit, shown) in [(120_000, "40000"), (32_000, "4000")] {
+    // Beyond its system prompt, 100000 characters take in a cut to 40000, and 6000 take in a cut to 4000 and not one to 40000.
+    for (limit, shown) in [(100_000, "40000"), (6_000, "4000")] {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let model = Box::new(Takes { limit, then: WORKING, calls: AtomicUsize::new(0), sent: sent.clone() });
         let agent = Agent::new(Config::default(), model);

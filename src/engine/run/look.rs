@@ -241,9 +241,20 @@ impl Agent {
         let mut undrawn_told = None;
         let mut undrawn_seen = None;
         let no_map = crate::page::PageMap::default();
-        if let Some(page) = obs.page.as_ref().or(undrawn.as_ref().map(|_| &no_map)) {
+        // In DOM mode (with no picture of the screen) a page with no map at all is a page the browser has not drawn yet (a store page that builds itself after it loads: a run
+        // was ended for one, with the page drawn a moment later): it is waited for like a page the decision model says is loading, whatever
+        // it says, since a run in this mode can do nothing with a page it cannot read. The waits are the ones of a page that is loading; when
+        // they run out the model is told (`model_step`).
+        let unmapped = s.task.dom_mode() && !s.task.hybrid() && !blank && obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
+        if let Some(page) = obs.page.as_ref().or((undrawn.is_some() || unmapped).then_some(&no_map)) {
             let asked = !blank && s.inbox.is_empty() && (s.verify.is_empty() || undrawn.is_some());
-            let loading = if asked { self.page_loading(s, obs, page) } else { None };
+            let loading = if unmapped {
+                Some(true)
+            } else if asked {
+                self.page_loading(s, obs, page)
+            } else {
+                None
+            };
             if let Some(load) = undrawn.as_ref().filter(|_| loading != Some(false)) {
                 // A page that came to nothing is loaded once more, when the decision model sees it blank and the browser had nothing left
                 // to do for it. By its address, as a person would: a page that came from a form is not sent again.

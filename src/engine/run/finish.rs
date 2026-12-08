@@ -114,7 +114,7 @@ impl Agent {
         let checks = self.checks_available();
         let dom = s.task.dom_mode();
         let hybrid = s.task.hybrid();
-        let read = if dom { read_text(&obs.pages_read) } else { String::new() };
+        let read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
         let view_map = if dom { obs.page.as_ref().map(|page| page.text(&obs.viewport)) } else { None };
         let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
         let mut notes = s.notes.clone();

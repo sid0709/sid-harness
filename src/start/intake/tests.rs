@@ -325,3 +325,68 @@ fn a_request_that_names_a_site_by_its_name_gets_the_line_even_when_the_sheet_sta
     apply(&sheet, &mut other);
     assert_eq!(other.approach, vec!["Read it."]);
 }
+
+#[test]
+fn a_run_by_tools_is_given_what_its_end_is_checked_against_and_nothing_of_how_to_go_about_it() {
+    let sheet = Sheet {
+        start_url: Some("https://www.notion.so/".into()),
+        done_when: "the record page starts with the closing line".into(),
+        approach: vec!["Open Notion and go through the sidebar to the page.".into()],
+        requirements: vec!["The result page is under the record page".into(), "The closing line and its time are at the top of the record page".into()],
+        watch_out: vec!["Another agent's page is not opened.".into()],
+        ..Default::default()
+    };
+    let mut task = Task::new("Do the task and write it up");
+    apply_checks(&sheet, &mut task);
+    assert_eq!(task.done_when, "the record page starts with the closing line");
+    assert_eq!(task.requirements.len(), 2);
+    assert_eq!(task.watch_out, vec!["Another agent's page is not opened."]);
+    // The steps of the page, and the place to start, are what a run by tools does not take from it.
+    assert!(task.approach.is_empty() && task.start_url.is_none() && task.milestones.is_empty());
+
+    // The tools that reach the site the request is about are told first, as a run on pages is told them; nothing else of the sheet's approach.
+    let mut tooled = Task::new("Do the task and write it up in Notion");
+    tooled.tools = vec![site_tool("t1", "Notion · read a page", &["notion.so", "notion.com"]), site_tool("t2", "Mail · read", &[])];
+    apply_checks(&sheet, &mut tooled);
+    assert_eq!(tooled.approach.len(), 1, "{:?}", tooled.approach);
+    assert!(tooled.approach[0].starts_with("Use the connected tools (Notion · read a page) for what notion.com and notion.so holds"), "{:?}", tooled.approach);
+    assert!(tooled.start_url.is_none());
+
+    // What the task already has stays.
+    let mut given = Task::new("Do the task");
+    given.requirements = vec!["Their own line.".into()];
+    given.done_when = "their own end".into();
+    apply_checks(&sheet, &mut given);
+    assert_eq!(given.requirements, vec!["Their own line."]);
+    assert_eq!(given.done_when, "their own end");
+}
+
+/// A run was asked at its first write, with nothing left to read, and waited 15 minutes for a person at another task: what the request writes
+/// with is known from the sheet as the run begins, so that the person is asked then (`Agent::offer_tool_grant`). A request that only reads
+/// names no tool, and the tools named are those that reach the site the request is about.
+#[test]
+fn a_request_that_writes_names_the_tools_to_ask_about_once_and_one_that_only_reads_names_none() {
+    let tools = vec![site_tool("t1", "Notion · add to a page", &["notion.so"]), site_tool("t2", "Mail · read", &[])];
+    let writing = Sheet { start_url: Some("https://www.notion.so/".into()), writes: true, ..Default::default() };
+    let reading = Sheet { writes: false, ..writing.clone() };
+    for (name, apply_it) in [("apply", apply as fn(&Sheet, &mut Task)), ("apply_checks", apply_checks as fn(&Sheet, &mut Task))] {
+        let mut task = Task::new("Write the result into my Notion record");
+        task.tools = tools.clone();
+        apply_it(&writing, &mut task);
+        assert_eq!(task.writes_with, vec!["t1"], "{name}");
+        let mut task = Task::new("Read my Notion record");
+        task.tools = tools.clone();
+        apply_it(&reading, &mut task);
+        assert!(task.writes_with.is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn the_sheet_says_whether_the_request_writes_with_the_tools() {
+    let reply = |writes: &str| format!(r#"{{"start_url":null,"done_when":"x","approach":[],"watch_out":[],"allow":{{}},"relentless":false,"show_screen":false{writes},"summary":"s"}}"#);
+    let sheet = |json: String| understand(&Fixed(Box::leak(json.into_boxed_str())), "draw a flowchart", &Profile::new(""), &[], "", &BTreeMap::new()).unwrap();
+    assert!(sheet(reply(r#","writes_with_tools":true"#)).writes);
+    assert!(!sheet(reply(r#","writes_with_tools":false"#)).writes);
+    assert!(!sheet(reply("")).writes, "a sheet that says nothing of it does not write");
+    assert!(schema(false).to_string().contains("writes_with_tools"));
+}

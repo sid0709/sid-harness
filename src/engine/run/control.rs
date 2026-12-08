@@ -57,6 +57,21 @@ impl Agent {
         Ok(())
     }
 
+    /// Tells a run that is going what its request asks for, when the request was read after the run began (`intake::apply_checks`): the next
+    /// look has it in its prompt, the end of the run is checked against it, and the tools the request writes with are known (`offer_tool_grant`).
+    /// What the task already has stays. A request is read in 15 to 35 seconds by a model that thinks, which is longer than a run that goes by
+    /// tools should wait to begin.
+    pub fn apply_checks(&self, id: &str, sheet: &crate::intake::Sheet) -> Result<(), StepError> {
+        let session = self.session(id).ok_or(StepError::NoSession)?;
+        let mut s = session.lock().unwrap();
+        if s.finished {
+            return Err(StepError::SessionOver);
+        }
+        crate::intake::apply_checks(sheet, &mut s.task);
+        self.save_state(&s);
+        Ok(())
+    }
+
     /// Takes a message the person wrote while the run goes on. The model reads it with its next
     /// look, and a plan running without the model stops for it, so the model can change course.
     /// A plain yes or no while a question that asked leave is open answers that question: the
@@ -72,7 +87,7 @@ impl Agent {
         }
         let open = {
             let s = session.lock().unwrap();
-            s.questions.iter().rev().find(|q| (q.allows.is_some() || q.vault.is_some()) && q.answer.is_none()).map(|q| q.id.clone())
+            s.questions.iter().rev().find(|q| (q.allows.is_some() || q.vault.is_some() || !q.grants.is_empty()) && q.answer.is_none()).map(|q| q.id.clone())
         };
         let plain = self.reads_permission(&session, text);
         if let (Some(question), Some(yes)) = (&open, plain) {
@@ -110,7 +125,7 @@ impl Agent {
         }
         let asks_leave = {
             let s = session.lock().unwrap();
-            s.questions.iter().find(|q| q.id == question_id).is_some_and(|q| q.allows.is_some() || q.vault.is_some())
+            s.questions.iter().find(|q| q.id == question_id).is_some_and(|q| q.allows.is_some() || q.vault.is_some() || !q.grants.is_empty())
         };
         let plain = match allow {
             Some(yes) => Some(yes),
@@ -140,6 +155,16 @@ impl Agent {
                     && let Some(yes) = plain
                 {
                     s.allow_vault(&key, yes);
+                    self.save_state(&s);
+                    return Ok(());
+                }
+                // The question for the calls of some connected tools (`offer_tool_grant`): a plain yes or no settles them for the task.
+                if !question.grants.is_empty()
+                    && let Some(yes) = plain
+                {
+                    let ids = question.grants.clone();
+                    s.settle_grants(&ids, yes);
+                    self.log_event(&s, "grant", serde_json::json!({"outcome": if yes { "allowed" } else { "denied" }, "tools": ids}));
                     self.save_state(&s);
                     return Ok(());
                 }
