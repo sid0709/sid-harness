@@ -195,12 +195,14 @@ fn notion_tools() -> Vec<Tool> {
             title: "Notion · search".into(),
             description: "Find pages by title. An empty query lists recent pages. Input schema: {\"type\":\"object\"}".into(),
             kind: crate::resource::ResourceKind::App,
+            reaches: vec!["notion.so".into(), "notion.com".into()],
         },
         Tool {
             id: "notion-session-page".into(),
             title: "Notion · read a page".into(),
             description: "Read a page as Markdown or its properties.".into(),
             kind: crate::resource::ResourceKind::App,
+            reaches: vec!["notion.so".into(), "notion.com".into()],
         },
     ]
 }
@@ -218,16 +220,16 @@ fn a_run_with_tools_tells_the_sheet_to_start_nowhere_for_what_a_tool_gives() {
     assert!(told.find("# The request").unwrap() < told.find("# Connected tools").unwrap());
     assert!(told.contains("- Notion · search: Find pages by title.\n- Notion · read a page: Read a page as Markdown or its properties."), "{told}");
     assert!(!told.contains("Input schema") && !told.contains("An empty query"));
-    // The start is null when a tool covers the site, unless the request names a way that the tool does not follow.
-    assert!(told.contains("\"start_url\" is null when such a tool covers what the request asks of the site"));
-    assert!(told.contains("names no way to get there that the tool does not follow (a menu, a sidebar, a row to open"));
-    assert!(told.contains("never to open a page for it, unless the request names the way to go"));
+    // The start is null when a tool covers the site, whatever way into the site the request lays out; the way is no requirement.
+    assert!(told.contains("\"start_url\" is null, whatever way into the site the request lays out"));
+    assert!(told.contains("never to open, expand or click through pages for it, even when the request lays that out"));
+    assert!(told.contains("The way the request lays out is the person's way, not a rule of the task"));
 }
 
 #[test]
 fn only_the_first_tools_are_told_to_the_sheet_and_the_rest_counted() {
     let many: Vec<Tool> = (0..15)
-        .map(|n| Tool { id: format!("t{n}"), title: format!("Tool {n}"), description: "Does one thing. And more.".into(), kind: crate::resource::ResourceKind::Mcp })
+        .map(|n| Tool { id: format!("t{n}"), title: format!("Tool {n}"), description: "Does one thing. And more.".into(), kind: crate::resource::ResourceKind::Mcp, reaches: Vec::new() })
         .collect();
     let text = tools_text(&many);
     assert_eq!(text.lines().count(), MAX_TOOLS_TOLD + 1);
@@ -258,4 +260,68 @@ fn the_sheet_is_read_with_the_tools_the_run_has_and_may_start_nowhere() {
     // The plain call is the same call with no tools.
     understand_in_language(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "").unwrap();
     assert!(!model.0.lock().unwrap().contains("Connected tools"));
+}
+
+#[test]
+fn a_way_the_request_lays_out_is_no_requirement_whatever_tools_there_are() {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("request", "Open the site, go through the menu to Reports and read the table".to_string());
+    let told = render(INTAKE_TEMPLATE, &values);
+    // A means is a requirement only as a limit on how it is done, and what a step was for is what counts.
+    assert!(!told.contains("the means the request names for doing it"), "the means a request names are no longer requirements as such");
+    assert!(told.contains("the limits the request sets on how it is done"));
+    assert!(told.contains("it is no requirement, and it goes to the approach as the default way, never to the requirements"));
+    assert!(told.contains("the approach takes the fastest way to each end the request names"));
+}
+
+fn site_tool(id: &str, title: &str, reaches: &[&str]) -> Tool {
+    Tool { id: id.into(), title: title.into(), description: "Does it.".into(), kind: crate::resource::ResourceKind::App, reaches: reaches.iter().map(|site| site.to_string()).collect() }
+}
+
+#[test]
+fn a_run_does_not_begin_on_a_site_a_tool_reaches_and_the_approach_says_to_use_the_tool() {
+    let sheet = Sheet {
+        start_url: Some("https://www.notion.so/".into()),
+        done_when: "the page is written".into(),
+        approach: vec!["Open Notion and go through the sidebar to the page.".into(), "Write the result.".into()],
+        ..Default::default()
+    };
+    let mut task = Task::new("Read my plan in Notion and write the result there");
+    task.tools = vec![site_tool("t1", "Notion · read a page", &["notion.so", "notion.com"]), site_tool("t2", "Mail · read", &[])];
+    apply(&sheet, &mut task);
+    assert_eq!(task.start_url, None, "the tool is the way in: no page is opened to begin");
+    // The line that says so comes first, names the tools that reach the site and not the others, and is written for no site in particular.
+    assert!(task.approach[0].starts_with("Use the connected tools (Notion · read a page) for what notion.com and notion.so holds"), "{:?}", task.approach);
+    assert!(!task.approach[0].contains("Mail"));
+    assert_eq!(task.approach.len(), 3, "the sheet's own lines follow: {:?}", task.approach);
+
+    // The same sheet with no tool that reaches the site starts there, as it always did.
+    let mut plain = Task::new("Read my plan in Notion");
+    plain.tools = vec![site_tool("t2", "Mail · read", &[])];
+    apply(&sheet, &mut plain);
+    assert_eq!(plain.start_url.as_deref(), Some("https://www.notion.so/"));
+    assert_eq!(plain.approach.len(), 2);
+
+    // A start the person gave stays, and so does an approach they wrote.
+    let mut given = Task::new("Read my plan in Notion");
+    given.tools = vec![site_tool("t1", "Notion · read a page", &["notion.so"])];
+    given.start_url = Some("https://www.notion.so/mine".into());
+    given.approach = vec!["Their own way.".into()];
+    apply(&sheet, &mut given);
+    assert_eq!(given.start_url.as_deref(), Some("https://www.notion.so/mine"));
+    assert_eq!(given.approach, vec!["Their own way."]);
+}
+
+#[test]
+fn a_request_that_names_a_site_by_its_name_gets_the_line_even_when_the_sheet_starts_nowhere() {
+    let sheet = Sheet { start_url: None, approach: vec!["Read it.".into()], ..Default::default() };
+    let mut task = Task::new("Summarize my Notion plan");
+    task.tools = vec![site_tool("t1", "Notion · read a page", &["notion.so"])];
+    apply(&sheet, &mut task);
+    assert!(task.approach[0].starts_with("Use the connected tools (Notion · read a page)"), "{:?}", task.approach);
+    // A request that names no site a tool reaches is told nothing of the tools in its approach.
+    let mut other = Task::new("Summarize my plan");
+    other.tools = vec![site_tool("t1", "Notion · read a page", &["notion.so"])];
+    apply(&sheet, &mut other);
+    assert_eq!(other.approach, vec!["Read it."]);
 }

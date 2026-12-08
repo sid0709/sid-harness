@@ -237,6 +237,16 @@ pub struct Session {
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,
     pub(crate) tool_running: bool,
+    /// What the connected tools returned, a line each (the tool and a clipped result), for the checker of the end of the run: what
+    /// a tool returned is evidence of what it did, as a page is (`gate::completion`).
+    pub(crate) tool_evidence: Vec<String>,
+    /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
+    /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
+    pub(crate) last_tool_call: String,
+    pub(crate) tool_repeats: u32,
+    /// The sites a connected tool reaches that the run was told so of when it first went to a page of them, or whose tool failed: it
+    /// is told once, and a page it asks for again is gone to (`run::reply`).
+    pub(crate) tool_nudged: std::collections::BTreeSet<String>,
     pub(crate) tool_verified_milestone: Option<u32>,
     /// The page the run was last looked at on, for the saved state.
     pub page_url: String,

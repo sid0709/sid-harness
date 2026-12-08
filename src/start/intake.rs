@@ -257,8 +257,12 @@ fn notes_text(site_notes: &[String]) -> String {
 /// Fills in what the task was not given: a start address, what "done" looks like, the
 /// allowances of kinds not set, and the persistence. What the task already has stays.
 pub fn apply(sheet: &Sheet, task: &mut Task) {
+    // The tools that reach the site the request is about: the run's way in to it, so that it does not begin on the site.
+    let way_in = tools_first(&tools_reaching(task, sheet.start_url.as_deref()));
     if task.start_url.is_none() {
-        task.start_url = sheet.start_url.clone();
+        // A site a connected tool reaches is not where a run begins: the tool finds, reads and writes what its pages hold, and
+        // opening a page first is the slow way to the same end (`Tool::reaches`). The run may still go there for what no tool does.
+        task.start_url = sheet.start_url.clone().filter(|url| !task.tools.iter().any(|tool| tool.reaches_site(url)));
     }
     if task.done_when.trim().is_empty() {
         task.done_when = sheet.done_when.clone();
@@ -268,6 +272,10 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     }
     if task.approach.is_empty() {
         task.approach = sheet.approach.clone();
+        // The way in is told first, whatever the sheet's own lines lay out: a line the model reads first is the one it follows.
+        if let Some(line) = way_in {
+            task.approach.insert(0, line);
+        }
     }
     if task.watch_out.is_empty() {
         task.watch_out = sheet.watch_out.clone();
@@ -286,6 +294,36 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     if sheet.show_screen {
         task.show_screen = true;
     }
+}
+
+/// The tools whose sites the request is about: the site the sheet starts on, or one the request's own words name (the first
+/// label of its domain: `notion` for `notion.so`).
+fn tools_reaching<'a>(task: &'a Task, start: Option<&str>) -> Vec<&'a Tool> {
+    let goal = task.goal.to_lowercase();
+    task.tools
+        .iter()
+        .filter(|tool| {
+            start.is_some_and(|url| tool.reaches_site(url))
+                || tool.reaches.iter().any(|site| site.split('.').next().is_some_and(|name| name.len() > 2 && goal.contains(&name.to_lowercase())))
+        })
+        .collect()
+}
+
+/// The line of the approach that says to use the tools of a site rather than its pages. It names the tools and the sites; nothing
+/// of it is written for one site.
+fn tools_first(tools: &[&Tool]) -> Option<String> {
+    if tools.is_empty() {
+        return None;
+    }
+    let mut sites: Vec<&str> = tools.iter().flat_map(|tool| tool.reaches.iter().map(String::as_str)).collect();
+    sites.sort_unstable();
+    sites.dedup();
+    let titles: Vec<&str> = tools.iter().map(|tool| tool.title.trim()).collect();
+    Some(format!(
+        "Use the connected tools ({}) for what {} holds: each finds, reads or writes it in one step, so open, expand or click through none of its pages for what they give, whatever way into it the request lays out; go to a page of it only for what the tools cannot do.",
+        titles.join(", "),
+        sites.join(" and ")
+    ))
 }
 
 /// What a run leaves the follow-up of its task (`thread::Carried`): what the request was understood

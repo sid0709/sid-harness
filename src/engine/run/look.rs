@@ -355,6 +355,22 @@ impl Agent {
                 s.returns_told = false;
             }
         }
+        // The same tool call asked for again and again gets the same answer each time: a loop the model cannot see out of.
+        if self.config.repeat_stop > 0 && s.tool_repeats >= self.config.repeat_stop {
+            let times = s.tool_repeats;
+            return Ok(LookOutcome::Reply(Box::new(self.end_run(
+                s,
+                obs,
+                stale,
+                Status::Stuck,
+                format!("The same tool call was asked for {times} times in a row."),
+                StopInfo {
+                    reason: StopReason::NoProgress,
+                    problem: format!("The run asked a connected tool the same thing {times} times and got the same answer each time."),
+                    action: "Look at what the tool answered, then tell the run what to ask instead, or do that part yourself.".to_string(),
+                },
+            ))));
+        }
         if self.config.repeat_stop > 0 && s.returns >= self.config.repeat_stop {
             let times = s.returns;
             return Ok(LookOutcome::Reply(Box::new(self.end_run(

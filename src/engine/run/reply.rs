@@ -115,8 +115,29 @@ impl Agent {
             };
             if !enabled {
                 unavailable.push(format!("{} is unavailable in this browser mode", action.kind));
+                return false;
             }
-            enabled
+            // A connected tool that reaches a site is the way in to it. The first time the run goes to a page of such a site, the
+            // step is held back and the run is told so, with the tools' names: the request may lay out a way through the site's
+            // pages, and the way through them is the slow one. Asked for again, the page is gone to: some things only a page does.
+            let urls: Vec<&str> = match action.kind.as_str() {
+                "navigate" | "new_tab" => action.url.as_deref().into_iter().collect(),
+                "read_pages" => action.urls.iter().flatten().map(String::as_str).collect(),
+                _ => Vec::new(),
+            };
+            if let Some((site, titles)) = crate::tools::reaching(&s.task.tools, &urls)
+                && s.tool_nudged.insert(site.clone())
+            {
+                unavailable.push(format!("{} held back: connected tools reach {site}", action.kind));
+                // The model is told at its next look, which is where the notes go.
+                s.notes.push(format!(
+                    "Your {} step was not made: connected tools reach {site} ({}) and give what its pages give, with no page opened. Use them to find, read and write there; ask for the page again only for what they cannot do.",
+                    action.kind,
+                    titles.join(", ")
+                ));
+                return false;
+            }
+            true
         });
         // Which control a label names, when it does not fit the number beside it, is the decision model's to say (`ask.rs`).
         let resolver: Box<dyn model::LabelResolver> = match self.decider_for(s) {
@@ -219,6 +240,11 @@ impl Agent {
             questions.push(question);
             waiting_for_tool = true;
         }
+        if !waiting_for_tool {
+            // A step that is not a tool call ends the run of the same call asked for again.
+            s.last_tool_call.clear();
+            s.tool_repeats = 0;
+        }
         let (actions, mut dropped) = if waiting_for_tool {
             s.forget_plan();
             (Vec::new(), dropped)
@@ -284,8 +310,11 @@ impl Agent {
         withheld.append(&mut dropped);
         let dropped = withheld;
         let survey = reply.status == Status::Working && self.survey_next(s, survey_asked);
-        s.last_plan_read_only = !actions.is_empty()
-            && actions.iter().all(|a| matches!(a.kind, Kind::Read | Kind::Wait { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::MailCode { want: crate::action::Want::Code }));
+        // A step that calls a tool does nothing to the page, and is no stall: the answer it brings is the progress. The same call
+        // asked for again and again is what ends such a run (`tool_repeats`, `run::look`).
+        s.last_plan_read_only = waiting_for_tool
+            || (!actions.is_empty()
+                && actions.iter().all(|a| matches!(a.kind, Kind::Read | Kind::Wait { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::MailCode { want: crate::action::Want::Code })));
         s.last_plan_sent_back = std::mem::take(&mut s.sent_back);
         if reply.status != Status::Working
             && let Some(learned) = &reply.learned
