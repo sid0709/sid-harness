@@ -194,11 +194,15 @@ impl Agent {
         Some(loading >= LOADING_AT)
     }
 
-    /// Starts the check of what the model says it saw on this look against the text of the page (`ask_audit`), on a thread of its own, so that
-    /// it costs the run no time: what it finds is told to the model at its next look (`settle_audit`). The model confirms things (a person is
-    /// the author, a figure is on the page) on the strength of a surname or a similar title, and builds on them; nobody had read what it wrote
-    /// against the page. Nothing for a look with no page map, a statement with no words, a run with no decision model, or a run that ends.
-    pub(crate) fn start_audit(&self, s: &mut Session, obs: &crate::observe::Observation, said: &str, earlier: &str) {
+    /// Starts the check of what the model says it saw on this look against the text of the page, and against what the connected tools returned
+    /// (`ask_audit`), on a thread of its own, so that it costs the run no time: what it finds is told to the model at its next look
+    /// (`settle_audit`). The model confirms things (a person is the author, a figure is on the page) on the strength of a surname or a similar
+    /// title, and builds on them; nobody had read what it wrote against the page. What a tool returned counts as what the page shows
+    /// (`gate::completion`): `returned` is what the tools returned at this look, whole, and the lines the run keeps of the ones before it are
+    /// added. Without them a run that reads a site through its tools, with a page that has nothing on it, was told three looks in five that
+    /// what it reported could not be found there, and to read the page again. Nothing for a look with no page map, a statement with no words,
+    /// a run with no decision model, or a run that ends.
+    pub(crate) fn start_audit(&self, s: &mut Session, obs: &crate::observe::Observation, said: &str, earlier: &str, returned: &[String]) {
         let said = said.trim();
         if said.is_empty() || !s.task.dom_mode() || !self.checks_on(s) {
             return;
@@ -206,9 +210,11 @@ impl Agent {
         let Some(page) = obs.page.as_ref() else { return };
         let Some(decider) = self.decider_for(s) else { return };
         let map = page.text_within(&obs.viewport, AUDIT_TEXT_BYTES);
+        let before_this_look = s.tool_evidence.len().saturating_sub(returned.len());
+        let tools = tools_text(&s.tool_evidence[..before_this_look], returned);
         let (words, before) = (said.to_string(), earlier.to_string());
         let started = std::time::SystemTime::now();
-        let handle = std::thread::spawn(move || ask_audit(decider.as_ref(), &map, &before, &words));
+        let handle = std::thread::spawn(move || ask_audit(decider.as_ref(), &map, &before, &tools, &words));
         s.pending_audit = Some(PendingAudit { said: said.to_string(), started, handle });
     }
 

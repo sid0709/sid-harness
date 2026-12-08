@@ -219,11 +219,12 @@ impl Agent {
             Ok(text) => ("returned data", text),
             Err(text) => ("failed", text),
         };
-        let text = crate::model::clip_text(&text, MAX_RESULT_CHARS);
+        let text = shown(&text);
         if status == ResourceStatus::Failed {
             // A tool that failed is no way in: the site's own pages are, so the run is not held back from them.
             guard.tool_nudged.extend(tool.reaches.iter().cloned());
         }
+        guard.tool_fresh.push(format!("{} {label}: {text}", tool.title));
         guard.tool_evidence.push(format!("{} {label}: {}", tool.title, crate::model::clip_text(&text, EVIDENCE_CHARS)));
         let over = guard.tool_evidence.len().saturating_sub(MAX_EVIDENCE);
         guard.tool_evidence.drain(..over);
@@ -252,6 +253,18 @@ impl Agent {
         observe(&finished);
         Ok(())
     }
+}
+
+/// What a tool returned, as the model is shown it: cut at `MAX_RESULT_CHARS`, and said to be cut when it was. A result that is cut with
+/// no word reads as the whole of it, and what the model never saw is taken for what is not there: a run was shown the first 17 of the 25
+/// rows a tool had read, with the end that said so cut off, and looked for the row it needed among the 17.
+fn shown(text: &str) -> String {
+    let total = text.chars().count();
+    let kept = crate::model::clip_text(text, MAX_RESULT_CHARS);
+    if total <= MAX_RESULT_CHARS {
+        return kept;
+    }
+    format!("{kept}\n[Cut here: {MAX_RESULT_CHARS} of the {total} characters are shown, and the rest is missing. If the answer needs it, ask the tool for less: a filter, a narrower question, one item at a time.]")
 }
 
 /// The connected tools that reach the site of the first of these addresses a tool reaches, and that site: the way in to what the
@@ -313,6 +326,8 @@ pub(crate) fn catalog_prompt(catalog: &[Tool]) -> String {
     text
 }
 
+#[cfg(test)]
+mod audit_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]

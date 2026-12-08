@@ -240,6 +240,10 @@ pub struct Session {
     /// What the connected tools returned, a line each (the tool and a clipped result), for the checker of the end of the run: what
     /// a tool returned is evidence of what it did, as a page is (`gate::completion`).
     pub(crate) tool_evidence: Vec<String>,
+    /// What the connected tools returned since the last reply, whole as the model was shown it, a line each (the tool and its result). What the
+    /// model says it saw at that look is read against it as against the page (`ask::start_audit`): a run that reads a site through its tools
+    /// has a page with nothing on it, and what it reports is not on that page.
+    pub(crate) tool_fresh: Vec<String>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,

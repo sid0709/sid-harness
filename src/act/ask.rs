@@ -355,22 +355,50 @@ fn ask_loading(decider: &(dyn Decider + Send + Sync), map: &str, picture: &str, 
     }
 }
 
-/// Puts what the model said it saw on a look to the decision model, with the text of the page it was looking at and what it had noted before:
-/// how sure it is that what the model reports of the page is on the page, and how sure that it takes two things for one that the text shows
-/// to differ (the same surname for the same person, a similar title for the same paper). Both come back, with the verdicts, for the log.
-fn ask_audit(decider: &(dyn Decider + Send + Sync), map: &str, earlier: &str, said: &str) -> Result<(f64, f64, Verdicts), Error> {
+/// What the connected tools returned, as the audit is given it: the results at this look whole, then the lines the run keeps of the ones
+/// before, so that what is cut, when it is cut, is the oldest.
+fn tools_text(before: &[String], this_look: &[String]) -> String {
+    let mut text = String::new();
+    for result in this_look {
+        text.push_str(&format!("(at this look) {result}\n"));
+    }
+    for line in before.iter().rev() {
+        text.push_str(&format!("(earlier, clipped) {line}\n"));
+    }
+    crate::model::clip_text(text.trim(), AUDIT_TEXT_BYTES)
+}
+
+/// Puts what the model said it saw on a look to the decision model, with the text of the page it was looking at, what the connected tools
+/// returned (`tools_text`, empty for a run with none) and what it had noted before: how sure it is that what the model reports of the page
+/// is on the page or in what the tools returned, and how sure that it takes two things for one that the text shows to differ (the same
+/// surname for the same person, a similar title for the same paper). Both come back, with the verdicts, for the log.
+fn ask_audit(decider: &(dyn Decider + Send + Sync), map: &str, earlier: &str, tools: &str, said: &str) -> Result<(f64, f64, Verdicts), Error> {
+    let tools = tools.trim();
     let mut questions = BTreeMap::new();
     questions.insert(
         ASK_SUPPORTED.to_string(),
-        Question::yes_no("Is what the helper says it observed true of the page text? Judge only what it says the page shows (names, numbers, dates, titles, what is on the screen), not its plans or what it concluded from other pages. It is true only if the page shows each name, figure and date as the helper wrote it: a different initial, spelling, figure or date is not the same."),
+        Question::yes_no(if tools.is_empty() {
+            "Is what the helper says it observed true of the page text? Judge only what it says the page shows (names, numbers, dates, titles, what is on the screen), not its plans or what it concluded from other pages. It is true only if the page shows each name, figure and date as the helper wrote it: a different initial, spelling, figure or date is not the same."
+        } else {
+            "Is what the helper says it observed true of the page text, or of what the connected tools returned (which counts as what the page shows)? Judge only what it says the page or the tools' results show (names, numbers, dates, titles, what is on the screen), not its plans or what it concluded from other pages. It is true only if the page or a tool's result shows each name, figure and date as the helper wrote it: a different initial, spelling, figure or date is not the same."
+        }),
     );
     questions.insert(
         ASK_CONFLATED.to_string(),
-        Question::yes_no("Does what the helper says it observed treat two things as one that the page text or the helper's earlier notes show to differ: the same person (a different first name or initial, a different title, employer or place), the same paper, product, place or company (a different title, year, name or number)? A shared surname or a similar title alone does not make them the same. Answer yes only when the text shows the difference."),
+        Question::yes_no(if tools.is_empty() {
+            "Does what the helper says it observed treat two things as one that the page text or the helper's earlier notes show to differ: the same person (a different first name or initial, a different title, employer or place), the same paper, product, place or company (a different title, year, name or number)? A shared surname or a similar title alone does not make them the same. Answer yes only when the text shows the difference."
+        } else {
+            "Does what the helper says it observed treat two things as one that the page text, the connected tools' results or the helper's earlier notes show to differ: the same person (a different first name or initial, a different title, employer or place), the same paper, product, place or company (a different title, year, name or number)? A shared surname or a similar title alone does not make them the same. Answer yes only when the text shows the difference."
+        }),
     );
     let earlier = if earlier.trim().is_empty() { "(none)" } else { earlier.trim() };
+    let (seen, listing) = if tools.is_empty() {
+        (String::new(), String::new())
+    } else {
+        ("what the connected tools returned to it beside the page, ".to_string(), format!("\n\nWHAT THE CONNECTED TOOLS RETURNED (data the helper was shown beside the page; it counts as what the page shows):\n{tools}"))
+    };
     let state = vec![Part::Text(format!(
-        "A helper is doing a task in a web browser. Below are the text of the page it is on, as the browser reports it (what is on the screen now first), what the helper had noted before this look, and what it says it observed on this look.\n\nTHE PAGE:\n{map}\n\nTHE HELPER'S EARLIER NOTES:\n{earlier}\n\nWHAT THE HELPER SAYS IT OBSERVED:\n{said}"
+        "A helper is doing a task in a web browser. Below are the text of the page it is on, as the browser reports it (what is on the screen now first), {seen}what the helper had noted before this look, and what it says it observed on this look.\n\nTHE PAGE:\n{map}{listing}\n\nTHE HELPER'S EARLIER NOTES:\n{earlier}\n\nWHAT THE HELPER SAYS IT OBSERVED:\n{said}"
     ))];
     let verdicts = decider.decide(Decision { state, questions, rule: "audit" })?;
     let supported = verdicts.yes(ASK_SUPPORTED).ok_or_else(|| Error::new(crate::ports::ErrorKind::Other, "the decision model gave no answer to \"supported\""))?;

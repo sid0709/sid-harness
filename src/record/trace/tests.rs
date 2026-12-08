@@ -88,3 +88,17 @@ fn the_trace_says_how_many_turns_a_step_folded() {
     assert!(!timeline.lines().next().unwrap().contains("folded="), "{timeline}");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A call that waited 180 s for nothing and failed carried no time, and the stall log read the step's gap as the model's own 0.7 s.
+#[test]
+fn a_call_that_failed_after_waiting_says_how_long_it_waited() {
+    let call = crate::recover::Call {
+        messages: Vec::new(),
+        repair: false,
+        started: SystemTime::now() - std::time::Duration::from_secs(180),
+        response: Err(Error::new(crate::ports::ErrorKind::Transport, "Claude Code: it did not answer within 180 seconds.")),
+    };
+    let traced = ModelCall::driving(&call, 0, 0);
+    assert!((180_000..190_000).contains(&traced.latency_ms), "{}", traced.latency_ms);
+    assert!(traced.error.contains("did not answer"), "{}", traced.error);
+}

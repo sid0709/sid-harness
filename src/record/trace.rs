@@ -267,7 +267,12 @@ impl ModelCall {
                 out.latency_ms = response.latency.as_millis() as i64;
                 out.http_attempts = response.attempts.max(1);
             }
-            Err(error) => out.error = error.to_string(),
+            Err(error) => {
+                out.error = error.to_string();
+                // A call that failed has no answer to carry its time, and the trace is made as it ends: what it waited is the time since it
+                // began. Left at 0, a call that waited 180 s for nothing read as no time in the model (`stalls.jsonl`), and the step's gap as unexplained.
+                out.latency_ms = call.started.elapsed().unwrap_or_default().as_millis() as i64;
+            }
         }
         out
     }

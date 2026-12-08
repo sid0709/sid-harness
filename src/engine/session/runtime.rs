@@ -85,6 +85,7 @@ impl Session {
             pending_tool: None,
             tool_running: false,
             tool_evidence: Vec::new(),
+            tool_fresh: Vec::new(),
             last_tool_call: String::new(),
             tool_repeats: 0,
             tool_nudged: std::collections::BTreeSet::new(),

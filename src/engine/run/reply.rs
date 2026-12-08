@@ -56,9 +56,11 @@ impl Agent {
         if let Some(memo) = reply.memo.take() {
             s.memo = model::clip_text(memo.trim(), model::MAX_MEMO_CHARS);
         }
-        // What the model says it saw is put to the decision model against the page's text while the plan runs (`ask::start_audit`).
+        // What the model says it saw is put to the decision model against the page's text, and against what the connected tools returned at
+        // this look, while the plan runs (`ask::start_audit`).
+        let returned = std::mem::take(&mut s.tool_fresh);
         if reply.status == Status::Working {
-            self.start_audit(s, obs, &reply.observation, &earlier_memo);
+            self.start_audit(s, obs, &reply.observation, &earlier_memo, &returned);
         }
         s.note_fields(&reply, obs);
         // What the model assumed is kept as it comes, and once the run ends the lines that answer the same question are merged.
