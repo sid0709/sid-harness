@@ -317,6 +317,10 @@ impl Agent {
         s.last_plan_read_only = waiting_for_tool
             || (!actions.is_empty()
                 && actions.iter().all(|a| matches!(a.kind, Kind::Read | Kind::Wait { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::MailCode { want: crate::action::Want::Code })));
+        // A plan that acts on a page may change what a tool reads: the calls made before it are no longer known to answer the same.
+        if !s.last_plan_read_only && !actions.is_empty() {
+            s.tool_seen.clear();
+        }
         s.last_plan_sent_back = std::mem::take(&mut s.sent_back);
         if reply.status != Status::Working
             && let Some(learned) = &reply.learned

@@ -76,6 +76,10 @@ pub const UNRESOLVED_PASS_MESSAGE: &str = "Some choices did not take; going back
 pub const PASS_WAIT_MS: u64 = 300;
 /// The start of the key of the question whether a requirement of the request is met: `r1`, `r2`, ...
 const ASK_REQUIREMENT_PREFIX: &str = "r";
+/// The start of the key of the question whether what is shown speaks against a requirement the check could not confirm: `g1`, ...
+const ASK_GAP_PREFIX: &str = "g";
+/// How sure the checker must be that what is shown speaks against a requirement for a "done" to be sent back for it.
+const GAP_AT: f64 = 0.5;
 /// The key of the question whether the screen shows a check the person must pass.
 const ASK_HUMAN_CHECK: &str = "human_check";
 /// The start of the key of the question about a numbered empty field: `f1`, `f2`, ...

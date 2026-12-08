@@ -1,17 +1,21 @@
 use super::*;
+use crate::ports::Decider;
 
 impl Agent {
     /// Reads a "done" against what the request asks for (`Task::requirements_or_goal`): one question to the decision
     /// model for each requirement, in one call, whether the end of the run meets it, on the page or in the answer. The
-    /// checker sees the page as the browser shows it, the look before when the run came from another page, and what the
-    /// run reports: its answer with the lines it was read from, what it names as the proof, the headings earlier looks of
-    /// this page showed. What it finds of each requirement is kept, and shown with every look after it
-    /// (`requirements_text`). A "done" that leaves a requirement unmet is sent back with the unmet ones named, so the
-    /// model fixes those and keeps the rest, and the step after it is planned by the stronger model when there is one.
-    /// A check that finds fewer unmet than the one before is the run moving, and the passes begin again; once they are
-    /// used up with none fewer the "done" stands, and its message names what the check could not confirm, so the person
-    /// reads it beside the answer and the answer is not lost. A checker that cannot answer is no reason to refuse the
-    /// model's word.
+    /// checker sees the person's own words, the page as the browser shows it, the look before when the run came from
+    /// another page, and what the run reports: its answer with the lines it was read from, what it names as the proof, the
+    /// headings earlier looks of this page showed. What it finds of each requirement is kept (`requirements_text`).
+    ///
+    /// A requirement it cannot confirm is sent back only when something shown speaks against it (`gaps_among`): one about
+    /// what the run is not to do, about how it goes, or whose place is not in view, is confirmed by no amount of work. A
+    /// run of 2026-12-08 was sent back twice for three such requirements (one had lost the request's "if you cannot, say
+    /// so in words"), rewrote a finished page for six minutes, and the checker read them the same at the end. The rest is
+    /// named in the message beside the answer. A "done" sent back names the gaps, so the model fixes those and keeps the
+    /// rest, and the step after it is planned by the stronger model when there is one. A check that finds fewer gaps than
+    /// ever before is the run moving, and the passes begin again; once they are used up the "done" stands, its message
+    /// naming what the check could not confirm. A checker that cannot answer is no reason to refuse the model's word.
     pub(super) fn hold_done(&self, s: &mut Session, obs: &Observation, reply: &mut Reply) -> Option<String> {
         if reply.status != Status::Done || self.config.done_passes < 0 || !self.checks_on(s) {
             return None;
@@ -19,7 +23,8 @@ impl Agent {
         let decider = self.decider_for(s)?;
         let requirements = s.task.requirements_or_goal();
         let started = SystemTime::now();
-        let mut state = Vec::new();
+        // The person's own words: a requirement written from them can lose what they allow, and they are what is judged.
+        let mut state = vec![Part::Text(format!("The person's request, in their own words: {:?}", s.task.goal.trim()))];
         let before = s.last_look.as_ref().filter(|look| without_fragment(&look.url) != without_fragment(&obs.url));
         if let Some(before) = before {
             state.push(Part::Text(format!("The look before this one was on another page, {}; what it showed counts too:", before.url)));
@@ -32,7 +37,7 @@ impl Agent {
         }
         state.extend(page_state(obs, s.task.dom_mode(), s.task.hybrid()));
         state.push(Part::Text(account_text(s, obs, reply)));
-        let answered = decider.decide(Decision { state, questions: requirement_questions(&requirements), rule: "requirements" });
+        let answered = decider.decide(Decision { state: state.clone(), questions: requirement_questions(&requirements), rule: "requirements" });
         s.pending_calls.push(ModelCall::decision("the end of the run meets each requirement of the request", answered.as_ref(), started));
         let verdicts = answered.ok()?;
         s.usage.add(verdicts.usage);
@@ -49,22 +54,31 @@ impl Agent {
         s.requirements_check = read;
         s.requirements_step = s.step;
         let unmet: Vec<(String, f64)> = s.requirements_check.iter().filter(|(_, sure)| *sure < self.config.done_confirm).cloned().collect();
-        // Fewer unmet than ever before: the run is moving, and is not cut off for the "done"s it took to get here. Fewer than at the
-        // check before is not enough, since the count can go down and up again without the run getting anywhere.
-        let new_best = s.best_unmet.is_none_or(|best| unmet.len() < best);
-        if new_best {
-            s.best_unmet = Some(unmet.len());
-        }
         if unmet.is_empty() {
+            s.requirements_gaps.clear();
             return None;
+        }
+        let gaps = gaps_among(decider.as_ref(), s, state, &unmet);
+        s.requirements_gaps = gaps.iter().map(|(requirement, _)| requirement.clone()).collect();
+        // What the check could not confirm, for the person to read beside the answer when the "done" stands.
+        let named: Vec<String> = unmet.iter().map(|(requirement, _)| requirement.clone()).collect();
+        let not_confirmed = format!("{} Not confirmed on the page: {}.", reply.message.trim(), quoted(&named)).trim().to_string();
+        if gaps.is_empty() {
+            reply.message = not_confirmed;
+            return None;
+        }
+        // Fewer gaps than ever before: the run is moving, and is not cut off for the "done"s it took to get here. Fewer than at the
+        // check before is not enough, since the count can go down and up again without the run getting anywhere.
+        let new_best = s.best_unmet.is_none_or(|best| gaps.len() < best);
+        if new_best {
+            s.best_unmet = Some(gaps.len());
         }
         if checked_before && new_best {
             s.done_passes = 0;
         }
         if s.done_passes >= self.config.done_passes as u32 || s.done_sendbacks >= MAX_DONE_SENDBACKS {
             // The passes are used up: the model's "done" stands, and the person is told what the check could not confirm.
-            let named: Vec<String> = unmet.into_iter().map(|(requirement, _)| requirement).collect();
-            reply.message = format!("{} Not confirmed on the page: {}.", reply.message.trim(), quoted(&named)).trim().to_string();
+            reply.message = not_confirmed;
             return None;
         }
         s.done_passes += 1;
@@ -73,7 +87,7 @@ impl Agent {
             s.held_answer = Some(answer.to_string());
         }
         s.escalate_next = self.escalation.is_some();
-        let listed = unmet.iter().map(|(requirement, sure)| format!("{requirement:?} ({:.0}% sure it is met)", sure * 100.0)).collect::<Vec<_>>().join(", ");
+        let listed = gaps.iter().map(|(requirement, sure)| format!("{requirement:?} ({:.0}% sure it is met)", sure * 100.0)).collect::<Vec<_>>().join(", ");
         Some(format!(
             "You reported done, but a checker read the page and your answer against what the request asks for, and these requirements are not met yet: {listed}. Meet each of them as the rules for \"done\" say, and keep what already meets the others; finish whatever is still open, then report done again. What the check found stays listed with every look until a check finds it met."
         ))
@@ -81,17 +95,18 @@ impl Agent {
 }
 
 /// What the last check of a "done" found of each requirement of the request (`Agent::hold_done`), for every look after it:
-/// the work left stays in front of the model, whatever its notes say. Nothing before the first check, and nothing once
-/// a check found every requirement met.
+/// the work left stays in front of the model, whatever its notes say. Nothing before the first check, and nothing once a
+/// check found nothing that speaks against a requirement. A requirement only not confirmed is not listed: it is no work
+/// left, and listed with every look it kept a run rewriting a page that met it.
 pub(crate) fn requirements_text(s: &Session, confirm: f64) -> String {
-    if s.requirements_check.iter().all(|(_, sure)| *sure >= confirm) {
+    if s.requirements_gaps.is_empty() {
         return String::new();
     }
     let mut out = format!("What the request asks for, as a checker read the page and your answer at step {}:\n", s.requirements_step);
     for (requirement, sure) in &s.requirements_check {
         if *sure >= confirm {
             out.push_str(&format!("- met: {requirement:?}\n"));
-        } else {
+        } else if s.requirements_gaps.contains(requirement) {
             out.push_str(&format!("- not met yet: {requirement:?} ({:.0}% sure it is met)\n", sure * 100.0));
         }
     }
@@ -159,7 +174,13 @@ impl Agent {
         if reply.status == Status::Working {
             return None;
         }
-        let quotes: Vec<(Option<u32>, String)> = reply.source.iter().flatten().map(|line| (line.node, crate::page::squeeze(&line.text))).filter(|(_, text)| !text.is_empty()).collect();
+        let quotes: Vec<(Option<u32>, String)> = reply
+            .source
+            .iter()
+            .flatten()
+            .map(|line| (line.node, crate::page::squeeze(&crate::evidence::unmarked(&line.text))))
+            .filter(|(_, text)| !text.is_empty())
+            .collect();
         let map = obs.page.as_ref().filter(|_| s.task.dom_mode());
         let mut held: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
@@ -263,6 +284,41 @@ pub(super) fn requirement_questions(requirements: &[String]) -> BTreeMap<String,
                 requirement_key(at),
                 Question::yes_no(format!(
                     "The request asks for this: {requirement:?}. Is it met at the end of the run, as the page shows it (now, or at the earlier looks named), as the result of a connected tool named in the report shows it, or as the answer gives it, read from a page? A requirement that names a step on the way (open, expand, go through, click) is met when what the step was for is reached, by whatever way the run took. Answer yes when the page shows it (the page or the item asked for, open; a confirmation; a list in the order asked; a control of the site set to exactly what is asked), or when the answer gives it with the lines it was read from. When the answer names several items, answer yes only when each item it names meets it, by what the page shows of that item: a control set to a wider range than the one asked, or a search word that also finds other things, does not make the items it lets through meet it. Answer yes too when the page shows that nothing on the site meets it (the site's own search or filters, set exactly to it, showing no result) and the answer says so, or when the answer says plainly that what is asked for is not given and the page that would give it, open, bears that out (the item's own page has no such detail). A filter or a sort the site does not have is not that: the items can still be read one by one. Answer no when the page shows something that does not meet it (an item outside what is asked, an order other than the one asked, a form still open or with fields to fill, an error), or when it is neither on the page nor in the answer."
+                )),
+            )
+        })
+        .collect()
+}
+
+/// Of the requirements a check could not confirm, the ones something shown speaks against (`gap_questions`), asked in one
+/// call with what the first check was shown. With no answer to the question (a checker that cannot be asked, or does not
+/// answer it), each is taken to be one, as every one was before the question was asked.
+fn gaps_among(decider: &dyn Decider, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64)> {
+    let started = SystemTime::now();
+    let answered = decider.decide(Decision { state, questions: gap_questions(unmet), rule: "requirement_gaps" });
+    s.pending_calls.push(ModelCall::decision("what is shown speaks against a requirement it could not confirm", answered.as_ref(), started));
+    let Ok(verdicts) = answered else { return unmet.to_vec() };
+    s.usage.add(verdicts.usage);
+    unmet.iter().enumerate().filter(|(at, _)| verdicts.yes(&gap_key(*at)).is_none_or(|against| against >= GAP_AT)).map(|(_, item)| item.clone()).collect()
+}
+
+/// The key of the question whether what is shown speaks against the requirement at `at` of those not confirmed.
+fn gap_key(at: usize) -> String {
+    format!("{ASK_GAP_PREFIX}{}", at + 1)
+}
+
+/// One question for each requirement a check could not confirm: does what is shown speak against it? Yes is for what the
+/// page, a tool's result or the answer shows (a part left out or wrong, an item outside what is asked, another order, an
+/// error, a thing the run was not to do, done); no is for a requirement that nothing shown contradicts, whatever is not shown.
+fn gap_questions(unmet: &[(String, f64)]) -> BTreeMap<String, Question> {
+    unmet
+        .iter()
+        .enumerate()
+        .map(|(at, (requirement, _))| {
+            (
+                gap_key(at),
+                Question::yes_no(format!(
+                    "Does what is shown speak against this, which the request asks for: {requirement:?}? Judge it as the person's own words above put it, with any way they allow when something cannot be done. Answer yes when something shown contradicts it: the answer, or the result as the page or a connected tool's result named in the report shows it, leaves out or gets wrong a part of what it asks for, holds an item outside what is asked or puts things in another order than the one asked; a form is still open, or there is an error; or, for something the run is not to do, the report shows it done. Answer no when nothing shown speaks against it: something the run is not to do, or a step of how it goes, that nothing shows broken; or a part whose place is not in view."
                 )),
             )
         })

@@ -6,14 +6,15 @@ use crate::run::Config;
 use crate::task::Irreversible;
 use crate::testing::{Asked, Replying, Sequenced, look};
 
-/// A "done" is read against each requirement of the request: one left unmet is sent back naming it, and once the
-/// passes are used up the "done" stands with its answer, its message naming what the check could not confirm. A
-/// checker that confirms each lets the first "done" stand, and a task with none written is read against its request.
+/// A "done" is read against each requirement of the request: one left unmet, that what is shown speaks against, is sent
+/// back naming it, and once the passes are used up the "done" stands with its answer, its message naming what the check
+/// could not confirm. A checker that confirms each lets the first "done" stand, and a task with none written is read
+/// against its request.
 #[test]
 fn a_done_that_leaves_a_requirement_unmet_is_sent_back_naming_it_then_stands_with_it_named() {
     let reply = r#"{"status":"done","message":"Sent.","answer":"The form was sent.","actions":[]}"#;
     let (model, seen) = Replying::new(reply);
-    let (decider, questions) = Asked::of(&[("r1", 0.95), ("r2", 0.2)]);
+    let (decider, questions) = Asked::of(&[("r1", 0.95), ("r2", 0.2), ("g1", 0.9)]);
     let agent = Agent::new(Config { done_passes: 1, max_stale: 100, ..Config::default() }, model).with_decider(decider);
     let mut task = Task::new("send the form with my name");
     task.requirements = vec!["the form sent".to_string(), "with the person's name".to_string()];
@@ -45,6 +46,25 @@ fn a_done_that_leaves_a_requirement_unmet_is_sent_back_naming_it_then_stands_wit
     let asked = questions.lock().unwrap();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].starts_with("The request asks for this: \"send the form\"."), "{asked:?}");
+}
+
+/// A requirement the check cannot confirm, that nothing shown speaks against (what the run was not to do, a step of how it
+/// went), sends nothing back: the first "done" stands, named beside its answer, and the checker read the person's words.
+#[test]
+fn a_requirement_only_not_confirmed_lets_the_first_done_stand_named_beside_the_answer() {
+    let reply = r#"{"status":"done","message":"Written.","answer":"The page is written.","actions":[]}"#;
+    let (model, _) = Replying::new(reply);
+    let (decider, questions, states) = Asked::recording(&[("r1", 0.95), ("r2", 0.3), ("g1", 0.1)]);
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(decider);
+    let mut task = Task::new("write the page, and do not open the other page");
+    task.requirements = vec!["the page written".to_string(), "the other page not opened".to_string()];
+    let id = agent.start(task, Profile::default());
+    let first = agent.step(&id, look(false, &[])).unwrap();
+    assert_eq!(first.status, Status::Done);
+    assert!(first.message.contains("Not confirmed on the page: \"the other page not opened\"."), "{:?}", first.message);
+    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("Does what is shown speak against this")).count(), 1);
+    let words = "The person's request, in their own words: \"write the page, and do not open the other page\"";
+    assert!(states.lock().unwrap().iter().any(|(_, text)| text.contains(words)));
 }
 
 /// The checker of a "done" is told what the run reports: its answer, what it names as the proof, and its own account.

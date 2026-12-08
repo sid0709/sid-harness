@@ -225,3 +225,31 @@ fn a_click_named_by_words_is_never_sent_without_a_map_to_find_its_control_on() {
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2, "the model is asked");
     assert!(second.actions.iter().all(|action| !matches!(action.kind, Kind::Click { x, y, .. } if x == 0.0 && y == 0.0)), "{:?}", second.actions);
 }
+
+/// A look after a step that did nothing to the page (a connected tool, or nothing), of the page last found loaded, is not asked
+/// whether it is still loading: nothing began to load it. A look after a step that acted on the page is asked again.
+#[test]
+fn a_page_found_loaded_is_not_asked_about_again_after_a_step_that_did_nothing_to_it() {
+    use crate::page::{PageMap, PageNode};
+    let (decider, questions) = crate::testing::Asked::of(&[]);
+    let model = Box::new(Fixed(r#"{"status":"working","message":"Thinking.","actions":[]}"#));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(decider);
+    let mut task = Task::new("go");
+    task.mode = crate::task::Mode::Dom;
+    let id = agent.start(task, Profile::default());
+    let page = |done: &[&str]| {
+        let mut obs = look();
+        obs.url = "https://example.test/".to_string();
+        obs.page = Some(PageMap { nodes: vec![PageNode { id: 1, role: "button".into(), name: "Go".into(), x: 10.0, y: 10.0, w: 20.0, h: 10.0, ..Default::default() }] });
+        obs.results = done.iter().map(|id| ActionResult { id: id.to_string(), ok: true, ..Default::default() }).collect();
+        obs
+    };
+    let loading = crate::verify::loading_question().instructions;
+    let asked = || questions.lock().unwrap().iter().filter(|question| **question == loading).count();
+    for _ in 0..3 {
+        agent.step(&id, page(&[])).unwrap();
+    }
+    assert_eq!(asked(), 1, "asked at the first look only");
+    agent.step(&id, page(&["s3a1"])).unwrap();
+    assert_eq!(asked(), 2, "a look after an action is asked again");
+}

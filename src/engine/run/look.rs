@@ -248,13 +248,21 @@ impl Agent {
         let unmapped = s.task.dom_mode() && !s.task.hybrid() && !blank && obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
         if let Some(page) = obs.page.as_ref().or((undrawn.is_some() || unmapped).then_some(&no_map)) {
             let asked = !blank && s.inbox.is_empty() && (s.verify.is_empty() || undrawn.is_some());
+            // A look after a step that did nothing to the page (a connected tool, or nothing), of the tab and address last found
+            // loaded, is not asked again: nothing began to load it. A run that worked through a tool asked it 29 times of a page
+            // that never moved, each time before the model's call.
+            let here = (obs.tab_here(), obs.url.clone());
+            let quiet = results.is_empty() && undrawn.is_none() && s.loaded_look.as_ref() == Some(&here);
             let loading = if unmapped {
                 Some(true)
+            } else if quiet {
+                Some(false)
             } else if asked {
                 self.page_loading(s, obs, page)
             } else {
                 None
             };
+            s.loaded_look = (loading == Some(false)).then_some(here);
             if let Some(load) = undrawn.as_ref().filter(|_| loading != Some(false)) {
                 // A page that came to nothing is loaded once more, when the decision model sees it blank and the browser had nothing left
                 // to do for it. By its address, as a person would: a page that came from a form is not sent again.

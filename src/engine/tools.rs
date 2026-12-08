@@ -137,13 +137,27 @@ impl Session {
         if call == self.last_tool_call {
             self.tool_repeats += 1;
         } else {
-            self.last_tool_call = call;
+            self.last_tool_call = call.clone();
             self.tool_repeats = 1;
         }
-        if self.tool_repeats >= TOOL_REPEAT_WARN {
+        // The same call made again since nothing changed, with steps between or not, answers as it did: told at once, with what the
+        // model said it would do. A run read an empty page nine times in ten steps, each time saying it would read other pages next,
+        // and a warning that told it to change the arguments had it change one and go on.
+        let earlier = self.tool_seen.iter().find(|(seen, _)| *seen == call).map(|(_, step)| *step);
+        if self.tool_grants.contains_key(&tool.id) {
+            // A tool that writes changes what the others read.
+            self.tool_seen.clear();
+        }
+        self.tool_seen.push((call, self.step));
+        let said = match self.message.trim() {
+            "" => String::new(),
+            said => format!(" Your message with this call said: {said:?}; if that names another step, take it now."),
+        };
+        if let Some(step) = earlier {
+            let in_a_row = if self.tool_repeats >= TOOL_REPEAT_WARN { format!(", {} times in a row now", self.tool_repeats) } else { String::new() };
             self.notes.push(format!(
-                "You asked for {:?} with these same arguments {} times in a row, and it answers the same each time. Read its last answer again, change the arguments, or take another way.",
-                tool.title, self.tool_repeats
+                "You asked {:?} with these same arguments at step {step}{in_a_row}, and nothing was written and no page acted on since: unless what it reads changes by itself, it answers as it did then, so use that answer.{said}",
+                tool.title
             ));
         }
         // A call that waits for the answer to the question asked at the start has that question, which the person has on the screen already:

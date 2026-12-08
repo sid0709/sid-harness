@@ -156,8 +156,8 @@ pub struct Session {
     /// What the end check read of each requirement, the surest it ever was: a requirement confirmed once stays met, since the page that
     /// showed it is not always the one in view when the run ends (`gate::hold_done`).
     pub requirements_best: BTreeMap<String, f64>,
-    /// The fewest requirements the end check ever found unmet: only a check that finds fewer is a run that moves, and gives the "done"s
-    /// their passes back.
+    /// The fewest requirements the end check ever found unmet with something shown against them: only a check that finds fewer is a
+    /// run that moves, and gives the "done"s their passes back.
     pub best_unmet: Option<usize>,
     /// How many times a "done" was sent back for requirements not met, in all the run.
     pub done_sendbacks: u32,
@@ -248,6 +248,9 @@ pub struct Session {
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
     pub(crate) tool_repeats: u32,
+    /// The tool calls asked for since nothing changed (no tool that writes, no page acted on), with the step of each: the same
+    /// call again among them answers as it did, with steps between or not (`tools::request_tool`).
+    pub(crate) tool_seen: Vec<(String, u32)>,
     /// The sites a connected tool reaches that the run was told so of when it first went to a page of them, or whose tool failed: it
     /// is told once, and a page it asks for again is gone to (`run::reply`).
     pub(crate) tool_nudged: std::collections::BTreeSet<String>,
@@ -324,6 +327,8 @@ pub struct Session {
     pub seen_drawn: Option<String>,
     /// The address last loaded again because it drew nothing: a page is loaded again once.
     pub loaded_again: Option<String>,
+    /// The tab and address the decision model last found loaded: a look of it after a step that did nothing to it is not asked again.
+    pub loaded_look: Option<(Option<u32>, String)>,
     /// Whether the model was told, at its first "done", of the picks that never took.
     pub unresolved_told: bool,
     /// Whether an "unavailable" stop was sent back, to do first what the site does offer
@@ -348,6 +353,8 @@ pub struct Session {
     /// look after it (`gate::requirements_text`).
     pub requirements_check: Vec<(String, f64)>,
     pub requirements_step: u32,
+    /// Of those not confirmed, the ones something shown spoke against at that check: the work a "done" was sent back for.
+    pub requirements_gaps: Vec<String>,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.

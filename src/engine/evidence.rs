@@ -110,6 +110,43 @@ pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> V
     out
 }
 
+/// A quote as the page says it: a line copied whole from the map loses what the map adds to the page's words, the role and
+/// number before them (`heading[61]`) and the place and size after them (`#1 @151,1104 150x31`). A quote of 2026-12-08 kept
+/// them, held too few of the page's words to be found, and its "done" was sent back for a source the page holds.
+pub fn unmarked(quote: &str) -> String {
+    let mut words: Vec<&str> = quote.split_whitespace().collect();
+    let n = words.len();
+    if n >= 2 && is_place(words[n - 2]) && is_size(words[n - 1]) {
+        words.truncate(n - 2);
+        if words.last().is_some_and(|last| last.strip_prefix('#').is_some_and(is_number)) {
+            words.pop();
+        }
+    }
+    let numbered_role = |word: &str| {
+        word.strip_suffix(']').and_then(|rest| rest.split_once('[')).is_some_and(|(role, id)| {
+            !role.is_empty() && role.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'_') && is_number(id)
+        })
+    };
+    if words.first().is_some_and(|first| numbered_role(first)) {
+        words.remove(0);
+    }
+    words.join(" ")
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The map's place of a line, `@151,1104`.
+fn is_place(word: &str) -> bool {
+    word.strip_prefix('@').and_then(|rest| rest.split_once(',')).is_some_and(|(x, y)| is_number(x) && is_number(y))
+}
+
+/// The map's size of a line, `150x31`.
+fn is_size(word: &str) -> bool {
+    word.split_once('x').is_some_and(|(width, height)| is_number(width) && is_number(height))
+}
+
 /// The lines of the pages that may be the quote: the nodes (or lines of a document) that hold at least `MIN_SHARE` of its words,
 /// the best first and the page in view before another when they are alike, each with the lines beside it. Nothing for a quote with
 /// no words. This is a search; what it finds is not taken for an answer.
@@ -196,6 +233,14 @@ mod tests {
         assert_eq!(found[0].node, Some(3));
         // A quote that shares no word with any line finds nothing.
         assert!(locate("Shipping and returns policy", &seen).is_empty());
+        // A line copied whole from the map, with its role and number before it and its place and size after it: two words of
+        // the page among six of the map's are too few to find it by, and the page's words alone find it.
+        assert!(locate("heading[4] \"Ratings\" @151,1104 150x31", &seen).is_empty());
+        let found = locate(&unmarked("heading[4] \"Ratings\" @151,1104 150x31"), &seen);
+        assert_eq!(found[0].node, Some(4));
+        assert_eq!(unmarked("link \"4.7\" in \"Ratings\" #1 @783,773 344x269"), "link \"4.7\" in \"Ratings\"");
+        // What the page itself says stays, a size among its words too.
+        assert_eq!(unmarked("A 2560x1600 screen, 16 GB"), "A 2560x1600 screen, 16 GB");
     }
 
     #[test]
