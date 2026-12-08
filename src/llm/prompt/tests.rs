@@ -349,7 +349,7 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
     for text in [
         "# The fastest way to what you need",
         "A page that is driven is the slowest way to anything",
-        "Direct access, with no page opened: a connected tool, or the person's own signed-in session",
+        "Direct access: a connected tool, or a site's own API through a tool",
         "keep the request's way only when the way is the point",
         "Pages read out of sight (read_pages): up to five at once, whole",
         "All the addresses go in one read_pages.",
@@ -369,6 +369,6 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
     assert!(!without.contains("All the addresses go") && !without.contains("Pages read out of sight (read_pages)") && !without.contains("tab of their own"));
     // The prompt of a run that reads a picture says it as well, and has no read_pages to say.
     let image = system_prompt(&golden_task(false), &Profile::new("Name: B."), &Config::default(), true);
-    assert!(image.contains("# The fastest way to what you need") && image.contains("Direct access, with no page opened"));
+    assert!(image.contains("# The fastest way to what you need") && image.contains("Direct access: a connected tool"));
     assert!(!image.contains("read_pages"));
 }
