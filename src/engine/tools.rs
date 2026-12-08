@@ -17,6 +17,9 @@ const MAX_EVIDENCE: usize = 8;
 pub(crate) const OVERFLOW_KEEP: [usize; 2] = [40_000, 4_000];
 /// The same call asked for this many times in a row is told to the model that asks.
 const TOOL_REPEAT_WARN: u32 = 3;
+/// The most tool calls one reply asks for together (`Reply::tools`): the first is asked for with the reply, the rest one after another
+/// before the next look, with no model call between them (`Agent::step`).
+pub(crate) const MAX_TOOL_CALLS: usize = 5;
 
 /// A host-provided entry in the run's tool catalog. IDs must be unique within it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,24 +419,20 @@ pub(crate) fn with_tool_schema(mut schema: Value, catalog: &[Tool]) -> Value {
     if catalog.is_empty() {
         return schema;
     }
-    schema["properties"]["tool"] = json!({
-        "anyOf": [
-            {"type": "null"},
-            {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "string"},
-                    "argumentsJson": {"type": "string"}
-                },
-                "required": ["id", "argumentsJson"],
-                "additionalProperties": false
-            }
-        ]
+    let call = json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "argumentsJson": {"type": "string"}
+        },
+        "required": ["id", "argumentsJson"],
+        "additionalProperties": false
     });
-    schema["required"]
-        .as_array_mut()
-        .expect("the reply schema is a strict object")
-        .push(json!("tool"));
+    schema["properties"]["tool"] = json!({"anyOf": [{"type": "null"}, call.clone()]});
+    schema["properties"]["tools"] = json!({"anyOf": [{"type": "null"}, {"type": "array", "items": call, "maxItems": MAX_TOOL_CALLS}]});
+    let required = schema["required"].as_array_mut().expect("the reply schema is a strict object");
+    required.push(json!("tool"));
+    required.push(json!("tools"));
     schema
 }
 
@@ -446,6 +445,8 @@ pub(crate) fn catalog_prompt(catalog: &[Tool]) -> String {
          To request one, use status working, leave actions empty and set tool to an object with id \
          and argumentsJson (a JSON object encoded as a string, or \"{}\" for no arguments). \
          The person reviews calls that have no existing approval. Wait for the result before using it. Otherwise set tool to null. \
+         Calls whose answers do not depend on each other go together: set tools to a list of such objects (up to 5) in the order \
+         to make them, and tool to null; their answers all come with your next look. Otherwise set tools to null. \
          The steps the request lays out are the person's way to an end, not a rule of the task: take the fastest way to the end \
          you have. When a tool gives what a page would (finding, reading or writing the person's own data), use the tool and do \
          not open, expand or click through pages for it, even when the request says to; what the request limits (what may not \
@@ -465,6 +466,8 @@ pub(crate) fn catalog_prompt(catalog: &[Tool]) -> String {
 
 #[cfg(test)]
 mod audit_tests;
+#[cfg(test)]
+mod batch_tests;
 #[cfg(test)]
 mod grant_tests;
 #[cfg(test)]

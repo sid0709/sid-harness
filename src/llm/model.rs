@@ -105,6 +105,9 @@ pub struct Reply {
     pub actions: Vec<RawAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<crate::tools::ToolChoice>,
+    /// Calls whose answers do not depend on each other, asked for together (`tools::MAX_TOOL_CALLS`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<crate::tools::ToolChoice>>,
 }
 
 /// A question for the person, as the model writes it (`Reply::question`). For a detail of theirs that a

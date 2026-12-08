@@ -248,6 +248,8 @@ pub struct Session {
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
     pub(crate) tool_repeats: u32,
+    /// The calls the model asked for together that are still to be made, in order (`Agent::step`).
+    pub(crate) queued_tools: std::collections::VecDeque<crate::tools::ToolChoice>,
     /// The tool calls asked for since nothing changed (no tool that writes, no page acted on), with the step of each: the same
     /// call again among them answers as it did, with steps between or not (`tools::request_tool`).
     pub(crate) tool_seen: Vec<(String, u32)>,

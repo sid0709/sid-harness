@@ -401,6 +401,15 @@ impl Agent {
         if s.tool_running {
             return Ok(Step { number: s.step, waiting_for_tool: true, ..Step::default() });
         }
+        // The next of the calls the model asked for together, with no model call; a message from the person comes first.
+        if !s.inbox.is_empty() {
+            s.queued_tools.clear();
+        }
+        while let Some(choice) = s.queued_tools.pop_front() {
+            if let Some(question) = s.request_tool(choice) {
+                return Ok(Step { status: Status::Working, number: s.step, questions: vec![question], waiting_for_tool: true, ..Step::default() });
+            }
+        }
         let first_event = s.resource_events.len();
         let url = obs.url.clone();
         let mut step = self.step_locked(&mut s, obs)?;

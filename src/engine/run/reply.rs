@@ -235,12 +235,18 @@ impl Agent {
         let summary = memory::summary_line(number, &s.message, &planned);
 
         let mut waiting_for_tool = false;
-        if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty()
-            && let Some(choice) = reply.tool.take()
-            && let Some(question) = s.request_tool(choice)
-        {
-            questions.push(question);
-            waiting_for_tool = true;
+        if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty() {
+            // Calls asked for together are made one after another: the first now, the rest before the next look (`Agent::step`).
+            let mut choices: std::collections::VecDeque<_> =
+                reply.tool.take().into_iter().chain(reply.tools.take().unwrap_or_default()).take(crate::tools::MAX_TOOL_CALLS).collect();
+            while let Some(choice) = choices.pop_front() {
+                if let Some(question) = s.request_tool(choice) {
+                    questions.push(question);
+                    waiting_for_tool = true;
+                    s.queued_tools = choices;
+                    break;
+                }
+            }
         }
         if !waiting_for_tool {
             // A step that is not a tool call ends the run of the same call asked for again.
