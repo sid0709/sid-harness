@@ -122,6 +122,7 @@ impl Session {
             loaded_again: None,
             loaded_look: None,
             unresolved_told: false,
+            draft_checked: false,
             unavailable_told: 0,
             progress: crate::progress::Progress::default(),
             page: None,

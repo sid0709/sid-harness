@@ -331,6 +331,8 @@ pub struct Session {
     pub loaded_look: Option<(Option<u32>, String)>,
     /// Whether the model was told, at its first "done", of the picks that never took.
     pub unresolved_told: bool,
+    /// Whether the draft of a document the run pasted was read against the request before it was written (`gate::hold_draft`): once a run.
+    pub draft_checked: bool,
     /// Whether an "unavailable" stop was sent back, to do first what the site does offer
     /// (`gate::hold_stop`): once a run.
     pub unavailable_told: u32,
