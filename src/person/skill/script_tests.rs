@@ -1,7 +1,8 @@
 //! The scripts the Notion skill gives run in the script runner (`repl::run`) as they are written, against a site that answers in the
 //! shape the site's own API does (each record a value inside a value). The read finds the page by the words of its title, reads it
-//! in chunks, fetches the blocks the chunks left out and the rows of its database, and prints it line by line; the write sends one
-//! transaction. The ids and words here are made up.
+//! in chunks, fetches the blocks the chunks left out and the rows of its database, and prints it line by line. The write turns a
+//! Markdown text into blocks (a table and a sub-page among them), sends them in one transaction, and prints them as the site then
+//! holds them. The ids and words here are made up.
 
 use serde_json::{Value, json};
 
@@ -171,19 +172,124 @@ fn a_call_the_site_refuses_names_itself_and_its_status_for_the_other_address() {
     assert!(error.starts_with("The script failed") && error.contains("getSpaces: 401"), "{error}");
 }
 
+/// The write script with the user, the space and the page set as the model sets them, and `more` besides.
+fn write_script(more: &[(&str, &str)]) -> String {
+    let (user, space, page) = (format!(r#"U = "{USER}""#), format!(r#"S = "{SPACE}""#), format!(r#"P = "{}""#, PAGE.replace('-', "")));
+    let mut settings = vec![(r#"U = "USER""#, user.as_str()), (r#"S = "SPACE""#, space.as_str()), (r#"P = "PAGE""#, page.as_str())];
+    settings.extend_from_slice(more);
+    script("Write to a page", &settings)
+}
+
+/// The example text the skill's write script holds, which the first test writes as it stands.
+const EXAMPLE: &str = "MD = `## Heading\nWords with **bold** and a [link](https://example.com)\n- An item\n  - An item inside it\n| Name | Price |\n| --- | --- |\n| One | $1 |`";
+
+/// Runs the write script against a site that keeps the blocks it is sent and gives them back when asked, and keeps the calls.
+fn write(source: String) -> (Result<String, String>, Vec<FetchCall>) {
+    let on_a_large_stack = std::thread::Builder::new().stack_size(16 << 20);
+    let script = on_a_large_stack.spawn(move || {
+        let (mut calls, mut kept) = (Vec::new(), serde_json::Map::new());
+        let outcome = run(ORIGIN, &source, true, &mut |call: &FetchCall| {
+            calls.push(call.clone());
+            let answer = match call.url.strip_prefix(ORIGIN).expect("the eval's origin") {
+                "/api/v3/saveTransactions" => {
+                    for operation in body(call)["transactions"][0]["operations"].as_array().expect("operations") {
+                        if operation["command"] == "set" && operation["path"] == json!([]) {
+                            kept.insert(operation["pointer"]["id"].as_str().expect("an id").to_string(), record(operation["args"].clone()));
+                        }
+                    }
+                    json!({})
+                }
+                "/api/v3/syncRecordValues" => json!({ "recordMap": { "block": kept.clone() } }),
+                other => panic!("no such call: {other}"),
+            };
+            Ok(FetchReply { status: 200, text: answer.to_string(), cut: false })
+        });
+        (outcome, calls)
+    });
+    script.unwrap().join().unwrap()
+}
+
+/// The blocks a write sends, in order, and where each goes in its parent: (command, the parent, the block it follows).
+fn sent_blocks(call: &FetchCall) -> (Vec<Value>, Vec<(String, String, Option<String>)>) {
+    let operations = body(call)["transactions"][0]["operations"].as_array().expect("operations").clone();
+    let blocks = operations.iter().filter(|op| op["command"] == "set").map(|op| op["args"].clone()).collect();
+    let places = operations.iter().filter(|op| op["path"] == json!(["content"])).map(|op| {
+        (op["command"].as_str().unwrap().to_string(), op["pointer"]["id"].as_str().unwrap().to_string(), op["args"]["after"].as_str().map(str::to_string))
+    });
+    (blocks, places.collect())
+}
+
 #[test]
-fn the_write_script_adds_one_block_at_the_end_of_the_page() {
-    let settings = [(r#"U = "USER""#, format!(r#"U = "{USER}""#)), (r#"S = "SPACE""#, format!(r#"S = "{SPACE}""#)), (r#"P = "PAGE""#, format!(r#"P = "{PAGE}""#)), (r#"TEXT = "the words""#, r#"TEXT = "Done today""#.to_string())];
-    let settings: Vec<(&str, &str)> = settings.iter().map(|(from, to)| (*from, to.as_str())).collect();
-    let (answer, calls) = run_with(script("Add to a page", &settings), |_| FetchReply { status: 200, text: "{}".into(), cut: false });
-    assert_eq!(answer.unwrap(), "{}");
-    assert_eq!(paths(&calls), ["/api/v3/saveTransactions"]);
+fn the_write_script_turns_markdown_into_blocks_at_the_end_of_the_page_in_one_transaction() {
+    assert!(write_script(&[]).contains(EXAMPLE), "the test writes the skill's own example");
+    let (answer, calls) = write(write_script(&[]));
+    assert_eq!(paths(&calls), ["/api/v3/saveTransactions", "/api/v3/syncRecordValues"]);
+    assert!(calls.iter().all(|call| call.method == "POST" && header(call, "x-notion-active-user-header") == Some(USER) && header(call, "cookie").is_none()));
     let sent = body(&calls[0]);
-    let (transaction, operations) = (&sent["transactions"][0], &sent["transactions"][0]["operations"]);
-    let new = operations[0]["id"].as_str().unwrap();
     let uuid = |id: &str| id.len() == 36 && id.char_indices().all(|(at, c)| if [8, 13, 18, 23].contains(&at) { c == '-' } else { c.is_ascii_hexdigit() });
-    assert!(uuid(new) && uuid(sent["requestId"].as_str().unwrap()) && uuid(transaction["id"].as_str().unwrap()), "{sent}");
-    assert_eq!((transaction["spaceId"].as_str(), operations[0]["args"]["parent_id"].as_str()), (Some(SPACE), Some(PAGE)));
-    assert_eq!(operations[0]["args"]["properties"]["title"], json!([["Done today"]]));
-    assert_eq!((operations[1]["pointer"]["id"].as_str(), operations[1]["args"]["id"].as_str()), (Some(PAGE), Some(new)));
+    assert!(uuid(sent["requestId"].as_str().unwrap()) && uuid(sent["transactions"][0]["id"].as_str().unwrap()), "{sent}");
+    assert_eq!(sent["transactions"][0]["spaceId"].as_str(), Some(SPACE));
+    let (blocks, places) = sent_blocks(&calls[0]);
+    let kinds: Vec<&str> = blocks.iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["sub_header", "text", "bulleted_list", "bulleted_list", "table", "table_row", "table_row"]);
+    let ids: Vec<&str> = blocks.iter().map(|b| b["id"].as_str().unwrap()).collect();
+    assert!(ids.iter().all(|id| uuid(id)), "{ids:?}");
+    // The page's id is written 8-4-4-4-12 for the site; an item inside an item, and a table's rows, go inside it.
+    let parents: Vec<&str> = blocks.iter().map(|b| b["parent_id"].as_str().unwrap()).collect();
+    assert_eq!(parents, [PAGE, PAGE, PAGE, ids[2], PAGE, ids[4], ids[4]]);
+    // The first block goes at the end of the page, and each block of the page after the one before it.
+    let at = |command: &str, parent: &str, after: Option<&str>| (command.to_string(), parent.to_string(), after.map(str::to_string));
+    assert_eq!(places, [at("listAfter", PAGE, None), at("listAfter", PAGE, Some(ids[0])), at("listAfter", PAGE, Some(ids[1])), at("listAfter", ids[2], None), at("listAfter", PAGE, Some(ids[2])), at("listAfter", ids[4], None), at("listAfter", ids[4], None)]);
+    assert_eq!(blocks[1]["properties"]["title"], json!([["Words with "], ["bold", [["b"]]], [" and a "], ["link", [["a", "https://example.com"]]]]));
+    assert_eq!(blocks[4]["format"], json!({ "table_block_column_order": ["c0", "c1"], "table_block_column_header": true }));
+    assert_eq!((&blocks[5]["properties"], &blocks[6]["properties"]), (&json!({ "c0": [["Name"]], "c1": [["Price"]] }), &json!({ "c0": [["One"]], "c1": [["$1"]] })));
+    assert!(blocks.iter().all(|b| b["alive"] == true && b["space_id"] == SPACE && b["created_by_id"] == USER && b["parent_table"] == "block"));
+    let lines = [
+        format!("Wrote 7 of 7 blocks to https://app.notion.com/p/{}", PAGE.replace('-', "")),
+        "sub_header: Heading".into(),
+        "text: Words with bold and a link".into(),
+        "bulleted_list: An item".into(),
+        "bulleted_list: An item inside it".into(),
+        "table".into(),
+        "table_row: Name | Price".into(),
+        "table_row: One | $1".into(),
+    ];
+    assert_eq!(answer.unwrap(), lines.join("\n"));
+}
+
+#[test]
+fn a_title_makes_a_sub_page_that_holds_the_text_and_top_puts_it_first() {
+    let text = "MD = `- [ ] Check the prices\n- [x] Read the page\n1. First\n> Quoted\n---\nLast words`";
+    let (answer, calls) = write(write_script(&[(r#"TITLE = """#, r#"TITLE = "Results""#), (r#"AT = """#, r#"AT = "top""#), (EXAMPLE, text)]));
+    let (blocks, places) = sent_blocks(&calls[0]);
+    let kinds: Vec<&str> = blocks.iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["page", "to_do", "to_do", "numbered_list", "quote", "divider", "text"]);
+    let sub = blocks[0]["id"].as_str().unwrap();
+    assert_eq!((blocks[0]["parent_id"].as_str(), &blocks[0]["properties"]["title"]), (Some(PAGE), &json!([["Results"]])));
+    assert_eq!((&blocks[1]["properties"]["checked"], &blocks[2]["properties"]["checked"]), (&json!([["No"]]), &json!([["Yes"]])));
+    assert!(blocks[5].get("properties").is_none(), "a divider has no words");
+    // The sub-page goes first on the page; what it holds goes in it, in order.
+    assert_eq!(places[0], ("listBefore".to_string(), PAGE.to_string(), None));
+    assert!(places[1..].iter().all(|(command, parent, after)| command == "listAfter" && parent == sub && after.is_none()), "{places:?}");
+    assert!(blocks[1..].iter().all(|b| b["parent_id"] == sub));
+    let answer = answer.unwrap();
+    assert!(answer.starts_with(&format!("Wrote 7 of 7 blocks to https://app.notion.com/p/{}\npage: Results\nto_do: Check the prices\n", sub.replace('-', ""))), "{answer}");
+    assert!(answer.ends_with("quote: Quoted\ndivider\ntext: Last words"), "{answer}");
+}
+
+#[test]
+fn a_block_named_by_at_is_followed_by_the_text() {
+    let after = format!(r#"AT = "{}""#, OLD.replace('-', ""));
+    let (_, calls) = write(write_script(&[(r#"AT = """#, after.as_str())]));
+    let (blocks, places) = sent_blocks(&calls[0]);
+    assert_eq!(places[0], ("listAfter".to_string(), PAGE.to_string(), Some(OLD.to_string())));
+    assert_eq!(places[1].2.as_deref(), blocks[0]["id"].as_str(), "the next block of the page follows the first");
+}
+
+#[test]
+fn a_write_the_site_refuses_names_the_call_and_its_status() {
+    let (refused, calls) = run_with(write_script(&[]), |_| FetchReply { status: 400, text: r#"{"name":"ValidationError"}"#.into(), cut: false });
+    let error = refused.unwrap_err();
+    assert!(error.starts_with("The script failed") && error.contains("saveTransactions: 400"), "{error}");
+    assert_eq!(paths(&calls), ["/api/v3/saveTransactions"], "nothing is read back after a write that did not go in");
 }

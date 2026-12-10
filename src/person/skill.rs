@@ -22,10 +22,11 @@ pub const LIST_FILE: &str = "skills.json";
 pub const LIBRARY_FOLDER: &str = "skills";
 
 /// The limits of a skill, in characters: a line of the standing instruction (the name and the description) is then at most about
-/// 60 tokens, and a text read into the history at most about 1,500.
+/// 60 tokens, and a text read into the history at most about 3,000. A text holds the scripts a site is called with, whole: the
+/// Notion skill's write, which makes a page's blocks from Markdown in one call, took it past the 6,000 of before (2026-12-10).
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
-pub const MAX_BODY_CHARS: usize = 6_000;
+pub const MAX_BODY_CHARS: usize = 12_000;
 /// The most skills a run may read the text of. How many are on is not limited: a run is told a line of each.
 pub const MAX_READ: usize = 2;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.

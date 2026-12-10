@@ -149,6 +149,15 @@ impl Agent {
             _ => Box::new(model::NoResolver),
         };
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
+        // What of the plan cannot go out as written is told to the model at its next look, with why. Only the trace was told before,
+        // and a run went on counting on a key action of thirteen keys that never went out (2026-12-10). A step held back for a
+        // connected tool has a note of its own.
+        if reply.status == Status::Working {
+            let unsent: Vec<&str> = dropped.iter().chain(unavailable.iter().filter(|why| !why.contains(" held back: "))).map(String::as_str).collect();
+            if !unsent.is_empty() {
+                s.notes.push(unsent_note(&unsent));
+            }
+        }
         dropped.extend(unavailable);
         // How many actions of the plan could not be carried out: the click that sends the page
         // waits for them.
@@ -257,6 +266,7 @@ impl Agent {
             s.last_tool_call.clear();
             s.tool_repeats = 0;
         }
+        let mut idle = false;
         let (actions, mut dropped) = if waiting_for_tool {
             s.forget_plan();
             (Vec::new(), dropped)
@@ -296,9 +306,10 @@ impl Agent {
             self.send_batch(s, plan, dropped)
         } else {
             if planned.is_empty() && !survey_asked && !recalled && !skill_read {
-                // A working run with nothing valid to do waits and looks again.
+                // A working run with nothing valid to do waits and looks again, and is told so (`idle_note`).
                 dropped.push("no usable action; waiting before the next look".to_string());
                 planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 1000 }));
+                idle = true;
             }
             // Where this plan came from: kept when it carries the page on, and counted against when a kept one does not hold.
             let site = crate::recipes::site_of(&obs.url);
@@ -310,6 +321,11 @@ impl Agent {
             };
             self.take_plan(s, planned, dropped)
         };
+        // Answers in a row that keep the run working with nothing to do are counted, and the model hears of each at its next look.
+        s.idle_replies = if idle { s.idle_replies + 1 } else { 0 };
+        if idle {
+            s.notes.push(idle_note(s.idle_replies, written > 0, &format!("s{number}a1")));
+        }
 
         s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person });
         s.memory.release_images(self.config.keep_images);
@@ -388,4 +404,22 @@ impl Agent {
         step
     }
 
+}
+
+/// The note on what of the last plan did not go out, each with why.
+fn unsent_note(unsent: &[&str]) -> String {
+    format!("Not sent from your last plan, so not done: {}.", unsent.join("; "))
+}
+
+/// What the model is told at the look after an answer that kept the run working with nothing to do: the harness only waited and
+/// looked again. Told nothing, and shown that wait as done, a run answered so seventeen times in a row while its notes named the
+/// next step (2026-12-10).
+fn idle_note(times: u32, planned_some: bool, wait: &str) -> String {
+    let opening = if times > 1 {
+        format!("Your last {times} answers in a row kept the run working with nothing done: each time")
+    } else {
+        "Your last answer kept the run working, but".to_string()
+    };
+    let why = if planned_some { "none of the actions it planned could be sent (the notes here say why)" } else { "it planned no action and called no tool" };
+    format!("{opening} {why}, so the harness only waited ({wait}) and looked again. An answer with no action does nothing: plan now the actions that take the next step your notes name, call the tool it needs, or report done or stuck.")
 }

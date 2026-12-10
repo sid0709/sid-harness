@@ -177,6 +177,7 @@ impl Session {
             stale: 0,
             failed_streak: 0,
             last_failure: None,
+            idle_replies: 0,
         }
     }
 

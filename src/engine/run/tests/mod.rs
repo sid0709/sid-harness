@@ -22,6 +22,7 @@ fn look() -> Observation {
 }
 
 
+mod idle;
 mod limits;
 mod questions;
 mod loading;

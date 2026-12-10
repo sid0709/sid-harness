@@ -447,4 +447,6 @@ pub struct Session {
     /// refused whole, step after step, is a loop the model cannot see out of.
     pub failed_streak: u32,
     pub(super) last_failure: Option<FailedAttempt>,
+    /// Model answers in a row that kept the run working with nothing to do: the harness only waited after each, and says so.
+    pub idle_replies: u32,
 }

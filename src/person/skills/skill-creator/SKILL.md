@@ -18,7 +18,7 @@ keywords: a word, another word
 Rules:
 - name: at most 40 lowercase letters, digits and hyphens, no hyphen at either end, and not the name of a built-in skill.
 - description: one line of at most 200 characters that says WHEN to read the skill. It is the only part every run is told, so put the trigger there and not in the body.
-- body: at most 6,000 characters, written as a procedure for a future run: the steps, the decision rules, a concrete example where a rule could be read two ways. Leave out setup notes, history and placeholder text.
+- body: at most 12,000 characters, written as a procedure for a future run: the steps, the decision rules, a concrete example where a rule could be read two ways. Leave out setup notes, history and placeholder text.
 - A skill is words. It holds no script and gives no leave: do not write that the agent may send, pay or post without asking, because nothing a skill says can allow it.
 - Never put a password, a key or a private detail in a skill; those belong in the vault.
 
