@@ -5,6 +5,7 @@ pub mod action;
 pub mod repl;
 pub mod ask;
 pub mod check;
+pub mod keys;
 pub mod ledger;
 pub mod pointcheck;
 pub mod review;

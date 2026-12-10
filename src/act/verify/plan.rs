@@ -117,6 +117,10 @@ impl Agent {
             action.hold_on_change = i > 0 && anchored;
             // A click that commits is given time to start its work before the page is waited for.
             action.commits = action.commit != Commit::None;
+            // Keys go out as the hand's platform presses them (`keys`).
+            if let Kind::Key { keys } = &mut action.kind {
+                *keys = crate::act::keys::for_hand(keys);
+            }
             s.by_id.insert(action.id.clone(), action.clone());
         }
         s.sent += first.actions.len();
