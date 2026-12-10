@@ -126,6 +126,15 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     if browser.read_document {
         shapes.push(plain("read_document", vec![("url", string.clone())]));
     }
+    if browser.chrome {
+        shapes.push(plain("forward", vec![]));
+        shapes.push(plain("reload", vec![("hard", or_null(json!({"type": "boolean"})))]));
+        shapes.push(plain("stop", vec![]));
+        shapes.push(plain("find", vec![("text", string.clone()), ("next", or_null(json!({"type": "boolean"})))]));
+    }
+    if browser.session {
+        shapes.push(plain("eval", vec![("origin", string.clone()), ("source", string.clone())]));
+    }
     if survey {
         shapes.push(object(vec![("kind", kind_enum(&["survey"]))]));
     }

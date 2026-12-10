@@ -258,6 +258,23 @@ pub enum Kind {
     },
     /// Go back to the page before this one.
     Back,
+    /// Go forward to the page after this one.
+    Forward,
+    /// Load this page again. `hard` skips the cache.
+    Reload {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hard: bool,
+    },
+    /// Stop the page that is loading.
+    Stop,
+    /// Find `text` in this page. `next` moves to the following match.
+    Find {
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        next: bool,
+    },
+    /// Run `source` with the profile's login for `origin`. No tab is opened, and the cookies never leave the browser.
+    Eval { origin: String, source: String },
     /// The whole text of the target node, for a map that cut it short: the browser answers
     /// with it in the action's result.
     Read,
@@ -373,7 +390,7 @@ impl Kind {
 
     /// A browser action whose result must be observed before another action is planned.
     pub fn needs_fresh_look(&self) -> bool {
-        matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. })
+        matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. } | Kind::Eval { .. } | Kind::Forward | Kind::Reload { .. })
     }
 
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the

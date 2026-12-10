@@ -317,7 +317,7 @@ fn pages_to_read_out_of_sight_are_whole_addresses_and_few() {
 
 #[test]
 fn optional_browser_operations_match_the_hosts_capabilities() {
-    let features = crate::task::BrowserActions { read_pages: false, read_document: false, paste: true };
+    let features = crate::task::BrowserActions { read_pages: false, read_document: false, paste: true, ..Default::default() };
     let schema = reply_schema_with_browser(false, true, true, true, &Vault::default(), true, false, false, features).to_string();
     assert!(schema.contains("\"paste\""));
     assert!(!schema.contains("\"read_pages\"") && !schema.contains("\"read_document\""));

@@ -113,6 +113,8 @@ impl Agent {
                 "read_pages" => capabilities.read_pages && s.task.dom_mode(),
                 "read_document" => capabilities.read_document,
                 "paste" => capabilities.paste && s.task.dom_mode(),
+                "forward" | "reload" | "stop" | "find" => capabilities.chrome,
+                "eval" => capabilities.session,
                 _ => true,
             };
             if !enabled {

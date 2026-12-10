@@ -278,6 +278,18 @@ pub struct RawAction {
     /// For a paste: the words now on the page that its text takes the place of.
     #[serde(default)]
     pub find: Option<String>,
+    /// For a reload: true skips the cache.
+    #[serde(default)]
+    pub hard: Option<bool>,
+    /// For a find: true moves to the next match.
+    #[serde(default)]
+    pub next: Option<bool>,
+    /// For an eval: the https origin whose login the script uses.
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// For an eval: the script.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// A point of a drag's path as the model writes it.

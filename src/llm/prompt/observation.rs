@@ -50,6 +50,20 @@ pub fn kept_text(step: u32, max_steps: u32, obs: &Observation, results: &[Action
 fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], memo: &str, stale: u32, map: Option<MapText<'_>>, ledger: &str) -> String {
     let mut out = format!("Step {step} of at most {max_steps}.\n");
     out.push_str(&format!("Page: {} ({})\n", or_none(&obs.title), or_none(&obs.url)));
+    if let Some(shell) = &obs.shell {
+        out.push_str(&format!(
+            "Browser: back {}, forward {}, {}.\n",
+            yes_no(shell.can_go_back),
+            yes_no(shell.can_go_forward),
+            if shell.loading { "loading" } else { "settled" }
+        ));
+    }
+    if !obs.sessions.is_empty() {
+        out.push_str("Signed in (profile login, no tab opened; cookies stay in the browser):\n");
+        for origin in obs.sessions.iter().take(80) {
+            out.push_str(&format!("- {origin}\n"));
+        }
+    }
     out.push_str(&tabs_text(&obs.tabs));
     match (map, shown) {
         (Some(map), Shown::Whole) => out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport), map.joined())),
@@ -216,6 +230,10 @@ fn survey_line(obs: &Observation) -> String {
 }
 
 /// One line for what became of one action.
+fn yes_no(yes: bool) -> &'static str {
+    if yes { "yes" } else { "no" }
+}
+
 fn result_line(result: &ActionResult) -> String {
     let mut line = format!("{} {}", result.id, if result.ok { "done" } else { "failed" });
     if !result.error.is_empty() {

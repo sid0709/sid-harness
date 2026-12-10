@@ -26,7 +26,7 @@ pub(crate) mod testing;
 
 // The modules keep the paths they had before they were grouped (`harness::run`, `harness::task`, ...), so
 // the code that uses them, here and in the runner, the kit and the app, names each one the same way.
-pub use act::{action, ask, check, ledger, pointcheck, review, todo, verify};
+pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify};
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
 pub use history::{compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};

@@ -118,11 +118,15 @@ pub struct BrowserActions {
     pub read_pages: bool,
     pub read_document: bool,
     pub paste: bool,
+    /// Back is always available. This adds forward, reload, stop and find.
+    pub chrome: bool,
+    /// `eval` runs with the profile's login for an origin and opens no tab.
+    pub session: bool,
 }
 
 impl Default for BrowserActions {
     fn default() -> Self {
-        Self { read_pages: true, read_document: true, paste: false }
+        Self { read_pages: true, read_document: true, paste: false, chrome: true, session: true }
     }
 }
 

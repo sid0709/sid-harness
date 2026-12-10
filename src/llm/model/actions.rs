@@ -213,6 +213,31 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             Kind::ReadDocument { url }
         }
         "back" => Kind::Back,
+        "forward" => Kind::Forward,
+        "reload" => Kind::Reload { hard: input.hard.unwrap_or(false) },
+        "stop" => Kind::Stop,
+        "find" => {
+            let text = input.text.clone().unwrap_or_default();
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                return Err("there is no text to find".to_string());
+            }
+            if text.chars().count() > MAX_LABEL_CHARS {
+                return Err(format!("the text to find is longer than {MAX_LABEL_CHARS} characters"));
+            }
+            Kind::Find { text, next: input.next.unwrap_or(false) }
+        }
+        "eval" => {
+            let origin = input.origin.as_deref().unwrap_or("").trim().trim_end_matches('/').to_string();
+            let source = input.source.clone().unwrap_or_default();
+            if !origin.starts_with("https://") || origin.matches('/').count() != 2 || origin.contains([' ', '?', '#']) {
+                return Err("eval needs an origin that is https://host with no path".to_string());
+            }
+            if source.trim().is_empty() {
+                return Err("eval needs a script".to_string());
+            }
+            Kind::Eval { origin, source }
+        }
         "switch_tab" => Kind::SwitchTab { tab: input.tab.ok_or_else(|| "switch_tab needs the number of a tab from the list of tabs".to_string())? },
         "new_tab" => {
             let url = input.url.as_deref().unwrap_or("").trim().to_string();

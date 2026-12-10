@@ -70,6 +70,24 @@ pub struct Observation {
     /// list the page draws, a ticked box). A browser that cannot tell sends none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required: Vec<RequiredField>,
+    /// The browser's own back, forward and loading buttons. Absent when the browser cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<Shell>,
+    /// Origins the profile is signed in to (`https://host`). Cookie values are never here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<String>,
+}
+
+/// What the browser's own buttons can do at this look.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shell {
+    #[serde(default)]
+    pub can_go_back: bool,
+    #[serde(default)]
+    pub can_go_forward: bool,
+    #[serde(default)]
+    pub loading: bool,
 }
 
 /// What the browser reports of its own work on the page: facts it knows because it does the work (`PageLoadWatch.swift`), never read

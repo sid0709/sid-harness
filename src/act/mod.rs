@@ -2,6 +2,7 @@
 //! whether it worked, what a plan filled in, and what the task still needs.
 
 pub mod action;
+pub mod repl;
 pub mod ask;
 pub mod check;
 pub mod ledger;
