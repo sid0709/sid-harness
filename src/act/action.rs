@@ -394,6 +394,13 @@ impl Kind {
         matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. } | Kind::Eval { .. } | Kind::Forward | Kind::Reload { .. })
     }
 
+    /// An action that reads out of sight and leaves the page in view as it is: pages read in tabs of their own, a script with no tab,
+    /// a web search, a document fetched as text. Several go out together, their results all coming with the next look
+    /// (`model::check_actions`).
+    pub fn out_of_sight(&self) -> bool {
+        matches!(self, Kind::ReadPages { .. } | Kind::Eval { .. } | Kind::Search { .. } | Kind::ReadDocument { .. })
+    }
+
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the
     /// actions before it in the batch, and a plan ends at it.
     pub fn is_mail(&self) -> bool {

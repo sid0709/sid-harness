@@ -344,3 +344,24 @@ fn a_paste_that_finds_words_needs_no_target_and_takes_only_text() {
     let (actions, dropped) = ok(r#"{"kind":"paste","find":"old","text":"new","table":[["A"],["1"]]}"#);
     assert!(actions.is_empty() && dropped[0].contains("finds words"), "{dropped:?}");
 }
+
+/// A run of 2026-12-10 planned a script's read of Notion and the store's pages together, and the pages were left for another step.
+/// Reads out of sight that follow one another go out together; what acts on the page in view still waits for their results, and
+/// nothing goes with a paste.
+#[test]
+fn reads_out_of_sight_go_out_together_and_what_acts_on_the_page_waits() {
+    let vp = Viewport { width: 800, height: 600, page_height: 3000.0, ..Default::default() };
+    let written = vec![
+        raw(r#"{"kind":"eval","origin":"https://notes.example","source":"return 1;"}"#),
+        raw(r#"{"kind":"read_pages","urls":["https://shop.example/a","https://shop.example/b"]}"#),
+        raw(r#"{"kind":"search","query":"laptop prices"}"#),
+        raw(r#"{"kind":"click","x":10,"y":10}"#),
+        raw(r#"{"kind":"read_pages","urls":["https://shop.example/c"]}"#),
+    ];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], None, &NoResolver);
+    assert!(matches!(&valid[..], [Action { kind: Kind::Eval { .. }, .. }, Action { kind: Kind::ReadPages { .. }, .. }, Action { kind: Kind::Search { .. }, .. }]), "{valid:?}");
+    assert_eq!(dropped, ["action 4 (click): wait for the result of action 1 before planning the next action", "action 5 (read_pages): wait for the result of action 1 before planning the next action"]);
+    let written = vec![raw(r#"{"kind":"paste","text":"Done."}"#), raw(r#"{"kind":"read_pages","urls":["https://shop.example/a"]}"#)];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], None, &NoResolver);
+    assert_eq!((valid.len(), dropped.len()), (1, 1), "{dropped:?}");
+}
