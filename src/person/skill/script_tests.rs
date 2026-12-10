@@ -141,7 +141,7 @@ fn the_read_script_finds_the_page_by_its_title_and_prints_it_line_by_line() {
         "Holidays".into(),
         "  - Ten days a year".into(),
         format!("Database (collection {COLLECTION}, view {VIEW})"),
-        "  Name: Write the guide | Status: Done".into(),
+        format!("  Row {ROW}: Name: Write the guide | Status: Done"),
     ];
     assert_eq!(answer.unwrap(), lines.join("\n"));
     assert_eq!(paths(&calls), ["/api/v3/getSpaces", "/api/v3/search", "/api/v3/loadPageChunk", "/api/v3/loadPageChunk", "/api/v3/syncRecordValues", "/api/v3/queryCollection"]);
