@@ -25,7 +25,7 @@ fn a_draft_that_speaks_against_the_request_is_held_once_before_it_is_written() {
     assert!(matches!(second.actions[0].kind, Kind::Paste { .. }), "{:?}", second.actions);
     let told = seen.lock().unwrap()[1].clone();
     assert!(told.contains("Before it is written") && told.contains("\"the process first, then the results\""), "{told}");
-    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("Does this draft speak against this")).count(), 1);
+    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("What does this draft do with this")).count(), 1);
 
     // A few words are pasted as they are, and not read.
     let short = r#"{"status":"working","message":"Typing.","actions":[{"kind":"paste","text":"Done at 10:05"}]}"#;
@@ -92,9 +92,9 @@ fn a_draft_that_leaves_things_unknown_is_sent_back_when_pages_were_read() {
     assert_eq!(agent.step(&id, read_look()).unwrap().message, DRAFT_PASS_MESSAGE);
     agent.step(&id, look(false, &[])).unwrap();
     let told = seen.lock().unwrap()[1].clone();
-    assert!(told.contains("it leaves things as not known or not confirmed, while this run read pages out of sight that may hold them"), "{told}");
+    assert!(told.contains("it leaves a whole part as not known or not confirmed, while this run read pages out of sight that may hold it"), "{told}");
     assert!(!told.contains("does not meet these yet"), "no requirement was found unmet: {told}");
-    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("Does this draft say of something it lists that it is unknown")).count(), 1);
+    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("How much of what this draft lists does it leave as unknown")).count(), 1);
 
     let (model, _) = Sequenced::new(&[&paste]);
     let (decider, questions) = Asked::of(&[("u1", 0.9)]);
@@ -102,4 +102,27 @@ fn a_draft_that_leaves_things_unknown_is_sent_back_when_pages_were_read() {
     let id = agent.start(writing_task(), Profile::default());
     assert!(matches!(agent.step(&id, look(false, &[])).unwrap().actions[0].kind, Kind::Paste { .. }), "with no page read, the draft goes out");
     assert!(questions.lock().unwrap().iter().all(|q| !q.contains("unknown, not confirmed")));
+}
+
+/// What a draft does with a requirement decides whether it is held: a part left out is mended in the draft, and so is a whole part
+/// left unknown when pages were read; a requirement no draft holds ("find the page", "read the prompt") and a detail or two left
+/// unknown let it go out. A run of 2026-12-10 was held for "find the AI 평가표 page", and wrote the record again for 34 s.
+#[test]
+fn only_what_the_draft_can_mend_holds_it() {
+    let draft = format!("| Model | Price |\n| --- | --- |\n| Air 13 | $1,299 |\n{}", "A line of the record. ".repeat(20));
+    let paste = serde_json::json!({"status": "working", "message": "Writing the record.", "actions": [{"kind": "paste", "text": draft}]}).to_string();
+    let read_look = || {
+        let mut obs = look(false, &[]);
+        obs.pages_read = vec![crate::observe::ReadPage { url: "https://shop.example/air".into(), title: "Buy Air".into(), text: "Air 13: $1,299".into(), ..Default::default() }];
+        obs
+    };
+    for (option, held) in [("missing", true), ("part", true), ("not_held", false), ("detail", false), ("meets", false)] {
+        let (model, _) = Sequenced::new(&[&paste]);
+        let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(crate::testing::Chooses::of(option));
+        let mut task = writing_task();
+        task.requirements = vec!["find the AI 평가표 page".to_string(), "each model with its price".to_string()];
+        let id = agent.start(task, Profile::default());
+        let step = agent.step(&id, read_look()).unwrap();
+        assert_eq!(step.message == DRAFT_PASS_MESSAGE, held, "{option}: {:?}", step.actions);
+    }
 }
