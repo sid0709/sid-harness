@@ -8,6 +8,7 @@ use crate::observe::ActionResult;
 use crate::repl::NEEDS_LEAVE;
 use crate::run::Question;
 use crate::session::Session;
+use crate::task::Autonomy;
 use crate::tools::ToolGrant;
 
 const PREFIX: &str = "session:";
@@ -32,11 +33,15 @@ pub(crate) fn answered_note(origin: &str, yes: bool) -> String {
 }
 
 impl Session {
-    /// Gives each eval of the plan the leave the person gave for its origin in this task, and takes it from any the model wrote.
+    /// Gives each eval of the plan the leave the person gave for its origin in this task, and takes it from any the model wrote. In auto
+    /// mode the person handed every decision to the run and is asked nothing, so its scripts have the leave, as its other actions that
+    /// cannot be taken back go ahead (`Task::allowance`): a run in auto mode held its script for a question nobody answered, and ended
+    /// without the page it was to read.
     pub(crate) fn mark_session_writes(&self, planned: &mut [Action]) {
+        let auto = self.task.autonomy == Autonomy::Auto;
         for action in planned {
             if let Kind::Eval { origin, write, .. } = &mut action.kind {
-                *write = self.tool_grants.get(&grant(origin)) == Some(&ToolGrant::Allowed);
+                *write = auto || self.tool_grants.get(&grant(origin)) == Some(&ToolGrant::Allowed);
             }
         }
     }

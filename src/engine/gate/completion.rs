@@ -207,12 +207,17 @@ impl Agent {
                         continue;
                     }
                     held.push(match (best.here, node) {
+                        _ if best.script => format!("{text} (returned by a script at {})", best.url),
                         (true, Some(id)) => format!("[{id}] {text}"),
                         (true, None) => text.clone(),
                         (false, _) => format!("{text} (read from {})", best.url),
                     });
                     if let (true, Some(id)) = (best.here, best.node) {
                         nodes.push(id);
+                    }
+                    // What a script returned is no page: the run opens none for it at its end (`source_page`).
+                    if best.script {
+                        continue;
                     }
                     match pages.iter_mut().find(|(url, _, _)| *url == best.url) {
                         Some((_, _, count)) => *count += 1,

@@ -52,6 +52,9 @@ pub struct Sheet {
     /// Whether the request asks to write something (create, add, change) with the connected tools: the person is asked once, at the
     /// start, to allow it (`Task::writes_with`).
     pub writes: bool,
+    /// Whether the run starts on the page the person has open, as it is (`understand_in_view`): `start_url` is that page, which is
+    /// not opened again, and no other page takes its place.
+    pub stays: bool,
     /// One line for the person: what will be done and where.
     pub summary: String,
     pub usage: Usage,
@@ -139,7 +142,14 @@ pub fn understand_in_language(
 /// give with no page opened, so the sheet starts nowhere (`start_url` null) for what such a tool covers, unless the request
 /// names a way to go that the tool does not follow (a menu, a sidebar, a row to open).
 #[allow(clippy::too_many_arguments)]
-pub fn understand_with_tools(
+pub fn understand_with_tools(model: &dyn Model, request: &str, profile: &Profile, site_notes: &[String], conversation: &str, in_force: &BTreeMap<Irreversible, Allowance>, autonomy: Autonomy, language: &str, tools: &[Tool]) -> Result<Sheet, Error> {
+    understand_in_view(model, request, profile, site_notes, conversation, in_force, autonomy, language, tools, None)
+}
+
+/// The same, told the page the person has open as they ask (`page`: its address and title). When the request is about that page
+/// or its site, or says not to open the site, the sheet starts on it as it is (`Sheet::stays`).
+#[allow(clippy::too_many_arguments)]
+pub fn understand_in_view(
     model: &dyn Model,
     request: &str,
     profile: &Profile,
@@ -149,9 +159,13 @@ pub fn understand_with_tools(
     autonomy: Autonomy,
     language: &str,
     tools: &[Tool],
+    page: Option<(&str, &str)>,
 ) -> Result<Sheet, Error> {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
     values.insert("tools", tools_text(tools));
+    if let Some((address, title)) = page {
+        values.insert("in_view", in_view::text(address, title));
+    }
     values.insert("request", request.trim().to_string());
     if autonomy == Autonomy::Auto {
         values.insert("auto", "1".to_string());
@@ -186,8 +200,11 @@ pub fn understand_with_tools(
             parse_json(&repaired.content).map_err(|why| Error::new(ErrorKind::Server, format!("the task sheet could not be read: {why}")))?
         }
     };
+    let start_url = raw.start_url.map(|u| u.trim().to_string()).filter(|u| is_address(u));
+    let stays = page.zip(start_url.as_deref()).is_some_and(|((address, _), start)| in_view::starts_on(address, start));
     Ok(Sheet {
-        start_url: raw.start_url.map(|u| u.trim().to_string()).filter(|u| is_address(u)),
+        start_url,
+        stays,
         done_when: raw.done_when.trim().to_string(),
         requirements: lines(raw.requirements, MAX_REQUIREMENTS),
         approach: lines(raw.approach, MAX_APPROACH_LINES),
@@ -468,5 +485,6 @@ fn schema(conversation: bool) -> Value {
     })
 }
 
+mod in_view;
 #[cfg(test)]
 mod tests;

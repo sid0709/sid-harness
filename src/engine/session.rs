@@ -244,6 +244,9 @@ pub struct Session {
     /// model says it saw at that look is read against it as against the page (`ask::start_audit`): a run that reads a site through its tools
     /// has a page with nothing on it, and what it reports is not on that page.
     pub(crate) tool_fresh: Vec<String>,
+    /// What the run's scripts returned (`Kind::Eval`), the newest `evidence::MAX_SEEN_PAGES` of them, each at the origin it ran at: an
+    /// answer's lines are looked up in them as in a page (`evidence::sources`), though they are no page the run shows at its end.
+    pub(crate) script_answers: Vec<crate::observe::ReadPage>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,

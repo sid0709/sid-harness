@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod named;
+pub use named::named;
+
 /// The file a skill's folder holds, and the list of the skills that are on, which the app keeps in its data folder.
 pub const SKILL_FILE: &str = "SKILL.md";
 pub const LIST_FILE: &str = "skills.json";
@@ -446,3 +449,5 @@ pub fn remove(data_dir: &Path, name: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod script_tests;

@@ -78,3 +78,17 @@ fn a_no_is_told_and_the_evals_after_it_have_no_leave() {
     let fourth = agent.step(&id, held(&third)).unwrap();
     assert!(fourth.questions.is_empty(), "a no is not asked again");
 }
+
+/// In auto mode the person is asked nothing: a run held its script for a question nobody answered. Its scripts may change things, with
+/// no question asked.
+#[test]
+fn in_auto_mode_a_script_may_change_things_and_nothing_is_asked() {
+    let (model, _) = Sequenced::new(&[EVAL]);
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+    let mut task = Task::new("Read the page on example.com.").with_autonomy(crate::task::Autonomy::Auto);
+    task.browser.session = true;
+    let id = agent.start(task, Profile::default());
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    assert!(may_write(&step), "the script has the leave");
+    assert!(step.questions.is_empty());
+}

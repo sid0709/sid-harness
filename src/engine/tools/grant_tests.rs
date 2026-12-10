@@ -145,6 +145,42 @@ fn a_tool_outside_the_question_is_asked_about_as_before() {
     assert!(!agent.resolve_approved_read(&id, &step.questions[0].id, &port, |_| {}).unwrap());
 }
 
+/// A call the host can tell will fail is not asked about: a run that sent a site a request from a page of another site waited two minutes
+/// for the person to allow it, and the page then refused it. The call fails at once in the host's words, and the question asked at the start
+/// stays for the calls that can be made.
+#[test]
+fn a_call_the_host_refuses_fails_at_once_without_a_question_and_settles_nothing() {
+    struct Refusing(Writer);
+    impl ToolPort for Refusing {
+        fn writes(&self, tool: &Tool) -> bool {
+            self.0.writes(tool)
+        }
+        fn refusal(&self, _: &Tool, arguments: &Value) -> Option<String> {
+            (arguments["n"] == 1).then(|| "The page in view is at https://other.example: go to a page of the site first.".to_string())
+        }
+        fn call(&self, tool: &Tool, arguments: Value) -> Result<String, String> {
+            self.0.call(tool, arguments)
+        }
+    }
+    let (agent, id, seen) = started(&[&call(1), &call(2), DONE], writing_task());
+    let port = Refusing(writer());
+    let offer = agent.offer_tool_grant(&id, &port).unwrap().unwrap();
+    // The first call waits on the question asked at the start, and is refused: it is not made, and nothing is answered for the person.
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    assert_eq!(step.questions[0].id, offer.id);
+    assert!(agent.resolve_approved_read(&id, &offer.id, &port, |_| {}).unwrap(), "a refused call is not asked about");
+    assert_eq!(port.0.calls.get(), 0);
+    // The question asked at the start is still open: the next call waits on it, and a yes then lets it through.
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    assert_eq!(step.questions[0].id, offer.id);
+    assert!(!agent.resolve_approved_read(&id, &offer.id, &port, |_| {}).unwrap(), "no one has said yes yet");
+    agent.resolve_tool(&id, &offer.id, true, &port, |_| {}).unwrap();
+    assert_eq!(port.0.calls.get(), 1);
+    // The run read the refusal as the call's failure, in the host's words.
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().any(|text| text.contains("failed") && text.contains("The page in view is at https://other.example")), "{seen:?}");
+}
+
 /// A model that keeps the system prompt of each look it is asked at.
 struct Systems(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
