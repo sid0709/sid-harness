@@ -14,6 +14,7 @@
 //!
 //! In stage 1 the map is only built and written to the trace; the model still sees screenshots.
 
+mod panes;
 mod presentation;
 
 use serde::{Deserialize, Serialize};

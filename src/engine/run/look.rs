@@ -95,6 +95,9 @@ impl Agent {
         let unreached = focus::unreached_notes(&obs.results, &s.by_id);
         s.notes.extend(unreached);
         s.note_unreached_fields(&obs.results);
+        // A paste is found on the page by the harness itself: where it begins and ends, and whether all of it shows (`act::pasted`).
+        let pasted = crate::act::pasted::check(&mut obs.results, &s.by_id, obs.page.as_ref());
+        s.notes.extend(pasted);
         // What happened to every action sent since the model last looked, which may be several
         // batches of one plan. Whether the click that sends the page went through, and whether
         // the page then refused it, is read before anything else is decided.

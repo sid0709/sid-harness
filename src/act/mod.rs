@@ -7,6 +7,7 @@ pub mod ask;
 pub mod check;
 pub mod keys;
 pub mod ledger;
+pub mod pasted;
 pub mod pointcheck;
 pub mod review;
 pub mod todo;
