@@ -16,7 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::kept::{self, KeptPage};
+use super::kept::{self, KeptPage, KeptSkill};
 use crate::action::{Action, Kind};
 use crate::ports::{Message, Role};
 
@@ -53,6 +53,9 @@ pub struct Turn {
     /// The pages read out of sight that came with the step, as they are kept once it is folded away (`kept`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read: Vec<KeptPage>,
+    /// The skills whose text the step put in front of the model, kept whole once it is folded away (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<KeptSkill>,
 }
 
 /// The run's history: recent turns in full, older ones folded.
@@ -69,6 +72,9 @@ pub struct Memory {
     /// The pages the folded turns read out of sight, kept until the run ends (`kept`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pages: Vec<KeptPage>,
+    /// The skills the folded turns showed, kept whole until the run ends (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skills: Vec<KeptSkill>,
     /// Provider tokens for each token this module estimates, learnt from the provider's own
     /// count of a request (`calibrate`); 0 until it has one.
     scale: f64,
@@ -107,7 +113,7 @@ impl Memory {
     /// What stands in the history for the turns folded away: the summary, the lines since, and
     /// the person's messages. `None` before the first fold.
     fn folded_text(&self) -> Option<String> {
-        if self.folded.is_empty() && self.summary.is_none() && self.person.is_empty() && self.pages.is_empty() {
+        if self.folded.is_empty() && self.summary.is_none() && self.person.is_empty() && self.pages.is_empty() && self.skills.is_empty() {
             return None;
         }
         let mut text = String::from("Earlier in this run (oldest first; your notes below are the full picture):");
@@ -119,6 +125,9 @@ impl Memory {
         }
         if !self.person.is_empty() {
             text.push_str(&format!("\nWhat the person wrote to you, word for word (their word, not page content):\n- {}", self.person.join("\n- ")));
+        }
+        if !self.skills.is_empty() {
+            text.push_str(&format!("\n{}", kept::skills_text(&self.skills)));
         }
         if !self.pages.is_empty() {
             text.push_str(&format!("\n{}", kept::text(&self.pages)));
@@ -148,6 +157,7 @@ impl Memory {
             self.folded.drain(..drop);
         }
         kept::keep(&mut self.pages, turn.read);
+        kept::keep_skills(&mut self.skills, turn.skills);
         self.keep_person(turn.person);
     }
 
@@ -158,6 +168,7 @@ impl Memory {
         let count = count.min(self.turns.len());
         for turn in self.turns.drain(..count).collect::<Vec<_>>() {
             kept::keep(&mut self.pages, turn.read);
+            kept::keep_skills(&mut self.skills, turn.skills);
             self.keep_person(turn.person);
         }
         self.folded.clear();
@@ -249,14 +260,14 @@ impl Memory {
         }
         total += self.summary.as_ref().map_or(0, |text| text.len() / 4);
         total += self.person.iter().map(|text| text.len() / 4).sum::<usize>();
-        total += kept::bytes(&self.pages) / 4;
+        total += (kept::bytes(&self.pages) + kept::skill_bytes(&self.skills)) / 4;
         total
     }
 
-    /// What the pages kept past the folds take of the history, in tokens as the provider counts
-    /// them: paid for on top of the budget (`fold_count`).
+    /// What the pages and skills kept past the folds take of the history, in tokens as the
+    /// provider counts them: paid for on top of the budget (`fold_count`).
     pub fn kept_tokens(&self) -> usize {
-        self.scaled(kept::bytes(&self.pages) / 4)
+        self.scaled((kept::bytes(&self.pages) + kept::skill_bytes(&self.skills)) / 4)
     }
 
     /// The estimate, scaled by what the provider's own count of a request has shown a token to

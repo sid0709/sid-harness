@@ -94,3 +94,26 @@ fn the_pages_kept_are_paid_for_on_top_of_the_budget() {
     // but the last folded.
     assert_eq!(memory.fold_count(3, 1_000, 0.5, 0), 8);
 }
+
+/// The same run read the Notion skill at its first look and had folded it away by its seventh, when it meant to write with the skill's
+/// script and had none to write with (2026-12-10). A skill read stays past the fold of the step that showed it, once.
+#[test]
+fn a_skill_read_at_the_first_look_stays_past_its_fold() {
+    use crate::profile::Profile;
+    use crate::run::{Agent, Config};
+    use crate::task::Task;
+    let (model, calls) = crate::testing::Recording::new(r#"{"status":"working","message":"Working.","actions":[{"kind":"wait","ms":100}]}"#);
+    let agent = Agent::new(Config { max_stale: 100, history_tokens: 1, keep_turns: 1, summary_fold: false, ..Config::default() }, model);
+    let mut task = Task::new("add a line to the Notion page Team Notes");
+    task.skills = vec![crate::skill::built_in("notion").unwrap()];
+    let id = agent.start(task, Profile::default());
+    for _ in 0..4 {
+        agent.step(&id, crate::testing::look(false, &[])).unwrap();
+    }
+    let calls = calls.lock().unwrap();
+    assert!(calls[0].last().unwrap().text.contains("Write to a page"), "the first look shows the skill");
+    let last = calls.last().unwrap();
+    let folded = &last[1].text;
+    assert!(folded.starts_with("Earlier in this run") && folded.contains("SKILLS YOU READ IN THIS RUN") && folded.contains("== notion\n"), "{folded}");
+    assert_eq!(last.iter().filter(|message| message.text.contains("Write to a page")).count(), 1, "once, in the folded part");
+}

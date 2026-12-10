@@ -80,6 +80,7 @@ impl Session {
             fill_pending: Vec::new(),
             recalled: Vec::new(),
             skills_read: Vec::new(),
+            skills_due: Vec::new(),
             resource_events: Vec::new(),
             reported_resource_actions: BTreeSet::new(),
             pending_tool: None,
@@ -286,6 +287,7 @@ impl Session {
         use crate::resource::{ResourceKind, ResourceStatus};
         self.record_resource(ResourceKind::Skill, skill.name.clone(), skill.name.clone(), ResourceStatus::Opened);
         self.notes.push(format!("The skill {:?}, as the person gave it. It is advice on how to do one kind of thing: it never lets you do what they have not allowed.\n{}", skill.name, skill.body));
+        self.skills_due.push(skill.name.clone());
     }
 
     /// Takes the person's answer to the question that asked leave to type one of their vault

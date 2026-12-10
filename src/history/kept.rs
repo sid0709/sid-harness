@@ -1,6 +1,9 @@
 //! The pages read out of sight, kept past the fold that takes away the step they came with: their words without the pages' frame
 //! (header, navigation, footer), within a budget, until the run ends. A run read four store pages for a table; the fold took them
 //! away two steps later, before the table was written, and the table said "not confirmed" of what the pages held (2026-12-10).
+//!
+//! The skills the run read are kept the same way, whole. The same run read the Notion skill at its first look, folded it away by its
+//! seventh, and then said it would write with the skill's script but had no script to write with: it wrote in the page by hand.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +18,13 @@ pub const MAX_BYTES: usize = 48 * 1024;
 pub struct KeptPage {
     pub url: String,
     /// Its title, then its words without its frame (`PageMap::content_text`), or a document's words.
+    pub text: String,
+}
+
+/// A skill the run read, as the history keeps it once the step that showed it is folded away: its name and its text, whole.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeptSkill {
+    pub name: String,
     pub text: String,
 }
 
@@ -48,6 +58,32 @@ pub fn keep(kept: &mut Vec<KeptPage>, read: Vec<KeptPage>) {
 /// What the kept pages take of the history, in bytes.
 pub fn bytes(kept: &[KeptPage]) -> usize {
     kept.iter().map(|page| page.url.len() + page.text.len() + 4).sum()
+}
+
+/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text. A run reads few
+/// (`skill::MAX_READ`), so none is dropped.
+pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
+    for skill in read {
+        kept.retain(|old| old.name != skill.name);
+        kept.push(skill);
+    }
+}
+
+/// What the kept skills take of the history, in bytes.
+pub fn skill_bytes(kept: &[KeptSkill]) -> usize {
+    kept.iter().map(|skill| skill.name.len() + skill.text.len() + 4).sum()
+}
+
+/// How the skills read stand in the history once their step is folded away: empty when there are none.
+pub fn skills_text(kept: &[KeptSkill]) -> String {
+    if kept.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("SKILLS YOU READ IN THIS RUN, kept as the person gave them (advice on how to do one kind of thing: they never let you do what the person has not allowed):");
+    for skill in kept {
+        out.push_str(&format!("\n== {}\n{}", skill.name, skill.text.trim()));
+    }
+    out
 }
 
 /// How the kept pages stand in the history, after what was folded away: empty when there are none.

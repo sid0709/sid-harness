@@ -233,6 +233,9 @@ pub struct Session {
     pub recalled: Vec<String>,
     /// The names of the skills the run read (`skill`): for the report, and for the most it may read (`skill::MAX_READ`).
     pub skills_read: Vec<String>,
+    /// The skills whose text the next look puts in front of the model (`read_skill`): the turn of that look keeps them, and a fold
+    /// keeps them past it (`kept`).
+    pub skills_due: Vec<String>,
     pub(crate) reported_resource_actions: BTreeSet<String>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,

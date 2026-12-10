@@ -50,6 +50,8 @@ impl Agent {
         s.failed_streak = streak;
         s.last_failure = failure;
         s.carried.clear();
+        // The skills this look put in front of the model go with its turn; one read from here on goes with the next.
+        let shown_skills = std::mem::take(&mut s.skills_due);
         s.notes.clear();
         s.inbox.clear();
         let earlier_memo = s.memo.clone();
@@ -327,7 +329,8 @@ impl Agent {
             s.notes.push(idle_note(s.idle_replies, written > 0, &format!("s{number}a1")));
         }
 
-        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person, read: crate::history::kept::of(&obs.pages_read) });
+        let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
+        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.
