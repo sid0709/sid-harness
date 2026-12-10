@@ -273,6 +273,8 @@ pub struct Session {
     pub page_title: String,
     /// The summary of the turns the next fold takes, being written ahead on a thread of its own.
     pub prepared: Option<Prepared>,
+    /// The summary of turns a fold already took as lines, being written behind it (`fold::Behind`).
+    pub summary_behind: Option<crate::fold::Behind>,
     /// The model's own notes to itself, carried from step to step and shown with each look.
     pub memo: String,
     /// The model's latest line for the person, shown again while its plan runs on without it.

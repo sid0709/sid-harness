@@ -176,6 +176,14 @@ impl Memory {
         count
     }
 
+    /// Puts a summary written behind a fold (`fold::Behind`) in place of the first `lines` folded lines it was written over, and of
+    /// the summary it was written from: it stands for the same steps.
+    pub fn absorb_summary(&mut self, summary: String, lines: usize) {
+        let lines = lines.min(self.folded.len());
+        self.folded.drain(..lines);
+        self.summary = Some(summary);
+    }
+
     fn keep_person(&mut self, said: Vec<String>) {
         self.person.extend(said);
         let mut total: usize = self.person.iter().map(|text| text.chars().count()).sum();

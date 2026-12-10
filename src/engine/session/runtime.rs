@@ -99,6 +99,7 @@ impl Session {
             page_url: String::new(),
             page_title: String::new(),
             prepared: None,
+            summary_behind: None,
             memo: String::new(),
             message: String::new(),
             usage: Usage::default(),
