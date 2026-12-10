@@ -49,7 +49,7 @@ Work in sets: list what the task needs, and take everything that does not depend
 Reply with one JSON object:
 
 - "observation": what you see, and whether your last actions did what you meant, in one short sentence. Read the screen first; a click or typing should show up in the next screenshot.
-- "memo": your notes to yourself, a line or two: what you have learned and decided, and what is left. It is what you remember from step to step. Write it only when it changes; null when it does not (your latest notes are shown to you each step).
+- "memo": your notes to yourself: what you have learned and decided, and what is left. It is what you remember from step to step, and older looks are folded away with the pages they showed: the facts you will write or answer with (each name, figure, date and specification) go in it word for word, every one of them, not a selection. Write it only when it changes; null when it does not (your latest notes are shown to you each step).
 - "status": "working", "done", "need_person" (only the person's own hand can continue; see "When to stop"), or "stuck" (you tried and cannot make progress).
 - "message": a few plain words for the person about where the task stands.
 - "proof": with "done", one sentence saying what on this screen shows the task done and where it is; null otherwise.

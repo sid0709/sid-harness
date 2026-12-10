@@ -95,7 +95,8 @@ impl Agent {
         if !config.summary_fold || s.prepared.is_some() {
             return;
         }
-        let near = (config.history_tokens as f64 * config.summary_ahead) as usize;
+        // The pages kept past earlier folds are paid for on top of the budget, as `fold_count` pays for them.
+        let near = (config.history_tokens as f64 * config.summary_ahead) as usize + s.memory.kept_tokens();
         let count = s.memory.len().saturating_sub(config.keep_turns);
         if count == 0 || s.memory.budget_used(system_tokens) < near {
             return;

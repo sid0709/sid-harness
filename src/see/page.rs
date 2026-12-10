@@ -165,6 +165,36 @@ impl PageMap {
         }
         out
     }
+
+    /// A page read out of sight as the history keeps it past a fold (`kept`): the lines of `reading_text` without the page's frame,
+    /// its header, navigation and footer (`CHROME_ROLES`) and all they hold, within `budget` bytes. A page with no frame is read whole.
+    pub fn content_text(&self, budget: usize) -> String {
+        let mut out = String::new();
+        let mut frame: Option<u32> = None;
+        for node in &self.nodes {
+            if let Some(depth) = frame {
+                if node.depth > depth {
+                    continue;
+                }
+                frame = None;
+            }
+            if CHROME_ROLES.contains(&node.role.as_str()) {
+                frame = Some(node.depth);
+                continue;
+            }
+            if node.name.is_empty() && node.value.is_empty() {
+                continue;
+            }
+            let line = node.plain_line();
+            if out.len() + line.len() + 1 > budget {
+                out.push_str("(the rest of the page did not fit)\n");
+                break;
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
 }
 
 /// One line's words with the spaces squeezed and quotes round it dropped.

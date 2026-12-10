@@ -327,7 +327,7 @@ impl Agent {
             s.notes.push(idle_note(s.idle_replies, written > 0, &format!("s{number}a1")));
         }
 
-        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person });
+        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person, read: crate::history::kept::of(&obs.pages_read) });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.
