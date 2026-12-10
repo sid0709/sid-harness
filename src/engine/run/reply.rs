@@ -250,6 +250,8 @@ impl Agent {
         // the batch that goes out first.
         let summary = memory::summary_line(number, &s.message, &planned);
 
+        // Whether the answer asked for a connected tool, made or not: an answer whose call was refused did not ask for nothing.
+        let asked_tool = reply.tool.is_some() || reply.tools.as_ref().is_some_and(|tools| !tools.is_empty());
         let mut waiting_for_tool = false;
         if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty() {
             // Calls asked for together are made one after another: the first now, the rest before the next look (`Agent::step`).
@@ -327,7 +329,7 @@ impl Agent {
         // Answers in a row that keep the run working with nothing to do are counted, and the model hears of each at its next look.
         s.idle_replies = if idle { s.idle_replies + 1 } else { 0 };
         if idle {
-            s.notes.push(idle_note(s.idle_replies, written > 0, &format!("s{number}a1")));
+            s.notes.push(idle_note(s.idle_replies, written > 0, asked_tool, &format!("s{number}a1")));
         }
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
@@ -418,12 +420,18 @@ fn unsent_note(unsent: &[&str]) -> String {
 /// What the model is told at the look after an answer that kept the run working with nothing to do: the harness only waited and
 /// looked again. Told nothing, and shown that wait as done, a run answered so seventeen times in a row while its notes named the
 /// next step (2026-12-10).
-fn idle_note(times: u32, planned_some: bool, wait: &str) -> String {
+fn idle_note(times: u32, planned_some: bool, asked_tool: bool, wait: &str) -> String {
     let opening = if times > 1 {
         format!("Your last {times} answers in a row kept the run working with nothing done: each time")
     } else {
         "Your last answer kept the run working, but".to_string()
     };
-    let why = if planned_some { "none of the actions it planned could be sent (the notes here say why)" } else { "it planned no action and called no tool" };
+    let why = if asked_tool {
+        "its tool call was not made (a note here says why)"
+    } else if planned_some {
+        "none of the actions it planned could be sent (the notes here say why)"
+    } else {
+        "it planned no action and called no tool"
+    };
     format!("{opening} {why}, so the harness only waited ({wait}) and looked again. An answer with no action does nothing: plan now the actions that take the next step your notes name, call the tool it needs, or report done or stuck.")
 }

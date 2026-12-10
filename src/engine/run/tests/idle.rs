@@ -45,3 +45,16 @@ fn what_cannot_go_out_as_written_is_told_with_why() {
     assert!(prompts[2].contains("Note: Not sent from your last plan, so not done: action 1 (key): more than 12 keys."), "{}", prompts[2]);
     assert!(prompts[2].contains("none of the actions it planned could be sent (the notes here say why)"), "{}", prompts[2]);
 }
+
+/// A run of 2026-12-10 had a tool call refused, and was told its answer "called no tool". It is told the call was not made.
+#[test]
+fn an_answer_whose_tool_call_was_not_made_is_told_so() {
+    let refused = r#"{"status":"working","message":"Checking the time.","actions":[],"tool":{"id":"no-such-tool","argumentsJson":"{}"}}"#;
+    let (model, seen) = crate::testing::Sequenced::new(&[refused]);
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+    let id = agent.start(Task::new("note the time"), Profile::default());
+    agent.step(&id, look()).unwrap();
+    agent.step(&id, look()).unwrap();
+    let told = seen.lock().unwrap()[1].clone();
+    assert!(told.contains("Your last answer kept the run working, but its tool call was not made (a note here says why)"), "{told}");
+}
