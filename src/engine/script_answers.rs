@@ -1,8 +1,8 @@
 //! What a script of the run returned (`Kind::Eval`), kept as evidence of what its site holds, as what a connected tool returned is
 //! (`tools.rs`): the audit of each look and the check of the end of the run read it beside the page (`ask::start_audit`,
-//! `gate::completion`), and an answer's lines are looked up in it (`evidence::sources`). A run of 2026-12-10 read a Notion page
-//! through scripts while its tab showed Notion's home page: two of its reports were told they were not on the page, and its answer
-//! was sent back for a source the page did not hold.
+//! `gate::completion`), and an answer's lines are looked up in it (`evidence::sources`). A run of 2026-12-10 read a page of a site
+//! through scripts while its tab showed the site's home page: its answer was sent back for a source the page did not hold, and the
+//! check of the end, shown only the page, held it back again.
 
 use crate::action::Kind;
 use crate::observe::{ActionResult, ReadPage};

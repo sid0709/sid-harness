@@ -1,6 +1,6 @@
 //! The skills a request names: their text comes with the run's first look (`Agent::start`), with no step spent asking for it. A run
-//! of 2026-12-10 asked to read a page "in notion workspace" and spent its first step, 16 seconds with the look after it, reading the
-//! Notion skill.
+//! of 2026-12-10 named the site whose skill it needed and spent its first step, 16 seconds with the look after it, asking for that
+//! skill's text.
 
 use super::{Skill, title};
 

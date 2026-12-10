@@ -92,14 +92,25 @@ fn site(call: &FetchCall) -> Value {
     }
 }
 
-/// Runs `source` against the site, with leave to send POST, and keeps the calls it made.
-fn read(source: &str) -> (Result<String, String>, Vec<FetchCall>) {
-    let mut calls = Vec::new();
-    let answer = run(ORIGIN, source, true, &mut |call: &FetchCall| {
-        calls.push(call.clone());
-        Ok(FetchReply { status: 200, text: site(call).to_string(), cut: false })
+/// Runs `source` with leave to send POST, `answer` answering each call, and keeps the calls it made. The engine's debug build takes
+/// several times the stack its release build does: the write script runs in 512 KB in release, and overflows a test thread's 2 MB
+/// in debug.
+fn run_with(source: String, answer: fn(&FetchCall) -> FetchReply) -> (Result<String, String>, Vec<FetchCall>) {
+    let on_a_large_stack = std::thread::Builder::new().stack_size(16 << 20);
+    let script = on_a_large_stack.spawn(move || {
+        let mut calls = Vec::new();
+        let outcome = run(ORIGIN, &source, true, &mut |call: &FetchCall| {
+            calls.push(call.clone());
+            Ok(answer(call))
+        });
+        (outcome, calls)
     });
-    (answer, calls)
+    script.unwrap().join().unwrap()
+}
+
+/// Runs `source` against the site.
+fn read(source: String) -> (Result<String, String>, Vec<FetchCall>) {
+    run_with(source, |call| FetchReply { status: 200, text: site(call).to_string(), cut: false })
 }
 
 fn header<'a>(call: &'a FetchCall, name: &str) -> Option<&'a str> {
@@ -116,7 +127,7 @@ fn body(call: &FetchCall) -> Value {
 
 #[test]
 fn the_read_script_finds_the_page_by_its_title_and_prints_it_line_by_line() {
-    let (answer, calls) = read(&script("Read a page", &[(r#"WORDS = "words of the title""#, r#"WORDS = "team handbook""#)]));
+    let (answer, calls) = read(script("Read a page", &[(r#"WORDS = "words of the title""#, r#"WORDS = "team handbook""#)]));
     let lines = [
         format!("Workspace: Acme (space {SPACE}, user {USER})"),
         // The page whose title holds both words comes before the one the site scored higher.
@@ -147,7 +158,7 @@ fn the_read_script_finds_the_page_by_its_title_and_prints_it_line_by_line() {
 
 #[test]
 fn a_page_id_from_an_address_is_read_with_no_search() {
-    let (answer, calls) = read(&script("Read a page", &[(r#"PAGE = """#, &format!(r#"PAGE = "{}""#, PAGE.replace('-', "")))]));
+    let (answer, calls) = read(script("Read a page", &[(r#"PAGE = """#, &format!(r#"PAGE = "{}""#, PAGE.replace('-', "")))]));
     assert!(answer.unwrap().contains(&format!("Page: Team Handbook ({PAGE})\n# Welcome")));
     assert_eq!(paths(&calls)[..3], ["/api/v3/getSpaces", "/api/v3/loadPageChunk", "/api/v3/loadPageChunk"]);
     assert_eq!(body(&calls[1])["pageId"].as_str(), Some(PAGE), "the id is written 8-4-4-4-12 for the API");
@@ -155,9 +166,7 @@ fn a_page_id_from_an_address_is_read_with_no_search() {
 
 #[test]
 fn a_call_the_site_refuses_names_itself_and_its_status_for_the_other_address() {
-    let refused = run(ORIGIN, &script("Read a page", &[]), true, &mut |_: &FetchCall| {
-        Ok(FetchReply { status: 401, text: r#"{"name":"UnauthorizedError"}"#.into(), cut: false })
-    });
+    let (refused, _) = run_with(script("Read a page", &[]), |_| FetchReply { status: 401, text: r#"{"name":"UnauthorizedError"}"#.into(), cut: false });
     let error = refused.unwrap_err();
     assert!(error.starts_with("The script failed") && error.contains("getSpaces: 401"), "{error}");
 }
@@ -166,11 +175,7 @@ fn a_call_the_site_refuses_names_itself_and_its_status_for_the_other_address() {
 fn the_write_script_adds_one_block_at_the_end_of_the_page() {
     let settings = [(r#"U = "USER""#, format!(r#"U = "{USER}""#)), (r#"S = "SPACE""#, format!(r#"S = "{SPACE}""#)), (r#"P = "PAGE""#, format!(r#"P = "{PAGE}""#)), (r#"TEXT = "the words""#, r#"TEXT = "Done today""#.to_string())];
     let settings: Vec<(&str, &str)> = settings.iter().map(|(from, to)| (*from, to.as_str())).collect();
-    let mut calls = Vec::new();
-    let answer = run(ORIGIN, &script("Add to a page", &settings), true, &mut |call: &FetchCall| {
-        calls.push(call.clone());
-        Ok(FetchReply { status: 200, text: "{}".into(), cut: false })
-    });
+    let (answer, calls) = run_with(script("Add to a page", &settings), |_| FetchReply { status: 200, text: "{}".into(), cut: false });
     assert_eq!(answer.unwrap(), "{}");
     assert_eq!(paths(&calls), ["/api/v3/saveTransactions"]);
     let sent = body(&calls[0]);
