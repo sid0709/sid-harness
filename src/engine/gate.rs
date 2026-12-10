@@ -430,3 +430,5 @@ impl Agent {
 mod tests;
 #[cfg(test)]
 mod draft_tests;
+#[cfg(test)]
+mod completion_tests;

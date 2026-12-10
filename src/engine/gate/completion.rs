@@ -56,10 +56,12 @@ impl Agent {
         let unmet: Vec<(String, f64)> = s.requirements_check.iter().filter(|(_, sure)| *sure < self.config.done_confirm).cloned().collect();
         if unmet.is_empty() {
             s.requirements_gaps.clear();
+            s.requirements_why.clear();
             return None;
         }
         let gaps = gaps_among(decider.as_ref(), s, state, &unmet);
-        s.requirements_gaps = gaps.iter().map(|(requirement, _)| requirement.clone()).collect();
+        s.requirements_gaps = gaps.iter().map(|(requirement, _, _)| requirement.clone()).collect();
+        s.requirements_why = gaps.iter().map(|(requirement, _, why)| (requirement.clone(), why_words(why).to_string())).collect();
         // What the check could not confirm, for the person to read beside the answer when the "done" stands.
         let named: Vec<String> = unmet.iter().map(|(requirement, _)| requirement.clone()).collect();
         let not_confirmed = format!("{} Not confirmed on the page: {}.", reply.message.trim(), quoted(&named)).trim().to_string();
@@ -87,9 +89,11 @@ impl Agent {
             s.held_answer = Some(answer.to_string());
         }
         s.escalate_next = self.escalation.is_some();
-        let listed = gaps.iter().map(|(requirement, sure)| format!("{requirement:?} ({:.0}% sure it is met)", sure * 100.0)).collect::<Vec<_>>().join(", ");
+        // Each gap with what was shown against it: told only the requirement, a run re-read the request to quote it exactly, when what
+        // was missing was the specifications its table left "not confirmed" (2026-12-10).
+        let listed = gaps.iter().map(|(requirement, sure, why)| format!("{requirement:?} ({:.0}% sure it is met): {}", sure * 100.0, why_words(why))).collect::<Vec<_>>().join("; ");
         Some(format!(
-            "You reported done, but a checker read the page and your answer against what the request asks for, and these requirements are not met yet: {listed}. Meet each of them as the rules for \"done\" say, and keep what already meets the others; finish whatever is still open, then report done again. What the check found stays listed with every look until a check finds it met."
+            "You reported done, but a checker read the page and your answer against what the request asks for, and these requirements are not met yet: {listed}. Mend exactly what each one names, and keep what already meets the others; then report done again. What the check found stays listed with every look until a check finds it met."
         ))
     }
 }
@@ -107,7 +111,10 @@ pub(crate) fn requirements_text(s: &Session, confirm: f64) -> String {
         if *sure >= confirm {
             out.push_str(&format!("- met: {requirement:?}\n"));
         } else if s.requirements_gaps.contains(requirement) {
-            out.push_str(&format!("- not met yet: {requirement:?} ({:.0}% sure it is met)\n", sure * 100.0));
+            match s.requirements_why.get(requirement) {
+                Some(why) => out.push_str(&format!("- not met yet: {requirement:?} ({:.0}% sure it is met): {why}\n", sure * 100.0)),
+                None => out.push_str(&format!("- not met yet: {requirement:?} ({:.0}% sure it is met)\n", sure * 100.0)),
+            }
         }
     }
     out.push_str("Each one not met yet is work left, to meet as the rules for \"done\" say.\n");
@@ -295,36 +302,88 @@ pub(super) fn requirement_questions(requirements: &[String]) -> BTreeMap<String,
         .collect()
 }
 
-/// Of the requirements a check could not confirm, the ones something shown speaks against (`gap_questions`), asked in one
-/// call with what the first check was shown. With no answer to the question (a checker that cannot be asked, or does not
-/// answer it), each is taken to be one, as every one was before the question was asked.
-fn gaps_among(decider: &dyn Decider, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64)> {
+/// What a requirement a check could not confirm is held up by, as the checker reads what is shown (`gap_questions`). Only what more
+/// work can mend sends a "done" back (`MENDABLE`): a rule of what the run was not to do, shown broken, cannot be mended by more of
+/// the run and is named beside the answer; nothing shown is no gap. A run of 2026-12-10 was sent back twice for "do the task without
+/// changing a letter" and "change only your own page", and the checker read them the same at the end.
+const GAP_MISSING: &str = "missing";
+const GAP_WRONG: &str = "wrong";
+const GAP_UNFINISHED: &str = "unfinished";
+const GAP_BROKEN: &str = "broken";
+const GAP_NOTHING: &str = "nothing";
+const MENDABLE: [&str; 3] = [GAP_MISSING, GAP_WRONG, GAP_UNFINISHED];
+
+/// Of the requirements a check could not confirm, the ones held up by something shown that more work can mend, each with what it
+/// is (`gap_questions`), asked in one call with what the first check was shown. With no answer to the question (a checker that
+/// cannot be asked, or does not answer it), each is taken to be one, as every one was before the question was asked.
+fn gaps_among(decider: &dyn Decider, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64, &'static str)> {
     let started = SystemTime::now();
     let answered = decider.decide(Decision { state, questions: gap_questions(unmet), rule: "requirement_gaps" });
     s.pending_calls.push(ModelCall::decision("what is shown speaks against a requirement it could not confirm", answered.as_ref(), started));
-    let Ok(verdicts) = answered else { return unmet.to_vec() };
+    let Ok(verdicts) = answered else { return unmet.iter().map(|(requirement, sure)| (requirement.clone(), *sure, GAP_MISSING)).collect() };
     s.usage.add(verdicts.usage);
-    unmet.iter().enumerate().filter(|(at, _)| verdicts.yes(&gap_key(*at)).is_none_or(|against| against >= GAP_AT)).map(|(_, item)| item.clone()).collect()
+    unmet
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (requirement, sure))| mendable(verdicts.answers.get(&gap_key(at))).map(|why| (requirement.clone(), *sure, why)))
+        .collect()
 }
 
-/// The key of the question whether what is shown speaks against the requirement at `at` of those not confirmed.
+/// What mendable thing an answer to a gap question names, when the mendable options together are likely: the likeliest of them.
+/// An answer given as to a yes/no question is the probability that something mendable is shown; no answer is taken to name one.
+fn mendable(answer: Option<&crate::ports::Answer>) -> Option<&'static str> {
+    let Some(answer) = answer else { return Some(GAP_MISSING) };
+    if !answer.probabilities.is_empty() {
+        let likely = |option: &str| answer.probabilities.get(option).copied().unwrap_or(0.0);
+        let total: f64 = MENDABLE.iter().map(|option| likely(option)).sum();
+        return (total >= GAP_AT).then(|| MENDABLE.iter().copied().max_by(|a, b| likely(a).total_cmp(&likely(b))).unwrap_or(GAP_MISSING));
+    }
+    if let Some(choice) = answer.choice.as_deref() {
+        return MENDABLE.iter().copied().find(|option| *option == choice);
+    }
+    match answer.probability {
+        Some(against) => (against >= GAP_AT).then_some(GAP_MISSING),
+        None => Some(GAP_MISSING),
+    }
+}
+
+/// What a gap is, in words for the model: what to mend.
+fn why_words(why: &str) -> &'static str {
+    match why {
+        GAP_WRONG => "the result or the answer holds part of it wrong (a value, an item outside what is asked, or the order)",
+        GAP_UNFINISHED => "the page shows it unfinished (a form left open, an error, a step not done)",
+        _ => "the result or the answer leaves out part of it, or says it is unknown or not confirmed",
+    }
+}
+
+/// The key of the question what, if anything, shown speaks against the requirement at `at` of those not confirmed.
 fn gap_key(at: usize) -> String {
     format!("{ASK_GAP_PREFIX}{}", at + 1)
 }
 
-/// One question for each requirement a check could not confirm: does what is shown speak against it? Yes is for what the
-/// page, a tool's result or the answer shows (a part left out or wrong, an item outside what is asked, another order, an
-/// error, a thing the run was not to do, done); no is for a requirement that nothing shown contradicts, whatever is not shown.
+/// One question for each requirement a check could not confirm: what, of what is shown, speaks against it? The options say what:
+/// a part left out or unknown, a part wrong, the page unfinished (all mendable); a thing the run was not to do, shown done; or
+/// nothing shown, whatever is not shown.
 fn gap_questions(unmet: &[(String, f64)]) -> BTreeMap<String, Question> {
+    let options = BTreeMap::from([
+        (GAP_MISSING.to_string(), "The result or the answer, as the page or a connected tool's result named in the report shows it, leaves out part of what it asks for, or says of part of it that it is unknown, not confirmed or not found.".to_string()),
+        (GAP_WRONG.to_string(), "The result or the answer holds part of it wrong: a value, an item outside what is asked, or things in another order than the one asked.".to_string()),
+        (GAP_UNFINISHED.to_string(), "The page shows it unfinished: a form still open or with fields to fill, an error, a step not done.".to_string()),
+        (GAP_BROKEN.to_string(), "It is something the run was not to do, and the report shows it done.".to_string()),
+        (GAP_NOTHING.to_string(), "Nothing shown speaks against it: a step of how the run goes, or something it was not to do, that nothing shows broken; or a part whose place is not in view.".to_string()),
+    ]);
     unmet
         .iter()
         .enumerate()
         .map(|(at, (requirement, _))| {
             (
                 gap_key(at),
-                Question::yes_no(format!(
-                    "Does what is shown speak against this, which the request asks for: {requirement:?}? Judge it as the person's own words above put it, with any way they allow when something cannot be done. Answer yes when something shown contradicts it: the answer, or the result as the page or a connected tool's result named in the report shows it, leaves out or gets wrong a part of what it asks for, holds an item outside what is asked or puts things in another order than the one asked; a form is still open, or there is an error; or, for something the run is not to do, the report shows it done. Answer no when nothing shown speaks against it: something the run is not to do, or a step of how it goes, that nothing shows broken; or a part whose place is not in view."
-                )),
+                Question::choice(
+                    format!(
+                        "What, of what is shown, speaks against this, which the request asks for: {requirement:?}? Judge it as the person's own words above put it, with any way they allow when something cannot be done. A requirement about how the run goes (do the task exactly as written, open a page first) is spoken against only by what the result leaves out or gets wrong of what the task asks for."
+                    ),
+                    options.clone(),
+                ),
             )
         })
         .collect()

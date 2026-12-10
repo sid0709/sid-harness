@@ -365,6 +365,8 @@ pub struct Session {
     pub requirements_step: u32,
     /// Of those not confirmed, the ones something shown spoke against at that check: the work a "done" was sent back for.
     pub requirements_gaps: Vec<String>,
+    /// For each of those, what was shown against it, in words (`gate::hold_done`).
+    pub requirements_why: BTreeMap<String, String>,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.

@@ -135,6 +135,7 @@ impl Session {
             requirements_check: Vec::new(),
             requirements_step: 0,
             requirements_gaps: Vec::new(),
+            requirements_why: BTreeMap::new(),
             recipes_learned: Vec::new(),
             plan_origin: None,
             plan_chain: Vec::new(),
