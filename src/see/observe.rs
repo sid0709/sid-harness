@@ -73,9 +73,6 @@ pub struct Observation {
     /// The browser's own back, forward and loading buttons. Absent when the browser cannot say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<Shell>,
-    /// Origins the profile is signed in to (`https://host`). Cookie values are never here.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sessions: Vec<String>,
 }
 
 /// What the browser's own buttons can do at this look.

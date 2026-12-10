@@ -1,0 +1,75 @@
+//! The person's leave for the requests that can change something which an eval sends to a site (`repl`): asked once for each site
+//! in a task, at the first script held for want of it, and given to the evals planned after a yes. It is kept as a connected tool's
+//! leave is (`tools::ToolGrant`), under the id `session:<origin>`, so the person is asked it the way they already know: "Allow for this
+//! task" or "Don't allow".
+
+use crate::action::{Action, Kind};
+use crate::observe::ActionResult;
+use crate::repl::NEEDS_LEAVE;
+use crate::run::Question;
+use crate::session::Session;
+use crate::tools::ToolGrant;
+
+const PREFIX: &str = "session:";
+
+/// The id of the leave for the requests that can change something which evals send to `origin`.
+pub(crate) fn grant(origin: &str) -> String {
+    format!("{PREFIX}{origin}")
+}
+
+/// The origin of such a leave; none for a connected tool's.
+pub(crate) fn origin_of_grant(id: &str) -> Option<&str> {
+    id.strip_prefix(PREFIX)
+}
+
+/// What the model is told once the person has answered for `origin`.
+pub(crate) fn answered_note(origin: &str, yes: bool) -> String {
+    if yes {
+        format!("The person allowed requests that change things on {origin} in this task: run the script that was held again.")
+    } else {
+        format!("The person did not allow requests that change things on {origin} in this task. Do not make that change another way; say in your answer what was left undone for that reason.")
+    }
+}
+
+impl Session {
+    /// Gives each eval of the plan the leave the person gave for its origin in this task, and takes it from any the model wrote.
+    pub(crate) fn mark_session_writes(&self, planned: &mut [Action]) {
+        for action in planned {
+            if let Kind::Eval { origin, write, .. } = &mut action.kind {
+                *write = self.tool_grants.get(&grant(origin)) == Some(&ToolGrant::Allowed);
+            }
+        }
+    }
+
+    /// Asks the person, once for each site, about the requests a held eval was to send there (`repl::NEEDS_LEAVE`), and tells the
+    /// model what became of them.
+    pub(crate) fn ask_session_writes(&mut self, results: &[ActionResult]) {
+        for result in results.iter().filter(|result| !result.ok && result.error == NEEDS_LEAVE) {
+            let Some(Kind::Eval { origin, .. }) = self.by_id.get(&result.id).map(|action| action.kind.clone()) else {
+                continue;
+            };
+            let id = grant(&origin);
+            let note = match self.tool_grants.get(&id) {
+                Some(ToolGrant::Allowed) => answered_note(&origin, true),
+                Some(ToolGrant::Denied) => answered_note(&origin, false),
+                Some(ToolGrant::Asked) => format!("The person is still asked whether the run may send requests that change things to {origin}. Do what does not need them meanwhile; you are told when they answer."),
+                None => {
+                    self.tool_grants.insert(id.clone(), ToolGrant::Asked);
+                    let question = Question {
+                        id: format!("q{}", self.questions.len() + 1),
+                        text: format!("Sid will send requests that can change things to {origin} with your login, from a script and without opening the site (some sites read this way too). Allow this for this task?"),
+                        grants: vec![id],
+                        ..Question::default()
+                    };
+                    self.questions.push(question.clone());
+                    self.asked_now.push(question);
+                    format!("The script was held before its first request that can change things on {origin}: the person is asked whether the run may send such requests there in this task. Do what does not need them meanwhile; you are told when they answer, and then run the script again.")
+                }
+            };
+            self.notes.push(note);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

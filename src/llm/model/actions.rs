@@ -228,15 +228,14 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             Kind::Find { text, next: input.next.unwrap_or(false) }
         }
         "eval" => {
-            let origin = input.origin.as_deref().unwrap_or("").trim().trim_end_matches('/').to_string();
+            let origin = crate::repl::parse_origin(input.origin.as_deref().unwrap_or(""))
+                .ok_or_else(|| "eval needs an origin that is https://host with no path".to_string())?;
             let source = input.source.clone().unwrap_or_default();
-            if !origin.starts_with("https://") || origin.matches('/').count() != 2 || origin.contains([' ', '?', '#']) {
-                return Err("eval needs an origin that is https://host with no path".to_string());
-            }
             if source.trim().is_empty() {
                 return Err("eval needs a script".to_string());
             }
-            Kind::Eval { origin, source }
+            // Leave to change things is the person's to give, never the model's.
+            Kind::Eval { origin, source, write: false }
         }
         "switch_tab" => Kind::SwitchTab { tab: input.tab.ok_or_else(|| "switch_tab needs the number of a tab from the list of tabs".to_string())? },
         "new_tab" => {

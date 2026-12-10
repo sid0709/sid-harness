@@ -194,8 +194,12 @@ impl Session {
         for id in ids {
             self.tool_grants.insert(id.clone(), if yes { ToolGrant::Allowed } else { ToolGrant::Denied });
         }
-        if !yes {
-            let titles: Vec<String> = ids.iter().filter_map(|id| self.task.tools.iter().find(|tool| &tool.id == id)).map(|tool| format!("{:?}", tool.title)).collect();
+        // The leave for an eval's requests to a site (`session_writes`) is told either way: a script waits to be run again.
+        for origin in ids.iter().filter_map(|id| crate::engine::session_writes::origin_of_grant(id)) {
+            self.notes.push(crate::engine::session_writes::answered_note(origin, yes));
+        }
+        let titles: Vec<String> = ids.iter().filter_map(|id| self.task.tools.iter().find(|tool| &tool.id == id)).map(|tool| format!("{:?}", tool.title)).collect();
+        if !yes && !titles.is_empty() {
             self.notes.push(format!(
                 "The person did not allow {} to run in this task. Do not call them, and do not make the same change another way; say in your answer what was left undone for that reason.",
                 titles.join(", ")

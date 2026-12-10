@@ -209,6 +209,8 @@ impl Agent {
         }
         // The gate: the one place the harness may stop, change, or question the plan.
         self.gate(s, obs, &mut reply, &mut planned, &mut dropped, number, lost);
+        // An eval may change things on its site only as far as the person allowed it there.
+        s.mark_session_writes(&mut planned);
         // A plan that commits something (sends, pays, posts...) waits for the check of the milestone the model just said was
         // done, at most 1.5 s: one the page does not show done sends the plan back, and the model looks again.
         if reply.status == Status::Working

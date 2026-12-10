@@ -273,8 +273,9 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         next: bool,
     },
-    /// Run `source` with the profile's login for `origin`. No tab is opened, and the cookies never leave the browser.
-    Eval { origin: String, source: String },
+    /// Run `source` with the profile's login for `origin` (`repl`): no tab, and the browser's own network and cookies. `write`: the person
+    /// allowed requests that can change things there in this task, set by the harness alone (`Session::mark_session_writes`).
+    Eval { origin: String, source: String, #[serde(default, skip_serializing_if = "std::ops::Not::not")] write: bool },
     /// The whole text of the target node, for a map that cut it short: the browser answers
     /// with it in the action's result.
     Read,

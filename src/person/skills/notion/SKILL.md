@@ -6,14 +6,15 @@ keywords: notion, notes, wiki, page, database, workspace
 Call Notion with the profile's login. Do not open a Notion tab, and do not click the site, unless this skill's last section says the call cannot be made.
 
 How to call
-- One eval action. "origin" is a signed-in Notion host with no path. Try https://www.notion.so first. When that answers 401, use https://app.notion.com and that origin for the calls that follow. End the plan on the eval and read the result on the next look.
-- The source is JavaScript. JSON.stringify, JSON.parse and slice are allowed. sessionFetch is the only request, and it is synchronous. Return a string, usually the result's text. Do not read document.cookie.
-- Every address stays on the origin of that eval. "method" is "POST". Build "body" with JSON.stringify when it is an object.
-- A read still uses POST: that is Notion's own call, not a write. A write is only saveTransactions.
+- One eval action. "origin" is a Notion host with no path. Try https://www.notion.so first. When the result says the profile has no login there, or the call answers 401, use https://app.notion.com, and that origin for the calls that follow. When neither has a login, stop and tell the person to sign in to Notion in Sid. End the plan on the eval and read the result on the next look.
+- The source is JavaScript. JSON.stringify, JSON.parse, slice and console.log are allowed. sessionFetch is the only request; await is allowed. Return what to read, usually the result's text. The login is the browser's: never set a Cookie header.
+- Every address stays on the origin of that eval. "method" is "POST". "body" may be the object itself: it is sent as JSON.
+- Notion reads with POST too, so the first call of a task is held until the person allows requests to Notion for the task: you are told, and then you run the same script again. Do not open Notion meanwhile. A write is only saveTransactions.
+- In Read only, a script may not send POST, so the calls are refused: read the pages instead.
 - Copy the user id from the first answer (the top key of getSpaces) into the header x-notion-active-user-header on later calls.
 - A Notion id is 32 hex digits, often at the end of a notion.so address. For the API, write it as 8-4-4-4-12. Invent that same shape for a new block id or a request id.
 - The result is JSON text. You read it. If it is an error, change the one field it names and try once more, then stop and say the error.
-- If the result says the profile has no login cookie, stop and tell the person to sign in to Notion in Sid. Do not open Notion to hunt for a login.
+- Do not open Notion to hunt for a login.
 
 Find the workspace
 ```

@@ -101,6 +101,7 @@ impl Agent {
         let results: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
         s.record_action_resources(&obs.results);
         s.note_commit_results(&obs.results);
+        s.ask_session_writes(&obs.results);
         s.note_recipes(&obs.results, &crate::recipes::site_of(&obs.url), &trace::rfc3339(SystemTime::now())[..10]);
         s.note_filled(&obs.results, obs);
         self.note_refused_send(s, obs);

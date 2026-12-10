@@ -1,23 +1,46 @@
-//! Runs a session script as JavaScript. `sessionFetch` is the only way out to the network.
+//! Runs a session script as JavaScript (Boa). `sessionFetch` is its only way out to the network, and `console` its way to say
+//! something: the answer is what it printed, then what it returned.
+//!
+//! The script is the body of an async function, so it may `await` (and `return`) as a browser console allows; `sessionFetch`
+//! answers at once, and `await` on its answer gives the same answer.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
+use boa_engine::builtins::promise::PromiseState;
 use boa_engine::object::ObjectInitializer;
-use boa_engine::{
-    Context, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, Source, js_string,
-};
+use boa_engine::object::builtins::JsPromise;
+use boa_engine::property::Attribute;
+use boa_engine::{Context, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, Source, js_string};
 
-use super::{FetchCall, FetchReply, SessionCookie, cookie_header, parse_url};
+use super::{FetchCall, FetchReply, NEEDS_LEAVE, is_write, origin_of};
 
-const MAX_BODY: usize = 100_000;
+/// The loop iterations one function of a script may run, all its loops together: a loop that never ends stops here, with an
+/// error the script cannot catch.
+const MAX_LOOP_ITERATIONS: u64 = 1_000_000;
+/// How long a script may take, its requests included. It is checked at each request and each line printed: a script that only
+/// computes is held by the loop limit instead.
+const TIME: Duration = Duration::from_secs(180);
+/// A body as large as the site tool sends.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Headers the browser sets itself: the login above all, which a script never supplies.
+const HEADERS_OF_THE_BROWSER: [&str; 4] = ["cookie", "cookie2", "host", "content-length"];
+const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
 thread_local! {
     static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
 }
 
+/// The script that runs on this thread. Set by `execute` and cleared when it returns, or unwinds (`Running`).
 struct Active {
     origin: String,
-    cookies: Vec<SessionCookie>,
+    write: bool,
+    deadline: Instant,
+    printed: Vec<String>,
+    /// A request that can change something was asked for without leave.
+    held: bool,
+    /// The time ran out.
+    late: bool,
     /// The caller's fetch, valid only while `execute` is on the stack.
     data: *mut (),
     call: fn(*mut (), &FetchCall) -> Result<FetchReply, String>,
@@ -28,192 +51,237 @@ struct DynFetch<'a> {
 }
 
 fn call_dyn(data: *mut (), call: &FetchCall) -> Result<FetchReply, String> {
+    // SAFETY: `data` is the `DynFetch` that `execute` keeps on its stack for as long as `ACTIVE` holds it.
     let fetch = unsafe { &mut *(data as *mut DynFetch<'_>) };
     (fetch.inner)(call)
+}
+
+/// Clears `ACTIVE` however `execute` ends, so that no pointer to its stack outlives it.
+struct Running;
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        ACTIVE.with(|slot| *slot.borrow_mut() = None);
+    }
 }
 
 pub(super) fn execute(
     origin: &str,
     source: &str,
-    cookies: &[SessionCookie],
+    write: bool,
     fetch: &mut dyn FnMut(&FetchCall) -> Result<FetchReply, String>,
 ) -> Result<String, String> {
     let mut adapter = DynFetch { inner: fetch };
     ACTIVE.with(|slot| {
         *slot.borrow_mut() = Some(Active {
             origin: origin.to_string(),
-            cookies: cookies.to_vec(),
+            write,
+            deadline: Instant::now() + TIME,
+            printed: Vec::new(),
+            held: false,
+            late: false,
             data: &mut adapter as *mut DynFetch<'_> as *mut (),
             call: call_dyn,
         });
     });
-    let outcome = (|| {
-        let mut context = Context::default();
-        let function = NativeFunction::from_fn_ptr(|_this, args, context| {
-            let (origin, cookies, data, call) = ACTIVE.with(|slot| -> JsResult<_> {
-                let active = slot.borrow();
-                let active = active
-                    .as_ref()
-                    .ok_or_else(|| error("the session script is not running"))?;
-                Ok((
-                    active.origin.clone(),
-                    active.cookies.clone(),
-                    active.data,
-                    active.call,
-                ))
-            })?;
-            let fetch = &mut |request: &FetchCall| call(data, request);
-            session_fetch(args, &origin, &cookies, fetch, context)
-        });
-        context
-            .register_global_builtin_callable(js_string!("sessionFetch"), 2, function)
-            .map_err(|error| error.to_string())?;
-        let wrapped = format!(
-            "(() => {{\nconst __result = (() => {{\n{source}\n}})();\nif (typeof __result === \"string\") return __result;\nif (__result == null) return \"\";\nreturn JSON.stringify(__result);\n}})()"
-        );
-        let value = context
-            .eval(Source::from_bytes(wrapped.as_bytes()))
-            .map_err(|error| error.to_string())?;
-        let text = value
-            .to_string(&mut context)
-            .map_err(|error| error.to_string())?
-            .to_std_string_escaped();
-        clip(&text)
-    })();
-    ACTIVE.with(|slot| *slot.borrow_mut() = None);
-    outcome
+    let _running = Running;
+    let mut context = Context::default();
+    let outcome = evaluate(&mut context, source);
+    let (printed, held, late) = ACTIVE.with(|slot| {
+        slot.borrow_mut().take().map_or((Vec::new(), false, false), |active| (active.printed, active.held, active.late))
+    });
+    // These are said whatever the script made of them: a script that caught the error still did not do what it asked.
+    if held {
+        return Err(NEEDS_LEAVE.into());
+    }
+    if late {
+        return Err(failed(&format!("it ran out of its {} seconds", TIME.as_secs()), &printed));
+    }
+    match outcome {
+        Ok(value) => Ok(answer(&printed, value)),
+        Err(error) => Err(failed(&error, &printed)),
+    }
 }
 
-fn session_fetch(
-    args: &[JsValue],
-    origin: &str,
-    cookies: &[SessionCookie],
-    fetch: &mut dyn FnMut(&FetchCall) -> Result<FetchReply, String>,
-    context: &mut Context,
-) -> JsResult<JsValue> {
-    let url = arg_string(args.first(), context)?;
-    let options = args.get(1).cloned().unwrap_or(JsValue::undefined());
-    let method = option_string(&options, "method", context)?
+/// Runs the script to its end, with the jobs its promises left. The value it returned, as text; none when it returned nothing.
+fn evaluate(context: &mut Context, source: &str) -> Result<Option<String>, String> {
+    context.runtime_limits_mut().set_loop_iteration_limit(MAX_LOOP_ITERATIONS);
+    let shown = |error: JsError| error.to_string();
+    context
+        .register_global_builtin_callable(js_string!("sessionFetch"), 2, NativeFunction::from_fn_ptr(session_fetch))
+        .map_err(shown)?;
+    let print = NativeFunction::from_fn_ptr(print);
+    let console = ObjectInitializer::new(context)
+        .function(print.clone(), js_string!("log"), 0)
+        .function(print.clone(), js_string!("info"), 0)
+        .function(print.clone(), js_string!("warn"), 0)
+        .function(print.clone(), js_string!("error"), 0)
+        .function(print, js_string!("debug"), 0)
+        .build();
+    context.register_global_property(js_string!("console"), console, Attribute::all()).map_err(shown)?;
+    // The script's first line is the wrapper's, so the lines an error names are the script's own.
+    let wrapped = format!(
+        "(async () => {{{source}\n}})().then((value) => value === undefined ? undefined : typeof value === \"string\" ? value : JSON.stringify(value))"
+    );
+    let promise = context.eval(Source::from_bytes(wrapped.as_bytes())).map_err(shown)?;
+    context.run_jobs().map_err(shown)?;
+    let promise = promise
+        .as_object()
+        .and_then(|object| JsPromise::from_object(object).ok())
+        .ok_or("the script did not run as a function")?;
+    match promise.state() {
+        PromiseState::Fulfilled(value) if value.is_undefined() || value.is_null() => Ok(None),
+        PromiseState::Fulfilled(value) => Ok(Some(js_text(&value, context).map_err(shown)?)),
+        PromiseState::Rejected(reason) => Err(describe(reason, context)),
+        PromiseState::Pending => Err("it waited for something that never came: there are no timers or events here, and sessionFetch answers at once".into()),
+    }
+}
+
+fn answer(printed: &[String], value: Option<String>) -> String {
+    let mut lines: Vec<String> = printed.to_vec();
+    lines.extend(value);
+    if lines.is_empty() {
+        "The script ran and returned nothing. End it with return and what to read, or print it with console.log.".into()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn failed(error: &str, printed: &[String]) -> String {
+    if printed.is_empty() {
+        format!("The script failed: {error}")
+    } else {
+        format!("The script failed: {error}\nIt printed before that:\n{}", printed.join("\n"))
+    }
+}
+
+/// A thrown value as the model reads it: "TypeError: …" for an error, the value itself for anything else.
+fn describe(reason: JsValue, context: &mut Context) -> String {
+    let error = JsError::from_opaque(reason);
+    match error.try_native(context) {
+        Ok(native) => native.to_string(),
+        Err(_) => error.to_string(),
+    }
+}
+
+/// `console.log` and the others: the arguments on one line, a string as it is and anything else as JSON.
+fn print(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let mut words = Vec::with_capacity(args.len());
+    for arg in args {
+        words.push(match arg.as_string() {
+            Some(text) => text.to_std_string_escaped(),
+            None => stringify(arg, context)?.map_or_else(|| js_text(arg, context), Ok)?,
+        });
+    }
+    with_active(|active| {
+        if Instant::now() > active.deadline {
+            active.late = true;
+            return Err(error("the script ran out of time"));
+        }
+        active.printed.push(words.join(" "));
+        Ok(())
+    })?;
+    Ok(JsValue::undefined())
+}
+
+fn session_fetch(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let url = match args.first() {
+        Some(url) if !url.is_undefined() => js_text(url, context)?,
+        _ => return Err(error("sessionFetch needs an address")),
+    };
+    let options = args.get(1).cloned().unwrap_or_default();
+    let method = option(&options, "method", context)?
+        .map(|method| js_text(&method, context))
+        .transpose()?
         .unwrap_or_else(|| "GET".into())
+        .trim()
         .to_ascii_uppercase();
-    if !matches!(
-        method.as_str(),
-        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD"
-    ) {
-        return Err(error(format!(
-            "{method} is not a method sessionFetch can send"
-        )));
+    if !METHODS.contains(&method.as_str()) {
+        return Err(error(format!("{method} is not a method sessionFetch sends")));
     }
-    let body = option_string(&options, "body", context)?.unwrap_or_default();
-    if body.len() > MAX_BODY {
-        return Err(error(format!(
-            "the body is longer than {MAX_BODY} characters"
-        )));
+    // A body may be text, or a value that is sent as its JSON.
+    let body = match option(&options, "body", context)? {
+        None => String::new(),
+        Some(body) if body.is_string() => js_text(&body, context)?,
+        Some(body) => stringify(&body, context)?.ok_or_else(|| error("the body cannot be written as JSON"))?,
+    };
+    if body.len() > MAX_BODY_BYTES {
+        return Err(error(format!("the body is longer than {} KB", MAX_BODY_BYTES / 1024)));
     }
-    let headers = option_headers(&options, context)?;
-    let (url_origin, host, path) = parse_url(&url).map_err(error)?;
-    if url_origin != origin {
-        return Err(error(format!(
-            "{url} is not on {origin}: a script stays on the origin it was given"
-        )));
-    }
-    let cookie = cookie_header(&host, &path, cookies);
-    if cookie.is_empty() {
-        return Err(error(format!(
-            "the profile has no login cookie for {origin}"
-        )));
-    }
-    let reply = fetch(&FetchCall {
-        url,
-        method,
-        body,
-        headers,
-        cookie,
-    })
-    .map_err(error)?;
+    let headers = headers(&options, context)?;
+    // The fetch is called with `ACTIVE` let go: it waits for the network, and holds nothing of the script's.
+    let (data, call) = with_active(|active| {
+        if Instant::now() > active.deadline {
+            active.late = true;
+            return Err(error("the script ran out of time"));
+        }
+        if origin_of(&url).as_deref() != Some(active.origin.as_str()) {
+            return Err(error(format!("{url} is not on {}: a script stays on the origin it was given", active.origin)));
+        }
+        if is_write(&method) && !active.write {
+            active.held = true;
+            return Err(error(NEEDS_LEAVE));
+        }
+        Ok((active.data, active.call))
+    })?;
+    let reply = call(data, &FetchCall { url, method, body, headers }).map_err(error)?;
     let mut object = ObjectInitializer::new(context);
-    object.property(
-        js_string!("text"),
-        JsString::from(reply.text),
-        boa_engine::property::Attribute::all(),
-    );
-    object.property(
-        js_string!("status"),
-        reply.status as i32,
-        boa_engine::property::Attribute::all(),
-    );
-    object.property(
-        js_string!("ok"),
-        (200..300).contains(&reply.status),
-        boa_engine::property::Attribute::all(),
-    );
+    object.property(js_string!("text"), JsString::from(reply.text.as_str()), Attribute::all());
+    object.property(js_string!("status"), i32::from(reply.status), Attribute::all());
+    object.property(js_string!("ok"), (200..300).contains(&reply.status), Attribute::all());
+    object.property(js_string!("cut"), reply.cut, Attribute::all());
     Ok(object.build().into())
 }
 
-fn arg_string(value: Option<&JsValue>, context: &mut Context) -> JsResult<String> {
-    let Some(value) = value else {
-        return Err(error("sessionFetch needs an address"));
-    };
-    js_string(value, context)
+fn with_active<T>(f: impl FnOnce(&mut Active) -> JsResult<T>) -> JsResult<T> {
+    ACTIVE.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let active = slot.as_mut().ok_or_else(|| error("the session script is not running"))?;
+        f(active)
+    })
 }
 
-fn option_string(options: &JsValue, name: &str, context: &mut Context) -> JsResult<Option<String>> {
-    let Some(object) = options.as_object() else {
-        return if options.is_undefined() || options.is_null() {
-            Ok(None)
-        } else {
-            Err(error("sessionFetch options must be an object"))
-        };
-    };
-    let value = object.get(JsString::from(name), context)?;
-    if value.is_undefined() || value.is_null() {
+/// A field of the options object; none when it is missing, null or undefined.
+fn option(options: &JsValue, name: &str, context: &mut Context) -> JsResult<Option<JsValue>> {
+    if options.is_undefined() || options.is_null() {
         return Ok(None);
     }
-    Ok(Some(js_string(&value, context)?))
+    let object = options.as_object().ok_or_else(|| error("the options of sessionFetch must be an object"))?;
+    let value = object.get(JsString::from(name), context)?;
+    Ok((!value.is_undefined() && !value.is_null()).then_some(value))
 }
 
-fn option_headers(options: &JsValue, context: &mut Context) -> JsResult<Vec<(String, String)>> {
-    let Some(object) = options.as_object() else {
+fn headers(options: &JsValue, context: &mut Context) -> JsResult<Vec<(String, String)>> {
+    let Some(headers) = option(options, "headers", context)? else {
         return Ok(Vec::new());
     };
-    let headers = object.get(js_string!("headers"), context)?;
-    let Some(headers) = headers.as_object() else {
-        return if headers.is_undefined() || headers.is_null() {
-            Ok(Vec::new())
-        } else {
-            Err(error("headers must be an object"))
-        };
-    };
+    let headers = headers.as_object().ok_or_else(|| error("headers must be an object"))?;
     let mut out = Vec::new();
     for key in headers.own_property_keys(context)? {
         let name = key.to_string();
-        if name.eq_ignore_ascii_case("cookie") {
+        if HEADERS_OF_THE_BROWSER.iter().any(|own| name.eq_ignore_ascii_case(own)) {
             continue;
         }
-        let value = headers.get(JsString::from(name.as_str()), context)?;
-        out.push((name, js_string(&value, context)?));
+        let value = headers.get(key, context)?;
+        out.push((name, js_text(&value, context)?));
     }
     Ok(out)
 }
 
-fn js_string(value: &JsValue, context: &mut Context) -> JsResult<String> {
+/// `JSON.stringify(value)`: none for a value JSON has no words for, such as a function.
+fn stringify(value: &JsValue, context: &mut Context) -> JsResult<Option<String>> {
+    let json = context.global_object().get(js_string!("JSON"), context)?;
+    let json = json.as_object().ok_or_else(|| error("JSON is missing"))?;
+    let stringify = json.get(js_string!("stringify"), context)?;
+    let stringify = stringify.as_object().ok_or_else(|| error("JSON.stringify is missing"))?;
+    let text = stringify.call(&JsValue::from(json), std::slice::from_ref(value), context)?;
+    if text.is_undefined() { Ok(None) } else { js_text(&text, context).map(Some) }
+}
+
+fn js_text(value: &JsValue, context: &mut Context) -> JsResult<String> {
     Ok(value.to_string(context)?.to_std_string_escaped())
 }
 
 fn error(message: impl Into<String>) -> JsError {
     JsNativeError::typ().with_message(message.into()).into()
-}
-
-fn clip(text: &str) -> Result<String, String> {
-    const MAX_ANSWER: usize = 40_000;
-    if text.chars().count() > MAX_ANSWER {
-        let end = text
-            .char_indices()
-            .nth(MAX_ANSWER)
-            .map(|(at, _)| at)
-            .unwrap_or(text.len());
-        Ok(format!("{}… (cut)", &text[..end]))
-    } else {
-        Ok(text.to_string())
-    }
 }
