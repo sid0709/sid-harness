@@ -5,6 +5,7 @@ mod checks;
 mod actions;
 mod schema;
 pub(crate) use schema::reply_schema_with_browser;
+pub use actions::is_action_kind;
 pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
 use actions::{commit_of, fill, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};

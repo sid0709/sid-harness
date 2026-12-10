@@ -26,6 +26,7 @@ impl Agent {
         } = step;
         let content = answer.content.clone();
         let mut reply = answer.reply;
+        super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
         // A step that is no plan leaves no plan to follow.
         s.plan_origin = None;
 
