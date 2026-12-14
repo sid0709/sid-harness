@@ -27,6 +27,6 @@ await client.chat.postMessage({ channel: "C0ARUCEK04A", text: "On it, will share
 await client.reactions.add({ channel: "C0ARUCEK04A", timestamp: "1717171717.123456", name: "white_check_mark" });
 ```
 - Write in the person's voice: first read 3 to 5 of their own recent messages in that channel or to that person (from their userId) and match the length, tone, emoji and habits (a thought split into a few short messages). Say that you are gathering examples.
-- Show the draft first (draft-preview skill, a slack-draft block) unless the task says to send it as given. Answer a thread in the thread (thread_ts). Never use @channel, @here or @everyone unless the task says so.
+- Show the draft first (draft-preview skill) unless the task says to send it as given. Answer a thread in the thread (thread_ts). Never use @channel, @here or @everyone unless the task says so.
 - Files go through the Slack tab: open the channel, use upload with the vault file the task names.
 - Never post, delete, react or join anywhere the task did not name.

@@ -199,7 +199,9 @@ mod no_benchmark_memory {
             quotes.extend(runs.iter().flatten().filter(|run| counts[run.as_str()] <= limit).cloned());
             for task in list {
                 let host = host_of(&task.url);
-                let own = OWN_SERVICES.iter().any(|service| host == *service || host.ends_with(&format!(".{service}")));
+                // The built-in skills' sites are the person's own services too (`skillset`).
+                let skills = crate::skillset::SKILLS.iter().flat_map(|skill| skill.sites.iter()).map(|site| site.trim_start_matches("https://").trim_start_matches("*.").trim_start_matches("www.")).map(str::to_string);
+                let own = OWN_SERVICES.iter().map(|service| service.to_string()).chain(skills).any(|service| host == service || host.ends_with(&format!(".{service}")));
                 if host.len() >= 6 && host.contains('.') && !own {
                     hosts.insert(host);
                 }

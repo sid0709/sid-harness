@@ -33,7 +33,7 @@ await twitter.block("123456"); await twitter.mute("123456");   // unblock, unmut
 await twitter.sendDm("123456", "Hello!");                       // the conversation of the person and that user
 await twitter.deleteTweet("1234567890");
 ```
-- Write in the person's voice: read a few of their own recent posts first (getUserTweets of getMe's handle). Show the draft first (draft-preview skill: an x-tweet-draft block) unless the task gives the exact words.
+- Write in the person's voice: read a few of their own recent posts first (getUserTweets of getMe's handle). Show the draft first (draft-preview skill) unless the task gives the exact words.
 - A failed change may still have gone through: look (getUserTweets, getTweet) before you try it again.
 - Attaching pictures or video needs X's page: open https://x.com/compose/post in a tab and use upload with the vault file.
 - When a function says X no longer answers that way (its page names no operation, or keeps asking for more), use X's own pages in a tab.

@@ -28,6 +28,6 @@ Writing (always the person's to allow)
 - `gmail.composeUrl(uid, {to, cc, bcc, subject, body})` gives the address of a compose window with those fields filled (to may be a list, the body plain text). Open it with new_tab and check every field on the screen.
 - To reply, open the thread (`gmail.threadUrl(uid, threadId)`, new_tab) and click Reply (Reply all when several people were on it), so the answer stays in the thread. Start a new message only when there is no thread to answer.
 - Before writing, read 3 to 5 of the person's own sent messages to this person or on this subject (search in:sent to:<address>) and match their length, greeting and sign-off; say that you are gathering examples.
-- Show the whole draft first (draft-preview skill: a gmail-draft block). Check To, the subject and the body are what was shown and the body is not empty, then Send is the person's to allow.
+- Show the whole draft first (draft-preview skill). Check To, the subject and the body are what was shown and the body is not empty, then Send is the person's to allow.
 - Attach a file with upload and the vault file the task names, and check its name shows in the box.
 - Never send, delete, archive or label mail the task did not name, and read no more mail than the task needs.
