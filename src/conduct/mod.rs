@@ -2,5 +2,6 @@
 //! models it waits on, and the web search it asks while it gets ready. The conductor itself moves in from Sid's
 //! desktop with H2.4.4.
 
+pub mod options;
 pub mod search;
 pub mod watch;
