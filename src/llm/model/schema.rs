@@ -133,7 +133,8 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
         shapes.push(plain("find", vec![("text", string.clone()), ("next", or_null(json!({"type": "boolean"})))]));
     }
     if browser.session {
-        shapes.push(plain("eval", vec![("origin", string.clone()), ("source", string.clone())]));
+        // A script that only calls skills' functions needs no origin of its own.
+        shapes.push(plain("eval", vec![("origin", null_string.clone()), ("source", string.clone())]));
     }
     if survey {
         shapes.push(object(vec![("kind", kind_enum(&["survey"]))]));

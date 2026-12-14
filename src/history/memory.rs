@@ -362,6 +362,7 @@ pub(crate) fn describe(action: &Action) -> String {
         Kind::Stop => "stop loading".to_string(),
         Kind::Find { text, next: true } => format!("find next {:?}", clip(text, 40)),
         Kind::Find { text, .. } => format!("find {:?}", clip(text, 40)),
+        Kind::Eval { origin, skills, .. } if origin.is_empty() => format!("run a script with {}", crate::skillset::named(skills)),
         Kind::Eval { origin, .. } => format!("run a script at {origin}"),
         Kind::SwitchTab { tab } => format!("go to tab {tab}"),
         Kind::NewTab { url, background: true } => format!("open {url} in a new tab alongside"),

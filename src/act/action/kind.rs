@@ -126,8 +126,21 @@ pub enum Kind {
         next: bool,
     },
     /// Run `source` with the profile's login for `origin` (`repl`): no tab, and the browser's own network and cookies. `write`: the person
-    /// allowed requests that can change things there in this task, set by the harness alone (`Session::mark_session_writes`).
-    Eval { origin: String, source: String, #[serde(default, skip_serializing_if = "std::ops::Not::not")] write: bool },
+    /// allowed requests that can change things there in this task, set by the harness alone (`Session::mark_session_writes`). An empty
+    /// `origin` is a script that only calls skills' functions.
+    Eval {
+        origin: String,
+        source: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        write: bool,
+        /// The built-in skills whose functions the script is given (`skillset`): those its source calls that the person turned on. Set by
+        /// the harness alone, as `write` is.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skills: Vec<String>,
+        /// Those of them whose changes the person allowed in this task, set by the harness alone.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        allowed: Vec<String>,
+    },
     /// The whole text of the target node, for a map that cut it short: the browser answers
     /// with it in the action's result.
     Read,

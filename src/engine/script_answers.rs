@@ -13,11 +13,15 @@ impl Session {
     /// lookup of an answer's lines, the newest `evidence::MAX_SEEN_PAGES` of them whole.
     pub(crate) fn keep_script_answers(&mut self, results: &[ActionResult]) {
         for result in results.iter().filter(|result| result.ok) {
-            let origin = match self.by_id.get(&result.id).map(|action| &action.kind) {
-                Some(Kind::Eval { origin, .. }) => origin.clone(),
+            let (origin, place) = match self.by_id.get(&result.id).map(|action| &action.kind) {
+                // A script of skills only is kept at the first site of its first skill.
+                Some(Kind::Eval { origin, skills, .. }) if origin.is_empty() => {
+                    (crate::skillset::sites(skills).into_iter().next().unwrap_or_default(), format!("with {}", crate::skillset::named(skills)))
+                }
+                Some(Kind::Eval { origin, .. }) => (origin.clone(), format!("at {origin}")),
                 _ => continue,
             };
-            let line = format!("A script at {origin} returned data: {}", result.detail);
+            let line = format!("A script {place} returned data: {}", result.detail);
             self.tool_fresh.push(line.clone());
             self.tool_evidence.push(line);
             let over = self.tool_evidence.len().saturating_sub(crate::tools::MAX_EVIDENCE);

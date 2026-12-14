@@ -1,0 +1,122 @@
+//! The built-in skills' functions in a session script (`repl`): the skill set of an agent that works with the person's
+//! signed-in browser session alone. A script calls them as globals (`await gmail.search(0, "in:inbox")`); each is the
+//! harness's own code, which sends its requests through the platform (`repl::SessionPort`): with no page and the profile's
+//! cookies, or from a page of the site kept out of sight, where what the site's own pages hold for their requests (a token
+//! in their storage, a cookie their scripts read) stays. The model and the harness see what came back, never a cookie or a
+//! token, and no tab opens.
+//!
+//! Each skill says which sites it calls (`SiteSkill::sites`): a request to any other is refused before it is sent. Each
+//! function that changes something (a message posted, a page written, a like) asks `Ctx::change` first: without the
+//! person's leave for the skill in this task, the script is held there and the person is asked once
+//! (`Session::ask_session_writes`), as for a script's own requests; in Read only nothing is changed. What the model reads
+//! of a skill is its text (`person/skills/<name>/SKILL.md`); `docs/skills.md` lists them all.
+
+pub(crate) mod bind;
+mod ctx;
+mod scan;
+pub(crate) mod text;
+
+mod google_accounts;
+
+#[cfg(test)]
+pub(crate) mod testing;
+
+use serde_json::Value;
+
+pub use ctx::{Ctx, Reply};
+pub use scan::used_in;
+
+/// A built-in skill whose functions a script may call.
+pub struct SiteSkill {
+    /// The skill's name, as the person turns it on (`skill.rs`).
+    pub name: &'static str,
+    /// The global a script calls it by (`gmail`).
+    pub global: &'static str,
+    /// The sites it calls, as origins (`https://mail.google.com`); `https://*.example.com` stands for every address under
+    /// `example.com`.
+    pub sites: &'static [&'static str],
+    /// What its changes are, in words that follow "Sid will", for the person's leave: none for a skill that only reads.
+    pub changes: Option<&'static str>,
+    /// Its functions, each the harness's code.
+    pub functions: &'static [Function],
+    /// JavaScript run once its functions are bound, for what reads better as a script (`googleAccounts.print`, a client
+    /// object): it calls the functions above, and has no other way out.
+    pub prelude: &'static str,
+}
+
+/// One function of a skill: what it is called in a script, and the code it runs with the script's arguments.
+pub struct Function {
+    pub name: &'static str,
+    pub run: fn(&mut Ctx<'_>, &[Value]) -> Result<Value, String>,
+}
+
+/// Every built-in skill with functions, in the order the docs list them.
+pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL];
+
+/// The skill of this name.
+pub fn by_name(name: &str) -> Option<&'static SiteSkill> {
+    SKILLS.iter().copied().find(|skill| skill.name == name)
+}
+
+/// The sites the skills of these names call, as origins, each once.
+pub fn sites(names: &[String]) -> Vec<String> {
+    let mut sites: Vec<String> = Vec::new();
+    for skill in names.iter().filter_map(|name| by_name(name)) {
+        for site in skill.sites {
+            if !sites.iter().any(|known| known == site) {
+                sites.push((*site).to_string());
+            }
+        }
+    }
+    sites
+}
+
+/// The skills of these names in words: "the gmail skill", "the gmail and slack skills", "skills" for none.
+pub fn named(names: &[String]) -> String {
+    match names {
+        [] => "skills".to_string(),
+        [one] => format!("the {one} skill"),
+        [rest @ .., last] => format!("the {} and {last} skills", rest.join(", ")),
+    }
+}
+
+/// Whether `origin` (`https://host`) is one of the sites a skill calls.
+pub fn reaches(skill: &SiteSkill, origin: &str) -> bool {
+    skill.sites.iter().any(|site| match site.strip_prefix("https://*.") {
+        Some(domain) => origin.strip_prefix("https://").is_some_and(|host| host == domain || host.ends_with(&format!(".{domain}"))),
+        None => *site == origin,
+    })
+}
+
+const GRANT_PREFIX: &str = "skill:";
+
+/// The id of the person's leave for a skill's changes in a task, kept as a connected tool's leave is (`tools::ToolGrant`).
+pub fn grant(name: &str) -> String {
+    format!("{GRANT_PREFIX}{name}")
+}
+
+/// The skill of such a leave; none for any other.
+pub fn skill_of_grant(id: &str) -> Option<&str> {
+    id.strip_prefix(GRANT_PREFIX).filter(|name| by_name(name).is_some())
+}
+
+/// The question the person is asked, once a task, before a skill changes something.
+pub fn leave_question(name: &str) -> String {
+    let title = crate::skill::title(name);
+    let changes = by_name(name).and_then(|skill| skill.changes).unwrap_or("change things");
+    format!("Sid will {changes} with your login, through the {title} skill and without opening the site. Allow this for this task?")
+}
+
+/// What the model is told once the person has answered for a skill.
+pub fn answered_note(name: &str, yes: bool) -> String {
+    if yes {
+        format!("The person allowed the {name} skill to change things in this task: run the script that was held again.")
+    } else {
+        format!(
+            "The person did not allow the {name} skill to change things in this task. Do not make that change another way; say in your answer what was left undone for that reason."
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

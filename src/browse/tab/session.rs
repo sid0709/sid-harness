@@ -2,11 +2,27 @@
 //! with the storage of the run's tab, so no cookie value ever reaches the agent: it is told only whether a login
 //! exists, by the names of the cookies. Moved from Sid's desktop browser (`browser/profile.rs`) as it was.
 
+use serde_json::Value;
+
 use super::Tab;
 use crate::{
-    browse::SessionFetch,
-    repl::{FetchCall, FetchReply},
+    browse::{SessionFetch, SitePage},
+    repl::{FetchCall, FetchReply, SessionPort},
 };
+
+/// The run's tab as a script's way out: its requests with the profile's session, and the pages of a site the
+/// platform keeps out of sight for the skills.
+pub(super) struct Signed<'a>(pub(super) &'a Tab);
+
+impl SessionPort for Signed<'_> {
+    fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {
+        self.0.session_fetch(call)
+    }
+
+    fn site_page(&mut self, call: &SitePage) -> Result<Value, String> {
+        self.0.page.site_page(call.clone()).map_err(String::from)
+    }
+}
 
 impl Tab {
     /// Whether the run's tab holds a login for `origin`, by the names of the cookies its storage

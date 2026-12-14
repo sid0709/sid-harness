@@ -148,6 +148,27 @@ pub struct SessionFetch {
     pub headers: Vec<(String, String)>,
 }
 
+/// A function of the harness's run in a page of a site that the platform keeps out of sight for the run (no tab the
+/// person sees): the site skills' way to what a site's own pages hold for their requests (a token in their storage, a
+/// cookie their scripts read) without it ever leaving the page (`skillset`). The page is the profile's: the same
+/// cookies and storage as the run's tab.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SitePage {
+    /// The site's origin, `https://host`: the platform opens `origin` + `path` out of sight once, and keeps that page for
+    /// the next call to the same origin while the run lasts.
+    pub origin: String,
+    /// The address on the site to open, `/` and after: a small file of the site's is enough for its storage and its
+    /// cookies, its own page when the function reads what the page shows.
+    pub path: String,
+    /// The text of an async JavaScript function of one argument, run in a world of its own on the page (not the page's
+    /// scripts'), as the page script is.
+    pub function: String,
+    /// What the function is called with.
+    pub argument: Value,
+    /// How long the function may take, in milliseconds, opening the page aside.
+    pub timeout_ms: u64,
+}
+
 /// The platform's page: one thing at a time, each answered or refused in its own words. Its answers that are no
 /// type of the harness's (the tab's state, the run's tabs) are the JSON the platform's window gives.
 pub trait Page: Send + Sync {
@@ -181,6 +202,13 @@ pub trait Page: Send + Sync {
     fn session_fetch(&self, request: SessionFetch) -> Result<Value, PageError>;
     /// The names (never the values) of the cookies the run's tab would send to `address`.
     fn session_cookies(&self, address: &str) -> Result<Value, PageError>;
+    /// Runs a function of the harness's in a page of a site kept out of sight (`SitePage`), and gives back what it
+    /// returned. A platform that keeps no such page says so, and the skills that need one tell the run to use the
+    /// site's pages instead.
+    fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
+        let _ = call;
+        Err(PageError::new("This browser keeps no page of a site out of sight for a skill: use the site's own pages instead."))
+    }
     /// Tells the platform a look was taken, which it shows the person.
     fn looked(&self);
 }

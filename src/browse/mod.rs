@@ -15,5 +15,5 @@ mod tests;
 pub use address::{BLANK, web_address};
 pub use look::{Look, scroll};
 pub use pace::Pace;
-pub use port::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, modifiers};
+pub use port::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage, modifiers};
 pub use tab::{Judge, Tab};

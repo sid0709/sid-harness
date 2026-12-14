@@ -211,14 +211,23 @@ impl Tab {
                 origin,
                 source,
                 write,
+                skills,
+                allowed,
             } => {
-                self.signed_in(origin)?;
+                if !origin.is_empty() {
+                    self.signed_in(origin)?;
+                }
                 // Read only lets a script read, whatever leave the run has for the site; the
                 // requests that can change something are held where they are asked for.
-                let write = *write && !self.read_only;
-                let answer = crate::repl::run(origin, source, write, &mut |call| {
-                    self.session_fetch(call)
-                });
+                let script = crate::repl::Script {
+                    origin: (!origin.is_empty()).then(|| origin.clone()),
+                    source: source.clone(),
+                    write: *write && !self.read_only,
+                    skills: skills.clone(),
+                    allowed: allowed.clone(),
+                    read_only: self.read_only,
+                };
+                let answer = crate::repl::run_script(&script, &mut super::session::Signed(self));
                 return match answer {
                     Err(held) if self.read_only && held == crate::repl::NEEDS_LEAVE => {
                         Err(READ_ONLY_SCRIPT.into())

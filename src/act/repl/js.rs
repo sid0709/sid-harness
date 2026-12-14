@@ -13,7 +13,10 @@ use boa_engine::object::builtins::JsPromise;
 use boa_engine::property::Attribute;
 use boa_engine::{Context, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, Source, js_string};
 
-use super::{FetchCall, FetchReply, NEEDS_LEAVE, is_write, origin_of};
+use serde_json::Value;
+
+use super::{FetchCall, FetchReply, NEEDS_LEAVE, Script, SessionPort, is_write, origin_of, skill_held};
+use crate::browse::SitePage;
 
 /// The loop iterations one function of a script may run, all its loops together: a loop that never ends stops here, with an
 /// error the script cannot catch.
@@ -33,27 +36,62 @@ thread_local! {
 
 /// The script that runs on this thread. Set by `execute` and cleared when it returns, or unwinds (`Running`).
 struct Active {
-    origin: String,
+    /// The origin `sessionFetch` stays on; none for a script of skills only.
+    origin: Option<String>,
     write: bool,
     deadline: Instant,
     printed: Vec<String>,
-    /// A request that can change something was asked for without leave.
-    held: bool,
+    /// A change was asked for without leave: a request to the origin, or a skill's.
+    held: Option<Held>,
     /// The time ran out.
     late: bool,
-    /// The caller's fetch, valid only while `execute` is on the stack.
+    port: Port,
+    /// The skills the script was given, those of them allowed to change things, and whether the person chose Read only.
+    skills: Vec<String>,
+    allowed: Vec<String>,
+    read_only: bool,
+}
+
+/// What a script was held at for want of the person's leave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Held {
+    Origin,
+    Skill(String),
+}
+
+/// The caller's port, valid only while `execute` is on the stack: what a request and a function in a site's page go
+/// through.
+#[derive(Clone, Copy)]
+pub(crate) struct Port {
     data: *mut (),
-    call: fn(*mut (), &FetchCall) -> Result<FetchReply, String>,
+    fetch: fn(*mut (), &FetchCall) -> Result<FetchReply, String>,
+    page: fn(*mut (), &SitePage) -> Result<Value, String>,
 }
 
-struct DynFetch<'a> {
-    inner: &'a mut dyn FnMut(&FetchCall) -> Result<FetchReply, String>,
+impl Port {
+    pub(crate) fn fetch(&self, call: &FetchCall) -> Result<FetchReply, String> {
+        (self.fetch)(self.data, call)
+    }
+
+    pub(crate) fn site_page(&self, call: &SitePage) -> Result<Value, String> {
+        (self.page)(self.data, call)
+    }
 }
 
-fn call_dyn(data: *mut (), call: &FetchCall) -> Result<FetchReply, String> {
-    // SAFETY: `data` is the `DynFetch` that `execute` keeps on its stack for as long as `ACTIVE` holds it.
-    let fetch = unsafe { &mut *(data as *mut DynFetch<'_>) };
-    (fetch.inner)(call)
+struct DynPort<'a> {
+    inner: &'a mut dyn SessionPort,
+}
+
+fn fetch_dyn(data: *mut (), call: &FetchCall) -> Result<FetchReply, String> {
+    // SAFETY: `data` is the `DynPort` that `execute` keeps on its stack for as long as `ACTIVE` holds it.
+    let port = unsafe { &mut *(data as *mut DynPort<'_>) };
+    port.inner.fetch(call)
+}
+
+fn page_dyn(data: *mut (), call: &SitePage) -> Result<Value, String> {
+    // SAFETY: as `fetch_dyn`.
+    let port = unsafe { &mut *(data as *mut DynPort<'_>) };
+    port.inner.site_page(call)
 }
 
 /// Clears `ACTIVE` however `execute` ends, so that no pointer to its stack outlives it.
@@ -65,34 +103,33 @@ impl Drop for Running {
     }
 }
 
-pub(super) fn execute(
-    origin: &str,
-    source: &str,
-    write: bool,
-    fetch: &mut dyn FnMut(&FetchCall) -> Result<FetchReply, String>,
-) -> Result<String, String> {
-    let mut adapter = DynFetch { inner: fetch };
+pub(super) fn execute(script: &Script, port: &mut dyn SessionPort) -> Result<String, String> {
+    let mut adapter = DynPort { inner: port };
     ACTIVE.with(|slot| {
         *slot.borrow_mut() = Some(Active {
-            origin: origin.to_string(),
-            write,
+            origin: script.origin.clone(),
+            write: script.write && !script.read_only,
             deadline: Instant::now() + TIME,
             printed: Vec::new(),
-            held: false,
+            held: None,
             late: false,
-            data: &mut adapter as *mut DynFetch<'_> as *mut (),
-            call: call_dyn,
+            port: Port { data: &mut adapter as *mut DynPort<'_> as *mut (), fetch: fetch_dyn, page: page_dyn },
+            skills: script.skills.clone(),
+            allowed: script.allowed.clone(),
+            read_only: script.read_only,
         });
     });
     let _running = Running;
     let mut context = Context::default();
-    let outcome = evaluate(&mut context, source);
+    let outcome = evaluate(&mut context, &script.source, &script.skills);
     let (printed, held, late) = ACTIVE.with(|slot| {
-        slot.borrow_mut().take().map_or((Vec::new(), false, false), |active| (active.printed, active.held, active.late))
+        slot.borrow_mut().take().map_or((Vec::new(), None, false), |active| (active.printed, active.held, active.late))
     });
     // These are said whatever the script made of them: a script that caught the error still did not do what it asked.
-    if held {
-        return Err(NEEDS_LEAVE.into());
+    match held {
+        Some(Held::Origin) => return Err(NEEDS_LEAVE.into()),
+        Some(Held::Skill(name)) => return Err(skill_held(&name)),
+        None => {}
     }
     if late {
         return Err(failed(&format!("it ran out of its {} seconds", TIME.as_secs()), &printed));
@@ -104,7 +141,7 @@ pub(super) fn execute(
 }
 
 /// Runs the script to its end, with the jobs its promises left. The value it returned, as text; none when it returned nothing.
-fn evaluate(context: &mut Context, source: &str) -> Result<Option<String>, String> {
+fn evaluate(context: &mut Context, source: &str, skills: &[String]) -> Result<Option<String>, String> {
     context.runtime_limits_mut().set_loop_iteration_limit(MAX_LOOP_ITERATIONS);
     let shown = |error: JsError| error.to_string();
     context
@@ -119,6 +156,7 @@ fn evaluate(context: &mut Context, source: &str) -> Result<Option<String>, Strin
         .function(print, js_string!("debug"), 0)
         .build();
     context.register_global_property(js_string!("console"), console, Attribute::all()).map_err(shown)?;
+    crate::skillset::bind::register(context, skills, source)?;
     // The script's first line is the wrapper's, so the lines an error names are the script's own.
     let wrapped = format!(
         "(async () => {{{source}\n}})().then((value) => value === undefined ? undefined : typeof value === \"string\" ? value : JSON.stringify(value))"
@@ -133,7 +171,7 @@ fn evaluate(context: &mut Context, source: &str) -> Result<Option<String>, Strin
         PromiseState::Fulfilled(value) if value.is_undefined() || value.is_null() => Ok(None),
         PromiseState::Fulfilled(value) => Ok(Some(js_text(&value, context).map_err(shown)?)),
         PromiseState::Rejected(reason) => Err(describe(reason, context)),
-        PromiseState::Pending => Err("it waited for something that never came: there are no timers or events here, and sessionFetch answers at once".into()),
+        PromiseState::Pending => Err("it waited for something that never came: there are no timers or events here, and sessionFetch and the skills' functions answer at once".into()),
     }
 }
 
@@ -210,27 +248,61 @@ fn session_fetch(_this: &JsValue, args: &[JsValue], context: &mut Context) -> Js
     }
     let headers = headers(&options, context)?;
     // The fetch is called with `ACTIVE` let go: it waits for the network, and holds nothing of the script's.
-    let (data, call) = with_active(|active| {
+    let port = with_active(|active| {
         if Instant::now() > active.deadline {
             active.late = true;
             return Err(error("the script ran out of time"));
         }
-        if origin_of(&url).as_deref() != Some(active.origin.as_str()) {
-            return Err(error(format!("{url} is not on {}: a script stays on the origin it was given", active.origin)));
+        let Some(origin) = active.origin.as_deref() else {
+            return Err(error("this script was given no origin: sessionFetch needs the eval's origin (https://host); a skill's functions need none"));
+        };
+        if origin_of(&url).as_deref() != Some(origin) {
+            return Err(error(format!("{url} is not on {origin}: a script stays on the origin it was given")));
         }
         if is_write(&method) && !active.write {
-            active.held = true;
+            active.held.get_or_insert(Held::Origin);
             return Err(error(NEEDS_LEAVE));
         }
-        Ok((active.data, active.call))
+        Ok(active.port)
     })?;
-    let reply = call(data, &FetchCall { url, method, body, headers }).map_err(error)?;
+    let reply = port.fetch(&FetchCall { url, method, body, headers }).map_err(error)?;
     let mut object = ObjectInitializer::new(context);
     object.property(js_string!("text"), JsString::from(reply.text.as_str()), Attribute::all());
     object.property(js_string!("status"), i32::from(reply.status), Attribute::all());
     object.property(js_string!("ok"), (200..300).contains(&reply.status), Attribute::all());
     object.property(js_string!("cut"), reply.cut, Attribute::all());
     Ok(object.build().into())
+}
+
+/// What a skill's function may do as it is called: the port, whether the person allowed the skill's changes in this task, and
+/// whether they chose Read only. An error when the script's time is up, or when the skill was not given to the script.
+pub(crate) fn skill_call(skill: &str) -> JsResult<(Port, bool, bool)> {
+    with_active(|active| {
+        if Instant::now() > active.deadline {
+            active.late = true;
+            return Err(error("the script ran out of time"));
+        }
+        if !active.skills.iter().any(|given| given == skill) {
+            return Err(error(format!("the {skill} skill is not given to this script")));
+        }
+        Ok((active.port, active.allowed.iter().any(|allowed| allowed == skill), active.read_only))
+    })
+}
+
+/// A skill's function was held before a change: the script ends with [`skill_held`] whatever it makes of the error.
+pub(crate) fn hold_skill(skill: &str) {
+    let _ = with_active(|active| {
+        active.held.get_or_insert(Held::Skill(skill.to_string()));
+        Ok(())
+    });
+}
+
+/// Something a skill's function says along the way, as `console.log` prints it.
+pub(crate) fn say(line: String) {
+    let _ = with_active(|active| {
+        active.printed.push(line);
+        Ok(())
+    });
 }
 
 fn with_active<T>(f: impl FnOnce(&mut Active) -> JsResult<T>) -> JsResult<T> {
@@ -269,7 +341,7 @@ fn headers(options: &JsValue, context: &mut Context) -> JsResult<Vec<(String, St
 }
 
 /// `JSON.stringify(value)`: none for a value JSON has no words for, such as a function.
-fn stringify(value: &JsValue, context: &mut Context) -> JsResult<Option<String>> {
+pub(crate) fn stringify(value: &JsValue, context: &mut Context) -> JsResult<Option<String>> {
     let json = context.global_object().get(js_string!("JSON"), context)?;
     let json = json.as_object().ok_or_else(|| error("JSON is missing"))?;
     let stringify = json.get(js_string!("stringify"), context)?;
@@ -278,10 +350,10 @@ fn stringify(value: &JsValue, context: &mut Context) -> JsResult<Option<String>>
     if text.is_undefined() { Ok(None) } else { js_text(&text, context).map(Some) }
 }
 
-fn js_text(value: &JsValue, context: &mut Context) -> JsResult<String> {
+pub(crate) fn js_text(value: &JsValue, context: &mut Context) -> JsResult<String> {
     Ok(value.to_string(context)?.to_std_string_escaped())
 }
 
-fn error(message: impl Into<String>) -> JsError {
+pub(crate) fn error(message: impl Into<String>) -> JsError {
     JsNativeError::typ().with_message(message.into()).into()
 }

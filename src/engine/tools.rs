@@ -212,6 +212,9 @@ impl Session {
         for origin in ids.iter().filter_map(|id| crate::engine::session_writes::origin_of_grant(id)) {
             self.notes.push(crate::engine::session_writes::answered_note(origin, yes));
         }
+        for skill in ids.iter().filter_map(|id| crate::skillset::skill_of_grant(id)) {
+            self.notes.push(crate::skillset::answered_note(skill, yes));
+        }
         let titles: Vec<String> = ids.iter().filter_map(|id| self.task.tools.iter().find(|tool| &tool.id == id)).map(|tool| format!("{:?}", tool.title)).collect();
         if !yes && !titles.is_empty() {
             self.notes.push(format!(

@@ -23,6 +23,7 @@ pub mod person;
 pub mod ports;
 pub mod record;
 pub mod see;
+pub mod skillset;
 pub mod start;
 pub mod words;
 #[cfg(test)]
