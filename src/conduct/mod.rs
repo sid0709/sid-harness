@@ -12,6 +12,7 @@ mod host;
 pub mod options;
 pub mod search;
 mod steps;
+pub mod toolbox;
 mod unattended;
 pub mod watch;
 

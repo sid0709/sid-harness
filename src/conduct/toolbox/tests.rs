@@ -1,0 +1,184 @@
+//! The run's tools on a platform that answers from a script: what reads without a question, what writes, what is
+//! refused before anyone is asked, and what the model reads of an answer.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use super::{
+    AppCall, Connected, DataAsk, ServerTool, SiteAsk, ToolHost, Toolbox, has_connected,
+    site::{CALL, READ, REQUESTS},
+};
+use crate::{ports::ToolPort, resource::ResourceKind, tools::Tool};
+
+/// A platform that shows `page`, answers the page's requests with `answer`, and keeps what it was asked.
+#[derive(Clone, Default)]
+struct Platform {
+    page: Option<String>,
+    answer: Value,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Platform {
+    fn showing(page: &str) -> Self {
+        Self { page: Some(page.into()), ..Self::default() }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl ToolHost for Platform {
+    fn page_address(&self) -> Option<String> {
+        self.asked.lock().unwrap().push("page".into());
+        self.page.clone()
+    }
+    fn site(&self, ask: SiteAsk) -> Result<Value, String> {
+        self.asked.lock().unwrap().push(format!("{ask:?}"));
+        Ok(self.answer.clone())
+    }
+    fn browser_data(&self, ask: DataAsk) -> Result<Value, String> {
+        self.asked.lock().unwrap().push(format!("{ask:?}"));
+        Ok(self.answer.clone())
+    }
+    fn app(&self, call: AppCall) -> Result<String, String> {
+        self.asked.lock().unwrap().push(format!("{call:?}"));
+        Ok("answered".into())
+    }
+}
+
+fn tool(id: &str) -> Tool {
+    Tool { id: id.into(), title: id.into(), description: String::new(), kind: ResourceKind::App, reaches: Vec::new() }
+}
+
+/// A run with no connected profile has only the clock: a tool it was never given asks first, writes nothing on its own, and
+/// is unavailable when called.
+#[test]
+fn a_tool_the_run_was_not_given_is_unavailable() {
+    let (tools, catalog) = Toolbox::new(None, Box::new(Platform::default()));
+    assert!(catalog.is_empty());
+    let missing = tool("missing");
+    assert!(!tools.approved_read(&missing));
+    assert!(!tools.writes(&missing));
+    assert!(tools.call(&missing, json!({})).is_err());
+}
+
+#[test]
+fn the_clock_is_a_read_that_asks_no_question_and_takes_no_arguments() {
+    let (mut tools, catalog) = Toolbox::new(None, Box::new(Platform::default()));
+    assert!(catalog.is_empty(), "a profile with no connections has no tools of its own");
+    let clock = tools.with_clock();
+    assert_eq!(clock.id, "get-current-time");
+    assert_eq!(clock.title, "Current time");
+    assert_eq!(clock.kind, ResourceKind::App);
+    assert!(clock.reaches.is_empty(), "it stands in for no site's pages");
+    assert!(clock.description.starts_with("getCurrentTime"));
+    assert!(tools.approved_read(&clock), "reading the clock needs no yes");
+    // Whatever arguments come with the call, the answer is the same kind of answer.
+    for arguments in [json!({}), json!({"timezone": "UTC"})] {
+        let answer: Value = serde_json::from_str(&tools.call(&clock, arguments).unwrap()).unwrap();
+        assert!(answer["iso8601"].as_str().is_some());
+        assert!(answer["weekday"].as_str().is_some());
+        assert!(answer["taskElapsedSeconds"].as_u64().is_some(), "the answer says how long the task has gone: {answer}");
+    }
+    assert!(!has_connected(&[]));
+    assert!(!has_connected(std::slice::from_ref(&clock)));
+    assert!(has_connected(&[clock, tool("calendar-1")]));
+}
+
+#[test]
+fn the_site_tools_read_without_a_question_and_a_request_of_the_run_s_own_is_a_write_made_through_the_page() {
+    let platform = Platform {
+        answer: json!({"result": {"value": {"status": 201, "type": "text/plain", "text": "made"}}}),
+        ..Platform::default()
+    };
+    let (mut tools, _) = Toolbox::new(None, Box::new(platform.clone()));
+    let catalog = tools.with_site();
+    let ids: Vec<&str> = catalog.iter().map(|tool| tool.id.as_str()).collect();
+    assert_eq!(ids, [REQUESTS, READ, CALL]);
+    assert!(tools.approved_read(&catalog[0]) && tools.approved_read(&catalog[1]) && !tools.approved_read(&catalog[2]));
+    assert!(!tools.writes(&catalog[1]) && tools.writes(&catalog[2]));
+    assert!(!has_connected(&catalog), "the site tools are no connected app");
+    // The platform takes the request to the page in view, and the answer comes back to the model.
+    let answer = tools.call(&catalog[2], json!({"url": "/api/items", "method": "POST", "body": "{}"})).unwrap();
+    assert_eq!(answer, "HTTP 201 text/plain\n\nmade");
+    let asked = platform.asked();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].starts_with("Call(") && asked[0].contains("POST"), "{asked:?}");
+}
+
+/// A run sent a site a request from a page of another site, waited two minutes for the person to allow it, and the page then refused
+/// it: the address is judged against the page in view first, and such a call fails before anyone is asked.
+#[test]
+fn a_request_to_another_site_than_the_page_in_view_is_refused_before_anyone_is_asked() {
+    let platform = Platform::showing("https://www.example.com/pricing?plan=1");
+    let (mut tools, _) = Toolbox::new(None, Box::new(platform.clone()));
+    let catalog = tools.with_site();
+    let other = json!({"url": "https://app.example/api/x", "method": "POST"});
+    assert_eq!(
+        tools.refusal(&catalog[2], &other).as_deref(),
+        Some(
+            "The page in view is at https://www.example.com: a request goes only to the site of the page in view. Go to a page of the site first."
+        )
+    );
+    let own = json!({"url": "https://www.example.com/api/y"});
+    assert_eq!(tools.refusal(&catalog[1], &own), None, "the page's own site");
+    // An address written from the site's root is the page's own; the list of the page's requests names no address. Neither asks
+    // the platform for the page.
+    assert_eq!(tools.refusal(&catalog[2], &json!({"url": "/api/items"})), None);
+    assert_eq!(tools.refusal(&catalog[0], &json!({})), None);
+    assert_eq!(platform.asked(), ["page", "page"]);
+}
+
+/// A tab that shows no web page (the start page) names no site to judge a request against: nothing is refused here, and the page
+/// decides, as before. Before, its address was read as the site "null".
+#[test]
+fn a_tab_with_no_web_page_refuses_nothing_before_the_page_decides() {
+    let (mut tools, _) = Toolbox::new(None, Box::new(Platform::showing("about:blank")));
+    let catalog = tools.with_site();
+    let other = json!({"url": "https://app.example/api/x", "method": "POST"});
+    assert_eq!(tools.refusal(&catalog[2], &other), None);
+}
+
+/// The person's browser data is offered only where the platform keeps a profile, and read through it; the apps and servers
+/// the person connected are offered by what they hold, and called through the platform.
+#[test]
+fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_called_through_it() {
+    let (mut none, _) = Toolbox::new(None, Box::new(Platform::default()));
+    assert!(none.with_browser().is_empty(), "a platform that keeps nothing has no browser data");
+    let platform = Platform { answer: json!([{"title": "Notes", "url": "https://notes.example/"}]), ..Platform::default() };
+    let connected = vec![
+        Connected::Google { id: "g1".into(), title: "me@example.com".into(), scopes: vec!["Calendar".into()] },
+        Connected::Server {
+            id: "s1".into(),
+            title: "Files".into(),
+            tools: vec![ServerTool {
+                name: "list".into(),
+                description: "Lists the files.".into(),
+                input_schema: Some(json!({"type": "object"})),
+            }],
+        },
+    ];
+    let (mut tools, catalog) = Toolbox::new(Some(connected), Box::new(platform.clone()));
+    let ids: Vec<&str> = catalog.iter().map(|tool| tool.id.as_str()).collect();
+    assert_eq!(ids, ["calendar-g1", "mcp-s1-0"], "Gmail was not given, so it is not offered");
+    assert_eq!(catalog[0].title, "Google Calendar · me@example.com");
+    assert_eq!(catalog[1].title, "Files · list");
+    assert_eq!(catalog[1].description, "Call list with an object of arguments. Lists the files. Input schema: {\"type\":\"object\"}");
+    assert!(has_connected(&catalog));
+    assert!(tools.call(&catalog[0], json!({"max": 3})).unwrap_err().contains("takes no arguments"));
+    assert_eq!(tools.call(&catalog[0], json!({})).unwrap(), "answered");
+    assert_eq!(tools.call(&catalog[1], json!({"path": "/"})).unwrap(), "answered");
+    let browser = tools.with_browser();
+    assert_eq!(browser.len(), 3);
+    assert!(tools.call(&browser[0], json!({"words": "notes"})).unwrap().contains("notes.example"));
+    assert_eq!(
+        platform.asked(),
+        [
+            "Google { id: \"g1\", service: \"calendar\" }",
+            "Server { id: \"s1\", tool: \"list\", arguments: Object {\"path\": String(\"/\")} }",
+            "History(\"notes\")"
+        ]
+    );
+}
