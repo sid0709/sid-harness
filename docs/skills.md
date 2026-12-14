@@ -1,0 +1,112 @@
+# The skill set: Aside's skills in the harness
+
+(Written 2026-12-14 for the owner, from Aside's skill set as it is kept in Notion, "Aside's Skill Set": 25 built-in skills,
+9 system skills and 3 password-manager skills. English, like the other docs; the owner reads Korean.)
+
+## 1. In one page
+
+An agent that works with the person's signed-in browser session alone: it reads their Gmail, Notion, Slack, X, YouTube,
+Google Docs and Sheets by calling each site's own endpoints with the login the browser already holds, as Aside does, and
+opens no tab for it.
+
+- **A skill is a text and, for a site, functions.** The text (`src/person/skills/<name>/SKILL.md`) is what the model reads
+  when it asks for the skill: how to call the functions, and the rules. The functions (`src/skillset/`) are the harness's
+  own code. A session script (`eval`) calls them as globals, with Aside's names: `await googleAccounts.print()`,
+  `await gmail.getInbox(0)`, `const client = await slack.getClient()`.
+- **Nothing of the session reaches the model or the harness.** Each function's requests go through the platform: with no
+  page and the profile's cookies (`Page::session_fetch`), or from a page of the site that the platform keeps out of sight
+  (`Page::site_page`), where what the site's pages hold for their requests (Slack's token in its storage, X's CSRF cookie,
+  Google's `SAPISID`) is read and used, and only what the function returns comes back. Anything shaped like a token is
+  taken out of what a page returns.
+- **Each skill says which sites it calls** (`SiteSkill::sites`). A request to any other is refused before it is sent, and a
+  scheduled run's gate holds a script to every site its skills reach.
+- **Reading goes at once; changing waits for the person.** A function that changes something calls `Ctx::change()`
+  first. Without the person's leave for that skill in this task, the script is held there (`repl::skill_held`) and the
+  person is asked once ("Sid will post, reply, … on X as you, through the X (Twitter) skill and without opening the site.
+  Allow this for this task?"), under the grant `skill:<name>`; a yes gives the evals after it the leave, a no is kept and
+  told. In auto mode the person is asked nothing and the change goes ahead, as Sid's other actions that cannot be taken
+  back do. In Read only nothing is changed. A script's own `sessionFetch` keeps the rule it had: a request other than GET
+  or HEAD waits for the leave of its origin (`session:<origin>`).
+- **A skill the person turned off is not given to a script** (`Kind::Eval::skills` holds those its source calls that are
+  on); its global says it is off.
+
+## 2. The port
+
+The page port (`src/browse/port.rs`) has two asks for the skills:
+
+| Ask | What the platform does | Mac (CEF) | iPhone (WKWebView) | Test browser (Playwright) |
+|---|---|---|---|---|
+| `session_fetch` | A request with no page, over its own network, with the profile's cookies for the address; the status and the text come back | A CEF URL request in the run's tab's request context (`engine-cef/src/session_fetch.rs`) | Made from a page of the request's own site, out of sight, with `credentials: 'include'` (`mobile-bridge/src/agent/page/site.rs`) | Answered from the test's fixtures only |
+| `site_page` | Opens `origin` + `path` out of sight in the run's tab's storage, once a run, and runs a function of the harness's there in a world of its own; what it returned comes back | A hidden browser per site (`desktop/src/sidebar/agent/site_pages.rs`), the function in an isolated world (`browser/site_page.rs`, `PageRequest::Function`) | A web view per site with the tab's data store, the function in the agent's content world (`AgentPage.sitePage`) | A page per site in an isolated world, the site made of fixtures |
+
+The default of `site_page` says the platform has none, so a platform that has not written it still builds; the skills
+that need it then say to use the site's own pages.
+
+## 3. Every skill
+
+"Functions" are called from an eval; "text" is a skill the model reads and follows with Sid's own actions and tools.
+
+| Aside's skill | Sid's skill | How | What it calls | What waits for the person |
+|---|---|---|---|---|
+| Google Accounts | `google-accounts` | functions: `list`, `print` | `accounts.google.com/ListAccounts` (GET, no page), read as Chromium reads it | nothing |
+| Google Gmail | `gmail` | functions: `search`, `getInbox`, `getThread`, `composeUrl`, `threadUrl` | Gmail's own page of the account out of sight (`mail.google.com/mail/u/N/`): its list for a search (`#search/…`), and a thread's print view (`?ik=…&view=pt&permthid=…`) fetched from it | nothing is sent from the functions; writing is in a tab, where Send is the person's |
+| Google Docs | `google-docs` | functions: `parseUrl`, `getDocumentText`, `getDocumentHTML`, `editUrl`; editing as text | `docs.google.com/document/(u/N/)d/<id>/export?format=txt\|html` (GET, no page) | editing in the tab, under the page's gates |
+| Google Sheets | `google-sheets` | functions: `parseUrl`, `getSpreadsheetInfo`, `readSheet`, `readAllSheets`, `readCell`, `editUrl`; writing as text | `docs.google.com/spreadsheets/…/htmlview` (sheets) and `…/export?format=csv&gid=` (values), GET, no page | writing in the tab |
+| Google People | `google-people` | functions: `lookup`, `lookupAll` | A page of `photos.google.com` out of sight, which makes `SAPISIDHASH` from the session's cookie and asks `people-pa.clients6.google.com/v2/people/lookup` with the Photos web app's key | nothing |
+| Youtube | `youtube` | functions: `search`, `getMetadata`, `listTranscriptLanguages`, `getTranscript`, `getComments` | `www.youtube.com/results` and `/watch` (the data the pages set), `/youtubei/v1/next` (comments) and `/youtubei/v1/get_transcript` (the transcript panel) with the web app's context, the caption track as the player asks it | nothing |
+| Slack | `slack` | functions: `listWorkspaces`, `getClient` → any Web API method by name, `apiCall` | A page of `app.slack.com` out of sight: the workspaces in its storage (`localConfig_v2`), and `https://<workspace>.slack.com/api/<method>` with the workspace's token, made in the page | every method that is not a read (post, update, delete, react, join, mark, …); `auth.revoke`, `api.test` and `admin.*`, `apps.*`, `oauth.*`, `rtm.*`, `migration.*` are never called |
+| X (Twitter) | `x-twitter` | functions: `getMe`, `getUser`, `getTweet`, `getTweetThread`, `getTimeline`, `search`, `getUserTweets`, `getBookmarks`, `getDmInbox`, `getDmConversation`, `getNotifications`, and the changes below | A page of `x.com` out of sight: `/i/api/graphql/<id>/<operation>` (ids from X's own bundle at `abs.twimg.com`, kept six hours, read again after a refusal), `/i/api/1.1/…`, `/i/api/2/notifications`, with the CSRF token X's scripts read from its cookie | `tweet`, `reply`, `deleteTweet`, `like`, `unlike`, `retweet`, `unretweet`, `bookmark`, `unbookmark`, `follow`, `unfollow`, `block`, `unblock`, `mute`, `unmute`, `sendDm` |
+| Notion | `notion` | functions: `listAccounts`, `getClient` → `search`, `getPage`, `queryDatabase`, `appendMarkdown`, `createPage`, `setTitle` | `app.notion.com` or `www.notion.so` `/api/v3/<call>` (POST, no page, the `token_v2` cookie) | `saveTransactions` and any call that is not a known read; reads (search, loadPageChunk, syncRecordValues, queryCollection, …) go at once |
+| Image Search | `image-search` | function: `search` | `www.google.com/search?udm=2` with Google's filters (GET, no page), read from the data the page holds | nothing |
+| Chrome MV3 APIs | `browser-tabs` | text, with the tools a run has | the history and bookmark tools (`Browser · history`, `Browser · bookmarks`, `Browser · add a bookmark`) and the tab actions | adding a bookmark (asked as a tool that writes) |
+| DOCX, PDF, PPTX, XLSX | `docx`, `pdf`, `pptx`, `xlsx` | text (as before) | web editors in a tab, `read_document`, upload | the page's gates |
+| Password Manager (Aside Vault) | `password-manager` | text | saved sign-ins and private details typed by their key; a missing one asked as a private detail | Pay (the gate) |
+| 1Password, Bitwarden, Dashlane, LastPass, NordPass, Proton Pass | `password-managers` | text | the extension's menu over the page, from the screenshot | a locked one is the person's to unlock |
+| Secure Form | `secure-form` | text | private questions kept in the vault, `need_person` for what only the person can do, `mail_code` | — |
+| Onboarding | `onboarding` | text | the history and bookmark tools, `googleAccounts.list` | nothing is sent on a first run |
+| Captcha Solver | `captcha` | text and the gate (as before) | clicks, drags and the picture | the person's leave covers five tries |
+| Draft Preview | `draft-preview` | text (as before) | — | sending is the person's |
+| Image Generation | `image-generation` | text and the drawing route (`mission::picture`) | the person's image model | — |
+| Skill Creator | `skill-creator` | text (as before) | — | — |
+| Visual Browse | `visual-browse` | text (as before) | coordinate actions | — |
+| Visualize | `visualize` | text (as before) | — | — |
+| Aside | `sid-settings` | text (as before) | where Sid's settings are | the agent changes no setting |
+| Messages | `messages` | text (as before) | a messaging site signed in in a tab | sending |
+| KakaoTalk, Computer Use, Channel, Sub-profiles, Apple Passwords | — | not done (§4) | — | — |
+
+## 4. What could not be done, and why
+
+- **Native apps: Computer Use, Messages.app, KakaoTalk, Apple Passwords.** Aside reaches them through a helper of its own on
+  macOS (accessibility control, Full Disk Access to the apps' databases, the Passwords app with Touch ID). They are outside
+  the browser and its session, so neither the harness nor the page port can reach them; each would be desktop platform
+  work of its own. The `messages` text keeps Sid's way: a messaging site in a tab.
+- **Channel.** Aside's tasks can start from a Slack, Discord or Telegram bot; Sid has no bot connections to act through.
+- **Sub-profiles.** A second cookie jar for a task needs the platform to open a run's tab in a container of its own. The
+  desktop has containers; the page port has no such tab action yet.
+- **Aside's own settings, sessions and routines.** Sid's settings are the person's to change: `sid-settings` points to them.
+- **The file skills' code.** Aside runs python-docx, openpyxl, python-pptx and its PDF tools on the computer. Sid has no code
+  runner, so the texts make, read and change files through web apps, `read_document` and upload, as before.
+- **What Aside does in a tab it opens**: Gmail's compose and reply helpers that type into the box, Google Docs' and Sheets'
+  live editing helpers (insert, diffs, suggestions, notes), downloading a Gmail attachment, uploading files to Slack or X,
+  Notion comments. In Sid the run does these with its own page actions in a tab (the texts say how), or they are not done.
+- **The vault's own API**: making a password, keeping a new secret the site shows, setting up an authenticator and typing its
+  codes. The vault gives the run no such calls; the text says so and never works around it.
+- **YouTube transcripts that YouTube keeps to its own player.** YouTube now refuses its transcript call and serves empty
+  caption tracks to a page with no session; with the person's session the call is the web app's own. When YouTube still
+  refuses, the skill says so and points to the page's "Show transcript" panel. It does not pretend to be another client.
+- **Checked on live sites: not yet.** The endpoints were written from the shapes these sites answer in (a public YouTube watch
+  page and Chromium's own ListAccounts reader were read on 2026-12-14) and tested on sites made of answers and in real
+  Chromium on fixtures. The owner's first runs on the Mac are the check; a function that fails says why and points to the
+  site's pages.
+
+## 5. Tests
+
+- Each skill's functions, on a site made of answers (`src/skillset/testing.rs`): what goes where, the shapes given back, the
+  errors, and a change held without leave and sent with it.
+- The approval path in the engine (`engine/session_writes/tests.rs`): a held skill is asked once, a yes gives the next eval
+  its leave, a skill that is off is not given, auto mode allows.
+- The page scripts in real Chromium (`tests/skill_pages.rs`): Gmail's list and print view, Slack's token kept in its page and
+  taken out of the answer, X's CSRF header and bundle ids, Google's `SAPISIDHASH` made in the page; no site of the network is
+  reached.
+- In the app: the scheduled run's gate on a script's skills' sites, the site page's waits, engine-cef's function request, and
+  the iPhone bridge's site page and session request.
