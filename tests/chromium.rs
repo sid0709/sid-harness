@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
-use sid_harness::browse::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch};
+use sid_harness::browse::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
 use sid_harness::page::SCRIPT;
 
 /// The helper's pipes: one request a line, one answer a line.
@@ -55,15 +55,30 @@ impl Chromium {
     }
 
     /// The page as a phone's web view is: no real input.
+    #[allow(dead_code)]
     pub fn without_real_input(mut self) -> Self {
         self.real_input = false;
         self
     }
 
     /// Serves the files of `dir` over HTTP (the harness reads web pages only), and says where.
+    #[allow(dead_code)]
     pub fn serve(&self, dir: &Path) -> Result<String, String> {
         let reply = self.call(json!({"cmd": "serve", "dir": dir}))?;
         reply["base"].as_str().map(str::to_owned).ok_or_else(|| "the test pages are not served".into())
+    }
+
+    /// Answers `method` requests to addresses that start with `url` from the fixture: a skill's page and its requests reach
+    /// no site of the network in a test.
+    #[allow(dead_code)]
+    pub fn fixture(&self, method: &str, url: &str, status: u16, body: &str, content_type: &str) -> Result<(), String> {
+        self.call(json!({"cmd": "fixture", "method": method, "url": url, "status": status, "body": body, "contentType": content_type})).map(|_| ()).map_err(String::from)
+    }
+
+    /// The requests the fixtures answered, in order: `{method, url, headers, body}`.
+    #[allow(dead_code)]
+    pub fn served(&self) -> Vec<Value> {
+        self.call(json!({"cmd": "served"})).map(|reply| reply["served"].as_array().cloned().unwrap_or_default()).unwrap_or_default()
     }
 
     fn call(&self, mut request: Value) -> Result<Value, PageError> {
@@ -259,8 +274,15 @@ impl Page for Chromium {
         }
     }
 
-    fn session_fetch(&self, _request: SessionFetch) -> Result<Value, PageError> {
-        Err(PageError::new("The test browser sends no requests of a session script."))
+    fn session_fetch(&self, request: SessionFetch) -> Result<Value, PageError> {
+        let headers: Vec<[String; 2]> = request.headers.into_iter().map(|(name, value)| [name, value]).collect();
+        let reply = self.call(json!({"cmd": "sessionFetch", "url": request.url, "method": request.method, "headers": headers, "body": request.body}))?;
+        Ok(json!({"status": reply["status"], "text": reply["text"], "cut": reply["cut"]}))
+    }
+
+    fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
+        let reply = self.call(json!({"cmd": "sitePage", "origin": call.origin, "path": call.path, "function": call.function, "argument": call.argument, "timeoutMs": call.timeout_ms}))?;
+        Ok(reply["value"].clone())
     }
 
     fn session_cookies(&self, address: &str) -> Result<Value, PageError> {

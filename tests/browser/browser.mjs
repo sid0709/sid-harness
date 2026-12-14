@@ -28,6 +28,39 @@ async function open() {
 const run = await open();
 let research = [];
 
+// The sites a skill's page and requests reach in a test: answered from the fixtures the test gives, never from the network.
+// A page of such a site is fulfilled as if it came from there (its origin, its cookies, its storage), and each request it
+// served is kept for the test to read.
+const fixtures = [];
+const served = [];
+const fixtureFor = (method, url) => fixtures
+  .filter((fixture) => (fixture.method === method || fixture.method === '*') && url.startsWith(fixture.url))
+  .sort((a, b) => b.url.length - a.url.length)[0];
+const cors = (origin, requested) => (origin ? {
+  'access-control-allow-origin': origin,
+  'access-control-allow-credentials': 'true',
+  'access-control-allow-headers': requested || '*',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+} : {});
+await context.route((url) => !url.href.startsWith('http://127.0.0.1'), async (route) => {
+  const request = route.request();
+  const headers = await request.allHeaders();
+  if (request.method() === 'OPTIONS') {
+    await route.fulfill({ status: 204, headers: cors(headers.origin, headers['access-control-request-headers']) });
+    return;
+  }
+  served.push({ method: request.method(), url: request.url(), headers, body: request.postData() || '' });
+  const fixture = fixtureFor(request.method(), request.url());
+  if (!fixture) {
+    await route.fulfill({ status: 404, body: `no fixture for ${request.method()} ${request.url()}` });
+    return;
+  }
+  await route.fulfill({ status: fixture.status, contentType: fixture.contentType, headers: cors(headers.origin), body: fixture.body });
+});
+
+// The pages of sites kept out of sight for the skills, by origin.
+const sitePages = new Map();
+
 function tabOf(which) {
   if (which === 'run') return run;
   const tab = research[which];
@@ -96,6 +129,36 @@ const commands = {
     await Promise.all(research.map((tab) => tab.page.close()));
     research = [];
     return {};
+  },
+  async fixture({ method, url, status, body, contentType }) {
+    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8' });
+    return {};
+  },
+  async served() {
+    return { served };
+  },
+  // A request of a session script with no page: answered from the fixtures alone.
+  async sessionFetch({ url, method, headers, body }) {
+    served.push({ method, url, headers: Object.fromEntries((headers || []).map(([name, value]) => [name.toLowerCase(), value])), body: body || '' });
+    const fixture = fixtureFor(method, url);
+    if (!fixture) return { status: 404, text: `no fixture for ${method} ${url}`, cut: false };
+    return { status: fixture.status, text: fixture.body, cut: false };
+  },
+  // A function of the harness's in a page of a site kept out of sight, in a world of its own, as the platforms run it.
+  async sitePage({ origin, path, function: source, argument, timeoutMs }) {
+    let tab = sitePages.get(origin);
+    if (!tab) {
+      tab = await open();
+      await go(tab, origin + path);
+      await tab.page.waitForLoadState('load');
+      sitePages.set(origin, tab);
+    }
+    const tree = await tab.session.send('Page.getFrameTree');
+    const world = await tab.session.send('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'Sid Skill' });
+    const expression = `(${source})(${JSON.stringify(argument)})`;
+    const result = await tab.session.send('Runtime.evaluate', { expression, contextId: world.executionContextId, awaitPromise: true, returnByValue: true, timeout: timeoutMs });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return { value: result.result.value ?? null };
   },
   async takeChooser() {
     const chooser = run.chooser;
