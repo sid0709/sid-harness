@@ -6,6 +6,7 @@ use crate::run::{Agent, Question, Status, Step, StepError};
 use crate::session::Session;
 
 mod catalog;
+pub mod clock;
 pub(crate) mod health;
 
 pub(crate) use catalog::{catalog_prompt, reaching, with_tool_schema};

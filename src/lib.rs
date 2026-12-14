@@ -32,11 +32,11 @@ pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
 pub use history::{chat, compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};
-pub use llm::{model, openrouter, prompt};
+pub use llm::{decisions, model, openrouter, prompt};
 pub use person::{grants, profile, skill, vault};
 pub use record::{ending, report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};
-pub use start::{intake, lookup, queries, replan, route};
+pub use start::{intake, lookup, queries, replan, route, sites};
 
 /// The agent works a page by what the page is (its roles, names, states and structure, what the browser
 /// measured of it, what the model says it means) and by what it learned of a kind of control, kept as
