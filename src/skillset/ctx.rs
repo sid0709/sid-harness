@@ -7,8 +7,9 @@ use super::{SiteSkill, reaches};
 use crate::browse::SitePage;
 use crate::repl::{FetchCall, FetchReply, READ_ONLY_CHANGE, SessionPort, origin_of, skill_held};
 
-/// How long a function in a site's page may take, by default: a page that has to load its own app first takes the longest.
-pub const PAGE_TIMEOUT_MS: u64 = 45_000;
+/// How long a function in a site's page may take, by default: a page that has to load its own app first takes the longest. Under
+/// the forty seconds the desktop's engine keeps a page request waiting.
+pub const PAGE_TIMEOUT_MS: u64 = 35_000;
 
 /// What a request of a skill's got back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

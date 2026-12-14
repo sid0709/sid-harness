@@ -23,7 +23,7 @@ async (argument) => {
   if (!location.pathname.startsWith(`/mail/u/${uid}/`)) {
     return { failed: `No Google account is signed in at uid ${uid} (Gmail opened ${location.pathname}). Use a uid googleAccounts.list gives.` };
   }
-  const app = await until(() => document.querySelector('div[role="main"]'), 40000);
+  const app = await until(() => document.querySelector('div[role="main"]'), 15000);
   if (!app) return { failed: 'Gmail did not finish loading its page.' };
 
   const rows = () => [...document.querySelectorAll('tr.zA')].filter(shown);
@@ -126,7 +126,7 @@ async (argument) => {
     location.hash = target;
     let last = '';
     let steady = 0;
-    const end = Date.now() + 25000;
+    const end = Date.now() + 15000;
     while (Date.now() < end) {
       await sleep(250);
       const now = rows();
@@ -135,8 +135,8 @@ async (argument) => {
       steady = key === last ? steady + 1 : 0;
       last = key;
       if ((fresh || (empty() && !now.length)) && steady >= 2) return;
-      // Gmail may draw the new list in the rows it had: past eight seconds a steady list is taken as it is.
-      if (Date.now() > end - 17000 && steady >= 4) return;
+      // Gmail may draw the new list in the rows it had: past six seconds a steady list is taken as it is.
+      if (Date.now() > end - 9000 && steady >= 4) return;
     }
   };
 
