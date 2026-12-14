@@ -12,7 +12,7 @@ mod question;
 mod reply;
 
 use observation::*;
-pub use question::Question;
+pub use question::{Question, is_yes_no};
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;

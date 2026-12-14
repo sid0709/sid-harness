@@ -1,0 +1,313 @@
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::Ordering,
+        mpsc::{Receiver, RecvTimeoutError, TryRecvError},
+    },
+    time::{Duration, SystemTime},
+};
+
+use crate::{
+    grants,
+    intake::Sheet,
+    kept,
+    lookup::{Draft, Online},
+    milestones::Milestones,
+    observe::without_fragment,
+    ports::Model,
+    run::{Agent, Config, Question, Step},
+    task::Task,
+    thread::{Carried, Via},
+    tools::ToolPort,
+    trace,
+};
+
+use crate::words::phrase;
+
+use super::history::{Outcome, history_budget};
+use super::{
+    Job, Lines, allowed_phrase, check,
+    execution::run,
+    options::RunOptions,
+    search::{self, DRAFT_WAIT},
+    watch::{Watch, Watched},
+};
+use crate::{chat::Chat, mission::{DraftNote, Told}};
+
+/// The draft of a fact's answer: in hand, or on its way from the search.
+pub(super) enum Drafting {
+    Ready(Draft),
+    Coming(Receiver<Online>),
+}
+
+/// What a browser run is told besides its task, and what it leaves for the chat when it ends.
+#[derive(Default)]
+pub struct Journey {
+    /// The chat and the run's name in it, for what the person says while the run goes on.
+    chat: Option<(Chat, String)>,
+    drafting: Option<Drafting>,
+    /// Where the run started, which a draft's page must be on to be opened.
+    start_url: Option<String>,
+    /// Whether the run starts on the page the person has open, as it is (`Sheet::stays`): its start
+    /// is that page, which is not opened again.
+    pub(super) stays: bool,
+    looks: u32,
+    /// The last page looked at: its address and title.
+    pub page: (String, String),
+    /// Whether the run ended on the search's draft, confirmed on the page.
+    pub checked_draft: bool,
+    /// The step the run ended with, when it ended by itself.
+    pub last: Option<Step>,
+    /// What the run waits for the person to do, while it does.
+    pub waiting: Option<String>,
+    /// Where a yes the person gives is kept, and the request it is given for.
+    keeping: Option<(PathBuf, String)>,
+    /// The tokens a scheduled run may still use, when it is one.
+    pub tokens_left: Option<u64>,
+    /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
+    /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
+    /// (`apply_sheet`).
+    pub sheet: Option<Receiver<Result<Sheet, String>>>,
+}
+
+impl Journey {
+    pub(super) fn with_draft(drafting: Option<Drafting>) -> Self {
+        Self {
+            drafting,
+            ..Self::default()
+        }
+    }
+
+    /// Takes the request's sheet when it is read (`sheet`) and tells it to the run, as what its end is checked against; and gives the question
+    /// for the writes the request asks for, when it asks for any: asked once, as the run goes on reading. Nothing while the request is
+    /// still being read.
+    pub fn apply_sheet(
+        &mut self,
+        agent: &Agent,
+        run: &str,
+        tools: &dyn ToolPort,
+    ) -> Option<Question> {
+        let read = match self.sheet.as_ref()?.try_recv() {
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                self.sheet = None;
+                return None;
+            }
+            Ok(read) => read,
+        };
+        self.sheet = None;
+        if let Ok(sheet) = read
+            && agent.apply_checks(run, &sheet).is_err()
+        {
+            return None;
+        }
+        agent.offer_tool_grant(run, tools).ok().flatten()
+    }
+
+    /// Keeps each yes the person gave to a question that asked leave, for the next run on its
+    /// site, and says what is allowed from now on.
+    pub fn keep_grants(&self, agent: &Agent, run: &str) -> Vec<String> {
+        let given = agent.take_grants(run);
+        let Some((path, goal)) = &self.keeping else {
+            return Vec::new();
+        };
+        let today: String = trace::rfc3339(SystemTime::now()).chars().take(10).collect();
+        let mut said = Vec::new();
+        for (url, from, kind) in given {
+            // Read again under the lock, so that a yes another run kept meanwhile stays.
+            let _held = kept::lock(path).ok();
+            let mut held = grants::load(path);
+            if let Some(given) = held.remember(&url, &from, kind, &today, goal) {
+                match grants::save(path, &held) {
+                    Ok(()) => said.push(phrase(
+                        "Remembered: {} on {} is allowed from now on.",
+                        &[&allowed_phrase(kind), &given.site],
+                    )),
+                    Err(why) => eprintln!("Sid: the permission could not be kept: {why}"),
+                }
+            }
+        }
+        said
+    }
+
+    /// The person wrote while the run went on.
+    pub fn said(&self, text: &str) {
+        if let Some((chat, run)) = &self.chat {
+            chat.said(run, Via::Say, text);
+        }
+    }
+
+    /// The draft to check on this look, when there is one, and whether this look is the first. The
+    /// first look waits a while for a draft still being written.
+    pub fn draft_for_look(&mut self) -> (Option<Draft>, bool) {
+        let first = self.looks == 0;
+        self.looks += 1;
+        let ready = match self.drafting.take() {
+            Some(Drafting::Ready(draft)) => Some(draft),
+            Some(Drafting::Coming(waiting)) => {
+                match waiting.recv_timeout(if first { DRAFT_WAIT } else { Duration::ZERO }) {
+                    Ok(online) => online.draft,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.drafting = Some(Drafting::Coming(waiting));
+                        None
+                    }
+                    Err(RecvTimeoutError::Disconnected) => None,
+                }
+            }
+            None => None,
+        };
+        (ready, first)
+    }
+
+    /// Whether a draft of another page than the one looked at may be opened to check it there.
+    pub fn may_open(&self, shown: &str, draft: &str) -> DraftPage {
+        if without_fragment(shown) == without_fragment(draft) {
+            DraftPage::Shown
+        } else if search::on_task_site(self.start_url.as_deref(), draft) {
+            DraftPage::Open
+        } else {
+            DraftPage::Elsewhere
+        }
+    }
+}
+
+/// Where the page a draft came from is, as seen from the page looked at.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DraftPage {
+    /// It is the one looked at, which is looked at again.
+    Shown,
+    /// Another one, which the run may go to.
+    Open,
+    /// One on another site than the task's, where the run is not taken.
+    Elsewhere,
+}
+
+/// A run of the harness on the tab.
+pub(super) struct Leg {
+    pub(super) task: Task,
+    /// The model that drives it.
+    pub(super) model: String,
+    pub(super) journey: Journey,
+    pub(super) by: &'static str,
+    pub(super) carried: Option<Carried>,
+}
+
+/// Runs the harness on the tab, and keeps how it ended in the chat.
+pub(super) fn browse(
+    job: &Job,
+    leg: Leg,
+    folder: &Path,
+    outcome: &Outcome<'_>,
+    lines: &Lines,
+) -> Result<String, String> {
+    let Leg {
+        task,
+        model,
+        mut journey,
+        by,
+        carried,
+    } = leg;
+    let cancelled = &*lines.cancelled;
+    let mut browser = lines.host.browser(task.tabs, job.options.read_only);
+    journey.tokens_left = job
+        .options
+        .unattended
+        .as_ref()
+        .map(|unattended| unattended.limits.tokens);
+    // A run that goes on with the chat works on the page as it is when it already shows where the
+    // run starts: opening it again would lose what was typed on it. So does a run that starts on the
+    // page the person has open.
+    if let Some(url) = &task.start_url
+        && !journey.stays
+        && (task.conversation.trim().is_empty() || !browser.shows(url))
+        && let Err(error) = browser.open(url)
+    {
+        check(cancelled)?;
+        return outcome.broke(phrase("Could not open {}: {}", &[&url, &error.message]));
+    }
+    journey.chat = Some((outcome.chat.clone(), outcome.run.to_owned()));
+    journey.start_url = task.start_url.clone();
+    journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
+    if !task.milestones.is_empty() {
+        lines.teller.tell(Told::Plan(Milestones::with_tools(
+                &task.milestones,
+                job.tools.connected(&task.tools),
+            )));
+    }
+    let watch = Watch {
+        teller: lines.teller.clone(),
+        cancelled: lines.cancelled.clone(),
+        on_call: lines.on_call,
+    };
+    let agent = agent(&job.options, &model, folder, &watch);
+    let id = agent.start(task, job.options.profile.clone());
+    // What the request writes with the connected tools is asked once, now, and not at the first write: the run goes on reading while the
+    // card waits, and by the time it writes the person has most likely answered (a run was held 15 minutes at its first write, with nothing
+    // left to read, for a person who was at another task). A run that nobody watches is not asked: its calls wait as they did.
+    if job.options.unattended.is_none()
+        && let Ok(Some(offer)) = agent.offer_tool_grant(&id, job.tools.as_ref())
+    {
+        lines.teller.tell(Told::Question(offer));
+    }
+    let result = run(
+        &agent,
+        &id,
+        browser.as_mut(),
+        &lines.commands,
+        job.tools.as_ref(),
+        &mut journey,
+    );
+    browser.release_pickers();
+    browser.hide_cursor();
+    agent.end(&id);
+    if by == "browser" {
+        lines.teller.tell(Told::Draft(DraftNote::Settled {
+                checked: journey.checked_draft,
+            }));
+    }
+    let stopped = cancelled.load(Ordering::Acquire);
+    match (&journey.last, &result) {
+        (Some(last), _) => outcome.ran(by, last, &journey, &result, carried),
+        // A run stopped while it waited for the person is theirs to go on with.
+        (None, Err(_)) if stopped && journey.waiting.is_some() => {
+            outcome.waiting(by, &journey, carried);
+        }
+        (None, Err(error)) if !stopped => {
+            let _ = outcome.broke(error.clone());
+        }
+        _ => {}
+    }
+    result
+}
+
+/// The harness as the reference runner sets it up, with the models chosen in Settings.
+fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
+    let config = Config {
+        history_tokens: history_budget(model),
+        // Nobody is there to answer a scheduled run's question for a detail; and it has a clock.
+        answer_waits: options.unattended.is_none(),
+        budget: options
+            .unattended
+            .as_ref()
+            .map(|unattended| Duration::from_secs(unattended.limits.minutes * 60)),
+        ..Config::default()
+    };
+    // The models that plan a step are the ones the run waits on: the panel says how long they take, and a Stop is heard
+    // while they are asked (`watch.rs`).
+    let watched = |model: Box<dyn Model + Send + Sync>| -> Box<dyn Model + Send + Sync> {
+        Box::new(Watched::new(model, watch))
+    };
+    let mut agent = Agent::new(config, watched(options.driver(model)))
+        .with_trace_dir(folder)
+        .with_decider(options.decider());
+    if let Some(writer) = options.summary().filter(|writer| *writer != model) {
+        agent = agent.with_summarizer(options.client(writer));
+    }
+    if let Some(planner) = options.planning().filter(|planner| *planner != model) {
+        agent = agent.with_planner(options.client(planner));
+    }
+    if let Some(stronger) = options.escalation().filter(|stronger| stronger != model) {
+        agent = agent.with_escalation(watched(options.client(&stronger)));
+    }
+    agent
+}

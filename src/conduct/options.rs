@@ -296,7 +296,7 @@ impl RunOptions {
 }
 
 /// Where a scheduled run that names no page starts: the first of its sites.
-fn start_address(sites: &[String]) -> Option<String> {
+pub(crate) fn start_address(sites: &[String]) -> Option<String> {
     sites.first().map(|site| format!("https://{site}/"))
 }
 

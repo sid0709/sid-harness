@@ -1,0 +1,86 @@
+//! What a run asks of the platform it runs in (docs/agent-core.md §3.8 in the app): the page the person has open, a
+//! browser to work in, the platform's tools, and its lines to the person. How a request reaches a page stays the
+//! platform's: Sid's desktop answers on Chromium (CEF), a phone on its web view.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool, mpsc::Receiver},
+    time::Duration,
+};
+
+use crate::{
+    chat::Chat,
+    mission::{RunCommand, Teller, Told},
+    ports::{Browser, Error, ToolPort},
+    task::Resource,
+    tools::Tool,
+};
+
+use super::options::RunOptions;
+
+/// What a run is begun with.
+pub struct Job {
+    pub goal: String,
+    pub chat: Chat,
+    pub options: RunOptions,
+    /// The platform's tools, which the run calls; `catalog` is what they offer, the platform's own (the clock, the
+    /// page's site, the person's browser data) included.
+    pub tools: Box<dyn RunTools>,
+    pub catalog: Vec<Tool>,
+    /// The folder the folders of the runs are in.
+    pub runs: PathBuf,
+    /// Where what the person allowed on a site is kept, when the platform keeps it.
+    pub grants: Option<PathBuf>,
+    /// The files of the person's vault the run was handed, which a conversation may read.
+    pub files: Vec<Resource>,
+}
+
+/// The run's lines to and from the platform: what it tells the person, what the person tells it, what stops it, and
+/// the platform it asks.
+pub struct Lines {
+    pub teller: Teller,
+    pub commands: Receiver<RunCommand>,
+    pub cancelled: Arc<AtomicBool>,
+    pub host: Box<dyn RunHost>,
+    /// What the platform runs on each model call's own thread (`watch::Watch::on_call`).
+    pub on_call: Option<fn(Arc<AtomicBool>)>,
+}
+
+/// What a run asks of the platform it runs in.
+pub trait RunHost: Send {
+    /// The run's tab as the platform shows it to the person: its address and title.
+    fn page_in_view(&self) -> Option<(String, String)>;
+    /// The browser the run works in: on the run's tab, with tabs of its own when `tabs`, and only reading when
+    /// `read_only`.
+    fn browser(&self, tabs: bool, read_only: bool) -> Box<dyn RunBrowser>;
+    /// Whether `address` is on one of a scheduled task's `sites`, by the rule its browser is held to.
+    fn on_sites(&self, sites: &[String], address: &str) -> bool;
+}
+
+/// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
+pub trait RunBrowser: Browser {
+    /// Tells the person what the run does, as the run's other parts tell it.
+    fn tell(&self, told: Told);
+    /// Whether the run may go on: an error once it was stopped, or once its tab is gone.
+    fn check(&self) -> Result<(), String>;
+    /// Waits for `duration`, and hears a stop meanwhile.
+    fn wait(&self, duration: Duration) -> Result<(), String>;
+    /// Opens `url` in the run's tab.
+    fn open(&mut self, url: &str) -> Result<(), Error>;
+    /// Whether the run's tab shows `url` already.
+    fn shows(&self, url: &str) -> bool;
+    /// Puts away the cursor the person sees the agent by.
+    fn hide_cursor(&self);
+    /// Gives back the pickers (of files, of colours) the run held open.
+    fn release_pickers(&mut self);
+    /// Keeps a detail the person gave privately as `key`: only the browser types its words.
+    fn keep_secret(&self, key: &str, value: &str);
+    /// Where the next survey of the page looks first.
+    fn focus_survey(&mut self, focus: Vec<f64>);
+}
+
+/// The platform's tools for a run: it calls them (`ToolPort`), and knows which are a connected app's.
+pub trait RunTools: ToolPort + Send {
+    /// Whether `tools` hold a tool of a connected app or of a server the person added, not only the platform's own.
+    fn connected(&self, tools: &[Tool]) -> bool;
+}

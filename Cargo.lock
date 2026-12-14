@@ -1298,6 +1298,7 @@ version = "0.3.1"
 dependencies = [
  "base64",
  "boa_engine",
+ "getrandom 0.4.4",
  "image",
  "serde",
  "serde_json",

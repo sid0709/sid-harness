@@ -15,6 +15,9 @@ use crate::{
     openrouter::OpenRouter,
 };
 
+// Where a run starts and which pages are its task's (`sites`), named where the conductor names the search.
+pub(crate) use crate::sites::{is_home, on_task_site, result_line, search_start};
+
 /// How long a run waits for the search before it starts, when what it found is needed to start.
 pub const SEARCH_WAIT: Duration = Duration::from_secs(8);
 /// How long the first look waits for a draft that is still being written.

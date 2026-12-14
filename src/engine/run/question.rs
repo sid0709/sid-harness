@@ -59,3 +59,37 @@ impl Question {
         !self.about.is_empty() && self.answer.is_none()
     }
 }
+
+/// Whether a question is put to be answered with yes or no: it starts with an auxiliary verb and
+/// ends with a question mark.
+pub fn is_yes_no(question: &str) -> bool {
+    let text = question.trim();
+    if !text.ends_with('?') {
+        return false;
+    }
+    text.split(' ')
+        .find(|word| !word.is_empty())
+        .is_some_and(|first| {
+            matches!(
+                first.to_lowercase().as_str(),
+                "do" | "does"
+                    | "did"
+                    | "are"
+                    | "is"
+                    | "am"
+                    | "was"
+                    | "were"
+                    | "have"
+                    | "has"
+                    | "had"
+                    | "will"
+                    | "would"
+                    | "can"
+                    | "could"
+                    | "should"
+                    | "shall"
+                    | "may"
+                    | "might"
+            )
+        })
+}
