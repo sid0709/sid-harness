@@ -18,3 +18,4 @@ ureq = "3.5.0"
 
 [dev-dependencies]
 serde_json = "1.0.154"
+tempfile = "3"

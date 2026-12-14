@@ -22,6 +22,7 @@ pub mod ports;
 pub mod record;
 pub mod see;
 pub mod start;
+pub mod words;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -29,11 +30,11 @@ pub(crate) mod testing;
 // the code that uses them, here and in the runner, the kit and the app, names each one the same way.
 pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify};
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
-pub use history::{compact, fold, memory, summary, thread};
+pub use history::{chat, compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};
 pub use llm::{model, openrouter, prompt};
 pub use person::{grants, profile, skill, vault};
-pub use record::{report, resource, trace};
+pub use record::{ending, report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};
 pub use start::{intake, lookup, queries, replan, route};
 

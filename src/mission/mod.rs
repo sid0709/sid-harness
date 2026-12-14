@@ -4,6 +4,7 @@
 //! `intend` turns into what the run is told. The desktop's panel and Full Agent and the phone's simple and full views
 //! are views of the same missions (docs/agent-core.md in the app).
 
+mod guard;
 mod host;
 mod intend;
 mod protocol;
@@ -12,6 +13,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
+pub use guard::guarded;
 pub use host::{MissionHost, MissionListener};
 pub use intend::{DetailReply, Effects, KeptDetail, KeptFact, MissionVault, Refusal, intend};
 pub use protocol::*;
