@@ -1,8 +1,7 @@
 //! The run's look at its page, over the platform's page (`Page`): the page map from the page script, the picture taken
 //! to the viewport's size, the survey of a long page, the start page, and the waits for a page that loads or for a
 //! navigation the engine has not committed yet. Moved from Sid's desktop browser (`browser.rs`, `browser/profile.rs`,
-//! `browser/actions/port.rs`) as it was. The platform's actions use what a look leaves through `Look`'s methods until
-//! they move in too (H3.4 in the app's docs/agent-core.md).
+//! `browser/actions/port.rs`) as it was. The run's browser (`Tab`) works the page from what a look leaves.
 
 use std::{
     io::Cursor,

@@ -1,0 +1,219 @@
+//! The run's browser over a page made of scripts: the gate it is held to, the input a platform has or has not, a detail
+//! the run was not handed, Read only, and pages read out of sight at once.
+
+use std::{
+    sync::{Arc, Condvar, Mutex},
+    time::Duration,
+};
+
+use serde_json::{Value, json};
+
+use super::{Judge, NO_REAL_INPUT, Tab};
+use crate::{
+    action::{Action, Kind},
+    browse::{FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
+    mission::Teller,
+    observe::{ActionResult, Viewport},
+    ports::Browser,
+};
+
+const URL: &str = "https://example.org/form";
+
+/// A page that answers as a browser would and keeps what it was asked. Each page read out of sight waits, at its
+/// first ask, for the other to ask too: reads made one after the other never get past it.
+struct Scripted {
+    asked: Arc<Mutex<Vec<String>>>,
+    real_input: bool,
+    research: Mutex<Vec<String>>,
+    started: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl Scripted {
+    fn new(real_input: bool) -> (Self, Arc<Mutex<Vec<String>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let page = Self { asked: asked.clone(), real_input, research: Mutex::default(), started: Arc::default() };
+        (page, asked)
+    }
+
+    fn note(&self, what: String) {
+        self.asked.lock().unwrap().push(what);
+    }
+
+    fn url_of(&self, page: PageId) -> String {
+        match page {
+            PageId::Run => URL.into(),
+            PageId::Research(index) => self.research.lock().unwrap()[index].clone(),
+        }
+    }
+}
+
+fn viewport() -> Value {
+    json!({"width": 800, "height": 600, "scrollX": 0, "scrollY": 0, "pageWidth": 800, "pageHeight": 600})
+}
+
+impl Page for Scripted {
+    fn frame(&self, page: PageId) -> Result<Frame, PageError> {
+        if let PageId::Research(_) = page {
+            let (count, both) = &*self.started;
+            let mut count = count.lock().unwrap();
+            *count += 1;
+            both.notify_all();
+            let (count, timeout) = both.wait_timeout_while(count, Duration::from_secs(3), |count| *count < 2).unwrap();
+            assert!(!timeout.timed_out() || *count >= 2, "both reads must start before either finishes");
+        }
+        Ok(Frame { url: self.url_of(page), document: "d1".into(), ..Frame::default() })
+    }
+    fn ready(&self, _page: PageId) -> Result<(), PageError> {
+        Ok(())
+    }
+    fn script(&self, page: PageId, operation: &str, _args: Value) -> Result<Value, PageError> {
+        let url = self.url_of(page);
+        Ok(match operation {
+            "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": viewport(), "revision": 0,
+                "load": {"drawn": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
+                "x": 10, "y": 10, "w": 100, "h": 20}]}}),
+            "measure" => json!({"url": url, "viewport": viewport(), "revision": 0, "editable": true}),
+            _ => Value::Null,
+        })
+    }
+    fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
+        Err(PageError::no_answer("No picture here."))
+    }
+    fn real_input(&self) -> bool {
+        self.real_input
+    }
+    fn input(&self, input: Input) -> Result<(), PageError> {
+        self.note(format!("input {input:?}"));
+        Ok(())
+    }
+    fn navigate(&self, to: Navigation) -> Result<Value, PageError> {
+        self.note(format!("navigate {to:?}"));
+        Ok(json!({}))
+    }
+    fn tab_state(&self) -> Result<Value, PageError> {
+        Ok(json!({}))
+    }
+    fn tabs(&self) -> Result<Value, PageError> {
+        Ok(json!([]))
+    }
+    fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
+        Err(PageError::new("No tabs here."))
+    }
+    fn open_research(&self, urls: Vec<String>) -> Result<Value, PageError> {
+        self.note(format!("open research {urls:?}"));
+        *self.research.lock().unwrap() = urls;
+        Ok(json!({}))
+    }
+    fn close_research(&self) {
+        self.note("close research".into());
+    }
+    fn files(&self, _ask: FileAsk) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+    fn session_fetch(&self, _request: SessionFetch) -> Result<Value, PageError> {
+        Err(PageError::new("No session here."))
+    }
+    fn session_cookies(&self, _address: &str) -> Result<Value, PageError> {
+        Err(PageError::new("No session here."))
+    }
+    fn looked(&self) {}
+}
+
+fn tab_on(page: Scripted) -> Tab {
+    Tab::new(Box::new(page), Pace::default(), Teller::new(|_| {}))
+}
+
+fn act(tab: &mut Tab, kinds: Vec<Kind>) -> Vec<ActionResult> {
+    let actions: Vec<_> = kinds.into_iter().enumerate().map(|(at, kind)| Action::new(format!("a{at}"), kind)).collect();
+    tab.act(&actions).unwrap()
+}
+
+/// What a gate was shown: the page, and the document seen on it.
+type Shown = Arc<Mutex<Vec<(String, Option<(String, String)>)>>>;
+
+/// A gate that refuses whatever it is asked, and keeps what it was shown.
+struct Refusing(Shown);
+
+impl Judge for Refusing {
+    fn judge(&self, _action: &Action, page: &str, document: Option<&(String, String)>) -> Result<Option<String>, String> {
+        self.0.lock().unwrap().push((page.to_owned(), document.cloned()));
+        Ok(Some("refused by the gate".into()))
+    }
+}
+
+#[test]
+fn a_platform_with_no_real_input_gives_the_step_to_the_person_and_one_with_it_presses_the_key() {
+    let (page, asked) = Scripted::new(false);
+    let mut tab = tab_on(page);
+    tab.observe(false).unwrap();
+    let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }]);
+    assert_eq!((results[0].ok, results[0].error.as_str()), (false, NO_REAL_INPUT));
+    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("input")));
+
+    let (page, asked) = Scripted::new(true);
+    let mut tab = tab_on(page);
+    tab.observe(false).unwrap();
+    let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }]);
+    assert!(results[0].ok, "{}", results[0].error);
+    assert!(asked.lock().unwrap().contains(&r#"input Key { chord: "Enter" }"#.to_owned()));
+}
+
+#[test]
+fn a_gate_that_refuses_keeps_the_action_from_running_and_is_shown_the_page_seen() {
+    let (page, asked) = Scripted::new(true);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let mut tab = tab_on(page).with_judge(Some(Box::new(Refusing(shown.clone()))));
+    tab.observe(false).unwrap();
+    let results = act(&mut tab, vec![Kind::Navigate { url: "https://other.example/".into() }]);
+    assert_eq!(results[0].error, "refused by the gate");
+    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("navigate")));
+    assert_eq!(*shown.lock().unwrap(), [(URL.to_owned(), Some(("d1".to_owned(), URL.to_owned())))]);
+}
+
+#[test]
+fn a_detail_the_run_was_not_handed_is_not_typed_and_nothing_after_it_runs() {
+    let (page, asked) = Scripted::new(true);
+    let mut tab = tab_on(page);
+    tab.observe(false).unwrap();
+    let results = act(
+        &mut tab,
+        vec![
+            Kind::Type { text: String::new(), secret: true, vault: Some("national-id".into()) },
+            Kind::Navigate { url: "https://example.org/next".into() },
+        ],
+    );
+    assert!(results[0].error.contains("\"national-id\" was not handed"), "{}", results[0].error);
+    assert!(results[1].error.starts_with("not run: "), "{}", results[1].error);
+    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("input") || ask.starts_with("navigate")));
+    // Once it is handed, it is typed.
+    tab.keep_secret("national-id", "123-45-6789");
+    let results = act(&mut tab, vec![Kind::Type { text: String::new(), secret: true, vault: Some("national-id".into()) }]);
+    assert!(results[0].ok, "{}", results[0].error);
+    assert!(asked.lock().unwrap().contains(&r#"input Text("123-45-6789")"#.to_owned()));
+}
+
+#[test]
+fn a_read_only_run_does_not_click() {
+    let (page, asked) = Scripted::new(true);
+    let mut tab = tab_on(page).reading_only(true);
+    tab.observe(false).unwrap();
+    let results = act(&mut tab, vec![Kind::Click { x: 10., y: 10., modifiers: String::new() }]);
+    assert!(results[0].error.starts_with("not run: the person set the agent to Read only"), "{}", results[0].error);
+    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("input")));
+}
+
+#[test]
+fn pages_read_out_of_sight_start_together_keep_the_tab_and_go_with_the_next_look() {
+    let (page, asked) = Scripted::new(true);
+    let mut tab = tab_on(page).with_tabs(true);
+    tab.look.saw("https://writer.example/draft".into(), Viewport::default());
+    let urls = vec!["https://first.example/".to_owned(), "https://second.example/".to_owned()];
+    let results = act(&mut tab, vec![Kind::ReadPages { urls: urls.clone() }]);
+    assert_eq!(results[0].detail, "Read 2 of 2 pages. The current tab stayed open.", "{}", results[0].error);
+    assert_eq!(tab.look.observation().map(|(url, _)| url.as_str()), Some("https://writer.example/draft"));
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!((asked.first(), asked.last()), (Some(&format!("open research {urls:?}")), Some(&"close research".to_owned())));
+    let look = tab.observe(false).unwrap();
+    assert_eq!(look.pages_read.iter().map(|page| page.url.as_str()).collect::<Vec<_>>(), urls);
+    assert!(tab.pages_read.is_empty());
+}
