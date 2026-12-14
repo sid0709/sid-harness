@@ -2,6 +2,8 @@
 //! app): the router picks a route, the request is read into its sheet, the run works on a page, and the answer, what
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
+mod missions;
+
 use std::{
     path::PathBuf,
     sync::{

@@ -10,6 +10,7 @@ mod intend;
 pub mod picture;
 mod protocol;
 mod reduce;
+pub mod runs;
 mod store;
 pub mod talk;
 mod told;

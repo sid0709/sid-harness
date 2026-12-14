@@ -9,6 +9,7 @@ mod browser_run;
 #[cfg(test)]
 mod end_to_end;
 pub mod execution;
+mod keyed;
 mod history;
 mod host;
 pub mod options;
@@ -21,6 +22,7 @@ pub mod watch;
 pub use browser_run::{DraftPage, Journey};
 pub use history::run_folder;
 pub use host::{Job, Lines, RunBrowser, RunHost, RunTools};
+pub use keyed::{KeyClients, KeyProvider};
 pub use unattended::{conduct_unattended, prepare_folder};
 
 use browser_run::{Drafting, Leg, browse};
