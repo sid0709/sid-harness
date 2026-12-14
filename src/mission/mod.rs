@@ -11,6 +11,7 @@ pub mod picture;
 mod protocol;
 mod reduce;
 pub mod runs;
+mod sources;
 mod store;
 pub mod talk;
 mod told;

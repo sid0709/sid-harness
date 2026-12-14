@@ -4,3 +4,4 @@ pub mod decisions;
 pub mod model;
 pub mod openrouter;
 pub mod prompt;
+pub mod spoken;

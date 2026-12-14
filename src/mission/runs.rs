@@ -17,7 +17,10 @@ use std::{
     thread,
 };
 
-use super::{Change, Effects, Intent, MissionHost, MissionVault, RunCommand, Teller, Told, guarded, intend};
+use super::{
+    Change, Effects, Intent, MissionHost, MissionVault, RunCommand, Teller, Told, guarded, intend,
+    sources::{Noting, Visited},
+};
 use crate::{
     chat::Chat,
     conduct::{self, Job, Lines, RunHost},
@@ -120,6 +123,8 @@ impl Runs {
         let platform = self.platform.clone();
         let (host, going, mission) = (self.host.clone(), self.going.clone(), id.to_owned());
         let stop = cancelled.clone();
+        // The pages the run looks at are the sources of its answer.
+        let visited = Visited::default();
         let spawned = thread::Builder::new().name("sid-mission".into()).spawn(move || {
             let result = if stop.load(Ordering::Acquire) {
                 Err(t("Stopped.").to_owned())
@@ -130,16 +135,16 @@ impl Runs {
                         teller: teller.clone(),
                         commands: heard,
                         cancelled: stop.clone(),
-                        host: platform.host(stop.clone(), teller),
+                        host: Box::new(Noting { host: platform.host(stop.clone(), teller), visited: visited.clone() }),
                         on_call: platform.on_call(),
                     };
                     conduct::conduct(job, &lines)
                 })
             };
-            end(&host, &going, &mission, &stop, result);
+            end(&host, &going, &mission, &stop, result, &visited);
         });
         if let Err(error) = spawned {
-            end(&self.host, &self.going, id, &cancelled, Err(error.to_string()));
+            end(&self.host, &self.going, id, &cancelled, Err(error.to_string()), &Visited::default());
         }
     }
 
@@ -160,18 +165,21 @@ impl Runs {
     }
 }
 
-/// How a run of mission `id` ended, recorded unless it was stopped, and the run let go of.
+/// How a run of mission `id` ended, recorded unless it was stopped, with the pages its answer stands on, and the run
+/// let go of.
 fn end(
     host: &Mutex<MissionHost>,
     going: &Mutex<HashMap<String, Going>>,
     id: &str,
     stop: &Arc<AtomicBool>,
     result: Result<String, String>,
+    visited: &Visited,
 ) {
     if !stop.load(Ordering::Acquire) {
         let answered = result.is_ok();
+        let sources = if answered { visited.sources() } else { Vec::new() };
         let text = result.unwrap_or_else(|error| error);
-        lock(host).record(id, Change::Finished { answered, text, sources: Vec::new() });
+        lock(host).record(id, Change::Finished { answered, text, sources });
     }
     let mut going = lock(going);
     // A run begun after this one was stopped is that one's: it stays.

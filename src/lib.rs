@@ -34,7 +34,7 @@ pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
 pub use history::{chat, compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};
-pub use llm::{decisions, model, openrouter, prompt};
+pub use llm::{decisions, model, openrouter, prompt, spoken};
 pub use person::{answers, grants, handed, profile, secrets, skill, vault};
 pub use record::{ending, report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};

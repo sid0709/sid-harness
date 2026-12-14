@@ -13,6 +13,7 @@ use crate::{
     mission::picture::Drawer,
     openrouter::{OpenRouter, Transport, UreqTransport},
     ports::{Decider, Model},
+    spoken::{SERVER_CHECK_LIMIT, SERVER_ROUTE_LIMIT, Spoken},
 };
 
 /// The provider a key is of.
@@ -31,8 +32,11 @@ pub struct KeyClients {
 }
 
 impl KeyClients {
+    /// A server of the person's own may need no key: its calls carry `local` then, as Sid's desktop sends them.
     pub fn new(provider: KeyProvider, key: impl Into<String>, server: Option<String>) -> Self {
-        Self { provider, key: Zeroizing::new(key.into()), server }
+        let key = key.into();
+        let key = if key.trim().is_empty() && server.is_some() { "local".to_owned() } else { key };
+        Self { provider, key: Zeroizing::new(key), server }
     }
 
     /// Where the calls go: the person's own server, else the provider's.
@@ -95,11 +99,19 @@ impl Clients for KeyClients {
         Decisions::new(self.provider == KeyProvider::OpenRouter, self.bearer(), model)
     }
 
+    /// A provider's decision model is asked on its Decisions API. A server of the person's own has none, and every call
+    /// goes to it: its chat model is asked in words.
     fn decider(&self, model: &str) -> Box<dyn Decider + Send + Sync> {
+        if self.server.is_some() {
+            return Box::new(Spoken::new(Box::new(self.engine(model, "none", Some(SERVER_CHECK_LIMIT)))));
+        }
         Box::new(self.decisions(model))
     }
 
     fn router(&self, model: &str) -> Box<dyn Decider + Send + Sync> {
+        if self.server.is_some() {
+            return Box::new(Spoken::new(Box::new(self.engine(model, "none", Some(SERVER_ROUTE_LIMIT)))));
+        }
         Box::new(self.decisions(model).routing())
     }
 
@@ -128,5 +140,19 @@ mod tests {
         let own = KeyClients::new(KeyProvider::OpenAi, "k3", Some("http://127.0.0.1:8080/v1".into()));
         assert_eq!(own.drawer().unwrap().endpoint, "http://127.0.0.1:8080/v1");
         assert_eq!(own.client("model-a").name(), "model-a");
+    }
+
+    #[test]
+    fn a_server_of_ones_own_takes_the_decisions_too_and_needs_no_key() {
+        let own = KeyClients::new(KeyProvider::OpenRouter, " ", Some("http://127.0.0.1:8080/v1".into()));
+        assert_eq!(own.drawer().unwrap().bearer.as_str(), "Bearer local");
+        // Asked in words of the server's chat model, not on a provider's Decisions API.
+        assert_eq!(own.decider("model-d").name(), "model-d");
+        assert_eq!(own.router("model-d").name(), "model-d");
+
+        let keyed = KeyClients::new(KeyProvider::OpenRouter, "k1", None);
+        assert_eq!(keyed.drawer().unwrap().bearer.as_str(), "Bearer k1");
+        assert_eq!(keyed.decider("").name(), "~typesafe/jev-latest", "the provider's own decision model");
+        assert!(KeyClients::new(KeyProvider::OpenAi, "", None).drawer().unwrap().bearer.as_str() == "Bearer ");
     }
 }
