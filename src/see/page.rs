@@ -1,9 +1,9 @@
 //! The page map: what the browser knows of the page, as a list of lines the model can read
 //! without a picture. It is the material of DOM mode, the second way the harness sees a page.
 //!
-//! The browser builds the map from its own knowledge of the page (in Chromium, the
-//! accessibility tree joined with the DOM snapshot) and sends it with the observation. The
-//! harness neither knows nor cares how: a map is a flat, depth-first list of nodes, each with a
+//! The browser builds the map with the harness's page script (`SCRIPT`), which every platform
+//! runs in an isolated world of the page, and sends it with the observation: the script's
+//! snapshot is an `Observation` as it comes. A map is a flat, depth-first list of nodes, each with a
 //! role, a name, its live state, and its box in page coordinates (CSS pixels from the top left
 //! of the document, the frame's offset already added). Nodes are numbered from 1 in the order
 //! they are listed; in DOM mode the model names a node by that number, never by a point.
@@ -13,6 +13,12 @@
 //! page costs a few lines until the model scrolls to it. The whole stays under a budget.
 //!
 //! In stage 1 the map is only built and written to the trace; the model still sees screenshots.
+
+/// The page script (docs/agent-core.md H3.1 in the app): one function of an operation and its arguments,
+/// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
+/// Sid's desktop). Its operations read the page (`snapshot`, `measure`, `read`) and find or work its controls (`target`,
+/// `cursor`, `scroll`, `choose`, `paste`, `file_control`). Its tests are `page.test.mjs` beside it (`node --test`).
+pub const SCRIPT: &str = include_str!("page.js");
 
 mod panes;
 mod presentation;
