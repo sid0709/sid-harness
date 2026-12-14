@@ -4,6 +4,8 @@
 
 use serde_json::{Value, json};
 
+pub(super) use crate::skillset::text::every;
+
 /// The words of a YouTube text: `{simpleText}`, `{runs: [{text}]}` or `{content}`.
 pub(super) fn words(value: &Value) -> String {
     if let Some(text) = value.get("simpleText").and_then(Value::as_str) {
@@ -13,23 +15,6 @@ pub(super) fn words(value: &Value) -> String {
         return text.to_string();
     }
     value.get("runs").and_then(Value::as_array).map(|runs| runs.iter().filter_map(|run| run.get("text").and_then(Value::as_str)).collect::<String>()).unwrap_or_default()
-}
-
-/// Every object under `value` that holds `key`, depth first, with what `key` holds.
-pub(super) fn every<'v>(value: &'v Value, key: &str, out: &mut Vec<&'v Value>) {
-    match value {
-        Value::Object(map) => {
-            for (name, inner) in map {
-                if name == key {
-                    out.push(inner);
-                } else {
-                    every(inner, key, out);
-                }
-            }
-        }
-        Value::Array(items) => items.iter().for_each(|item| every(item, key, out)),
-        _ => {}
-    }
 }
 
 fn last_thumbnail(value: &Value) -> Option<String> {

@@ -144,6 +144,23 @@ pub fn query_value(url: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Every object under `value` that holds `key`, depth first, with what `key` holds.
+pub fn every<'v>(value: &'v Value, key: &str, out: &mut Vec<&'v Value>) {
+    match value {
+        Value::Object(map) => {
+            for (name, inner) in map {
+                if name == key {
+                    out.push(inner);
+                } else {
+                    every(inner, key, out);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| every(item, key, out)),
+        _ => {}
+    }
+}
+
 /// A number a script passed, or `default` when it passed none; an error for anything else.
 pub fn number_arg(value: Option<&Value>, name: &str, default: u64) -> Result<u64, String> {
     match value {

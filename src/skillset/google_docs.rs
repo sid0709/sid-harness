@@ -46,7 +46,7 @@ pub(super) fn doc_of(target: Option<&Value>, kind: &str) -> Result<Doc, String> 
             }
             let url = url::Url::parse(text).map_err(|_| format!("{text:?} is not a Google {kind} address or id"))?;
             let parts: Vec<&str> = url.path_segments().map(|s| s.collect()).unwrap_or_default();
-            let at = parts.iter().position(|part| *part == "d").filter(|at| parts.first() == Some(&kind)).ok_or_else(|| format!("{text} is not a Google {kind} address (docs.google.com/{kind}/d/…)"))?;
+            let at = parts.iter().position(|part| *part == "d").filter(|_| parts.first() == Some(&kind)).ok_or_else(|| format!("{text} is not a Google {kind} address (docs.google.com/{kind}/d/…)"))?;
             let id = parts.get(at + 1).copied().filter(|id| valid(id)).ok_or_else(|| format!("{text} names no {kind}"))?;
             let uid = parts.iter().position(|part| *part == "u").and_then(|u| parts.get(u + 1)).and_then(|n| n.parse().ok());
             Ok(Doc { id: id.to_string(), uid })

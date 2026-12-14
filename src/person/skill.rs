@@ -81,6 +81,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn { name: "slack", title: "Slack", icon: "number", group: Group::BuiltIn, text: include_str!("skills/slack/SKILL.md") },
     BuiltIn { name: "xlsx", title: "XLSX", icon: "chart.bar.doc.horizontal", group: Group::BuiltIn, text: include_str!("skills/xlsx/SKILL.md") },
     BuiltIn { name: "youtube", title: "YouTube", icon: "play.rectangle", group: Group::BuiltIn, text: include_str!("skills/youtube/SKILL.md") },
+    BuiltIn { name: "x-twitter", title: "X (Twitter)", icon: "at", group: Group::BuiltIn, text: include_str!("skills/x-twitter/SKILL.md") },
 ];
 
 /// One skill: what it is called, when to read it, and what it says.
