@@ -11,6 +11,7 @@ pub use base64;
 pub use image;
 
 pub mod act;
+pub mod conduct;
 pub mod engine;
 pub mod history;
 pub mod kept;
