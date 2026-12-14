@@ -14,6 +14,7 @@ pub mod runs;
 mod store;
 pub mod talk;
 mod told;
+mod unkept;
 #[cfg(test)]
 mod tests;
 
@@ -23,3 +24,4 @@ pub use intend::{DetailReply, Effects, KeptDetail, KeptFact, MissionVault, Refus
 pub use protocol::*;
 pub use store::{MissionStore, MissionSummary};
 pub use told::{Teller, Told};
+pub use unkept::Unkept;
