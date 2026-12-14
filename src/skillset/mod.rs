@@ -21,6 +21,7 @@ mod google_accounts;
 mod google_docs;
 mod google_sheets;
 mod notion;
+mod slack;
 mod youtube;
 
 #[cfg(test)]
@@ -56,7 +57,7 @@ pub struct Function {
 }
 
 /// Every built-in skill with functions, in the order the docs list them.
-pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL, &notion::SKILL, &youtube::SKILL, &google_docs::SKILL, &google_sheets::SKILL];
+pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL, &notion::SKILL, &youtube::SKILL, &google_docs::SKILL, &google_sheets::SKILL, &slack::SKILL];
 
 /// The skill of this name.
 pub fn by_name(name: &str) -> Option<&'static SiteSkill> {
