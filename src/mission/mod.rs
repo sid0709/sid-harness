@@ -7,9 +7,11 @@
 mod guard;
 mod host;
 mod intend;
+pub mod picture;
 mod protocol;
 mod reduce;
 mod store;
+pub mod talk;
 #[cfg(test)]
 mod tests;
 
