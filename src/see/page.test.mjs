@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
-const script = readFileSync(new URL('./page.js', import.meta.url), 'utf8');
+import {script} from './page_script.mjs';
 
 test('a link covered by another control has a destination but no click point', () => {
     // The target keeps its box and DOM identity while a header covers it.

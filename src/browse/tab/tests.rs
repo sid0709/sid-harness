@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{Judge, NO_REAL_INPUT, Tab};
 use crate::{
-    action::{Action, Kind},
+    action::{Action, Kind, Point},
     browse::{FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
     mission::Teller,
     observe::{ActionResult, Viewport},
@@ -66,9 +66,18 @@ impl Page for Scripted {
     fn ready(&self, _page: PageId) -> Result<(), PageError> {
         Ok(())
     }
-    fn script(&self, page: PageId, operation: &str, _args: Value) -> Result<Value, PageError> {
+    fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
         let url = self.url_of(page);
         Ok(match operation {
+            // The page script's events in place of real input: a drag is a person's to do (`page_input.js`).
+            "input" => {
+                self.note(format!("script input {args}"));
+                if args["event"] == "moved" && args["held"].as_u64() > Some(0) {
+                    json!({"error": "A drag needs a person's hand on this page."})
+                } else {
+                    json!(true)
+                }
+            }
             "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": viewport(), "revision": 0,
                 "load": {"drawn": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
@@ -142,13 +151,18 @@ impl Judge for Refusing {
 }
 
 #[test]
-fn a_platform_with_no_real_input_gives_the_step_to_the_person_and_one_with_it_presses_the_key() {
+fn a_platform_with_no_real_input_works_the_page_by_script_events_and_gives_a_drag_to_the_person() {
     let (page, asked) = Scripted::new(false);
     let mut tab = tab_on(page);
     tab.observe(false).unwrap();
     let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }]);
-    assert_eq!((results[0].ok, results[0].error.as_str()), (false, NO_REAL_INPUT));
-    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("input")));
+    assert!(results[0].ok, "{}", results[0].error);
+    let drag = Kind::Drag { path: vec![Point { x: 10., y: 10. }, Point { x: 60., y: 10. }], modifiers: String::new() };
+    let results = act(&mut tab, vec![drag]);
+    assert!(results[0].error.starts_with(NO_REAL_INPUT) && results[0].error.contains("drag"), "{}", results[0].error);
+    let asked = asked.lock().unwrap().clone();
+    assert!(asked.contains(&r#"script input {"type":"key","chord":"Enter"}"#.to_owned()), "{asked:#?}");
+    assert!(!asked.iter().any(|ask| ask.starts_with("input ")), "no real input is asked of it: {asked:#?}");
 
     let (page, asked) = Scripted::new(true);
     let mut tab = tab_on(page);

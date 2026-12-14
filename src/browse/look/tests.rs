@@ -201,7 +201,7 @@ fn a_page_that_gives_no_picture_is_seen_by_its_map_and_not_asked_again_at_once()
     let mut look = Look::new();
     let seen = look_at(&mut look, &page, false).0.unwrap();
     assert!(seen.screenshot.is_empty());
-    assert!(seen.notes.iter().any(|note| note == "Chromium could only provide the page map for this look."));
+    assert!(seen.notes.iter().any(|note| note == "The browser could only provide the page map for this look."));
     assert!(page.asked().contains(&"picture".to_owned()));
     let seen = look_at(&mut look, &page, false).0.unwrap();
     assert!(seen.screenshot.is_empty());

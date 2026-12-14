@@ -30,6 +30,8 @@ pub struct Chromium {
     worlds: Mutex<HashMap<PageId, i64>>,
     /// The main frame each page showed last, which its world is made in.
     frames: Mutex<HashMap<PageId, String>>,
+    /// Whether the page takes real input; without it, the harness works it by the page script's events, as on a phone.
+    real_input: bool,
 }
 
 impl Chromium {
@@ -48,7 +50,14 @@ impl Chromium {
             pipes: Mutex::new(Pipes { stdin: Some(stdin), stdout, next_id: 0 }),
             worlds: Mutex::default(),
             frames: Mutex::default(),
+            real_input: true,
         })
+    }
+
+    /// The page as a phone's web view is: no real input.
+    pub fn without_real_input(mut self) -> Self {
+        self.real_input = false;
+        self
     }
 
     /// Serves the files of `dir` over HTTP (the harness reads web pages only), and says where.
@@ -154,7 +163,7 @@ impl Page for Chromium {
     }
 
     fn real_input(&self) -> bool {
-        true
+        self.real_input
     }
 
     fn input(&self, input: Input) -> Result<(), PageError> {

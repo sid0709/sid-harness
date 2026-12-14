@@ -25,7 +25,7 @@ impl Tab {
         }
     }
 
-    /// Sends one request of a script through Chromium, and waits for the answer.
+    /// Sends one request of a script through the platform's engine, and waits for the answer.
     pub(super) fn session_fetch(&self, call: &FetchCall) -> Result<FetchReply, String> {
         let request = SessionFetch {
             url: call.url.clone(),
@@ -37,7 +37,7 @@ impl Tab {
         let status = answer["status"]
             .as_u64()
             .and_then(|status| u16::try_from(status).ok())
-            .ok_or("Chromium gave no status for the request.")?;
+            .ok_or("The browser gave no status for the request.")?;
         Ok(FetchReply {
             status,
             text: answer["text"].as_str().unwrap_or_default().to_owned(),

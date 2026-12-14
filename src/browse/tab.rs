@@ -13,9 +13,9 @@ mod tests;
 
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::{Input, Look, Pace, Page, PageId};
+use super::{Input, Look, MouseButton, MouseEvent, Pace, Page, PageId};
 use crate::{
     action::{Action, Kind},
     conduct::RunBrowser,
@@ -27,9 +27,9 @@ use crate::{
     sites,
 };
 
-/// Why a step that needs real input was not run on a platform that has none (a phone's web view): the person does it
-/// (docs/agent-core.md §8 in the app, the third decision).
-const NO_REAL_INPUT: &str = "not run: this browser cannot click, type or press keys on the page as a person does. Ask the person to do this step on the page, then go on";
+/// Why a step was not run on a platform with no real input (a phone's web view), when the page script's events could
+/// not do it either (a drag, a file picker): the person does it (docs/agent-core.md §8 in the app, the third decision).
+const NO_REAL_INPUT: &str = "not run: this step needs a person's hand on the page. Ask the person to do it on the page, then go on";
 
 /// The gate a run that nobody watches (a scheduled task's) is held to, on the platform's policy: what it may do alone,
 /// what is refused, and what waits for the owner's yes.
@@ -137,14 +137,19 @@ impl Tab {
         self.look.measured(&*self.page)
     }
 
-    /// Real input on the run's page, as a person gives it. On a platform that has none, the step is the person's
+    /// Input on the run's page, as a person gives it: real input where the platform has it, else the events the page
+    /// script gives the page in its place (`page_input.js`, H4.4). What those cannot do is the person's
     /// (`NO_REAL_INPUT`).
     fn input(&self, input: Input) -> Result<(), String> {
-        if !self.page.real_input() {
-            return Err(NO_REAL_INPUT.into());
+        if self.page.real_input() {
+            self.page.input(input)?;
+            return Ok(());
         }
-        self.page.input(input)?;
-        Ok(())
+        let answer = self.page.script(PageId::Run, "input", script_input(&input))?;
+        match answer.get("error").and_then(Value::as_str) {
+            Some(why) => Err(format!("{NO_REAL_INPUT} ({why})")),
+            None => Ok(()),
+        }
     }
 
     /// Whether the run may carry out `action`, by the gate it is held to (`Judge`) when it has one. `Ok(None)`: it may.
@@ -155,6 +160,31 @@ impl Tab {
         };
         let page = self.look.observation().map(|(url, _)| url.clone()).unwrap_or_default();
         judge.judge(action, &page, self.look.document())
+    }
+}
+
+/// An input as the page script's `input` operation takes it (`page_input.js`).
+fn script_input(input: &Input) -> Value {
+    match input {
+        Input::Mouse { event, x, y, button, held, clicks, modifiers } => json!({
+            "type": "mouse",
+            "event": match event {
+                MouseEvent::Moved => "moved",
+                MouseEvent::Pressed => "pressed",
+                MouseEvent::Released => "released",
+            },
+            "x": x, "y": y,
+            "button": match button {
+                MouseButton::None => "none",
+                MouseButton::Left => "left",
+                MouseButton::Middle => "middle",
+                MouseButton::Right => "right",
+            },
+            "held": held, "clicks": clicks, "modifiers": modifiers,
+        }),
+        Input::Wheel { x, y, dx, dy } => json!({"type": "wheel", "x": x, "y": y, "dx": dx, "dy": dy}),
+        Input::Key { chord } => json!({"type": "key", "chord": chord}),
+        Input::Text(text) => json!({"type": "text", "text": text}),
     }
 }
 

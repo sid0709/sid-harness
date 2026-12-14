@@ -81,6 +81,8 @@
     });
 
     if (operation === "measure") return measure();
+    // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function).
+    if (operation === "input") return input(args, {active, tag, role});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);
         let cursor = globalThis.sidCursor;

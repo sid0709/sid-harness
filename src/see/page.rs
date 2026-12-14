@@ -16,9 +16,12 @@
 
 /// The page script (docs/agent-core.md H3.1 in the app): one function of an operation and its arguments,
 /// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
-/// Sid's desktop). Its operations read the page (`snapshot`, `measure`, `read`) and find or work its controls (`target`,
-/// `cursor`, `scroll`, `choose`, `paste`, `file_control`). Its tests are `page.test.mjs` beside it (`node --test`).
-pub const SCRIPT: &str = include_str!("page.js");
+/// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
+/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
+/// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
+/// with the script-event input of `page_input.js` it calls, put together here as `page_script.mjs` puts them together
+/// for their tests (`node --test`).
+pub const SCRIPT: &str = concat!("((input) => ", include_str!("page.js"), ")(", include_str!("page_input.js"), ")");
 
 mod panes;
 mod presentation;

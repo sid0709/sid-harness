@@ -164,6 +164,11 @@ fn done(answer: &str, source: &str) -> String {
 }
 
 fn run_task(goal: &'static str, start: &str, instruction: &str) -> sid_harness::run::Step {
+    run_on(goal, start, instruction, true)
+}
+
+/// A task on a page with real input or, as on a phone, without it.
+fn run_on(goal: &'static str, start: &str, instruction: &str, real_input: bool) -> sid_harness::run::Step {
     assert!(
         browser_ready(),
         "run npm install in tests/browser before this test"
@@ -174,6 +179,11 @@ fn run_task(goal: &'static str, start: &str, instruction: &str) -> sid_harness::
     task.persistence.max_steps = 8;
     let chromium = Chromium::launch(&root().join("tests/browser/browser.mjs"))
         .expect("Chromium did not start");
+    let chromium = if real_input {
+        chromium
+    } else {
+        chromium.without_real_input()
+    };
     // The harness reads web pages only: the test pages are served over HTTP.
     let base = chromium
         .serve(&root().join("tests/pages"))
@@ -245,4 +255,20 @@ fn the_agent_reads_two_pages_out_of_sight_and_answers_from_them() {
     );
     assert_eq!(step.status, Status::Done);
     assert_eq!(step.answer.as_deref(), Some("The kettle is 20 euros."));
+}
+
+/// A phone's web view takes no real input: the same form is filled and sent by the page script's events.
+#[test]
+fn the_agent_fills_the_order_form_by_script_events_with_no_real_input() {
+    let step = run_on(
+        "order",
+        "order.html",
+        "Order a kettle for Ada Lovelace at ada@example.com.",
+        false,
+    );
+    assert_eq!(step.status, Status::Done);
+    assert_eq!(
+        step.answer.as_deref(),
+        Some("The order was sent for Ada Lovelace.")
+    );
 }

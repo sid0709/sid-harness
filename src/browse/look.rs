@@ -255,7 +255,7 @@ impl Look {
             if self.waiting_for_document
                 && self.last_document.as_ref().is_some_and(|(previous_loader, url)| *previous_loader == loader && *url == observation.url)
             {
-                return Err(t("Waiting for Chromium to commit the navigation.").into());
+                return Err(t("Waiting for the browser to commit the navigation.").into());
             }
             if web_address(&observation.url).is_none() {
                 return Err(t("Sid needs a regular web page to continue.").into());
@@ -265,7 +265,7 @@ impl Look {
             }
             let viewport = observation.viewport;
             if !viewport.has_size() {
-                return Err(t("Chromium reported an empty viewport.").into());
+                return Err(t("The browser reported an empty viewport.").into());
             }
             if let Ok(screenshot) = self.capture(page, viewport) {
                 observation.screenshot = screenshot;
@@ -273,7 +273,7 @@ impl Look {
                     observation.survey = self.capture_survey(page, pace, &observation)?;
                 }
             } else {
-                observation.notes.push("Chromium could only provide the page map for this look.".into());
+                observation.notes.push("The browser could only provide the page map for this look.".into());
             }
             let after = page.script(PageId::Run, "measure", Value::Null)?;
             if after["url"].as_str() != Some(observation.url.as_str())
@@ -321,7 +321,7 @@ impl Look {
                     return Ok(observation);
                 }
                 Err(ObservationError::LoadFailed(reason)) => {
-                    return Err(browser_error(phrase("Chromium could not open the page ({}).", &[&reason])));
+                    return Err(browser_error(phrase("The browser could not open the page ({}).", &[&reason])));
                 }
                 Err(ObservationError::Retry(error)) if started.elapsed() >= Duration::from_secs(20) => {
                     return Err(browser_error(phrase("Timed out waiting for a readable page. {}", &[&error])));
