@@ -1,0 +1,301 @@
+//! A whole run, from the chat's request to its answer, on a platform made of scripts (docs/agent-core.md H2.6 in the
+//! app): the router picks a route, the request is read into its sheet, the run works on a page, and the answer, what
+//! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::AtomicBool,
+        mpsc::{self, Sender},
+    },
+    time::Duration,
+};
+
+use serde_json::Value;
+
+use super::{
+    Job, Lines, RunBrowser, RunHost, conduct,
+    options::{Clients, Models, RunOptions},
+    toolbox::{AppCall, DataAsk, SiteAsk, ToolHost, Toolbox},
+};
+use crate::{
+    action::Action,
+    chat::Chat,
+    decisions::Decisions,
+    mission::{RunCommand, Teller, Told, picture::Drawer},
+    observe::{ActionResult, Observation},
+    openrouter::{OpenRouter, UreqTransport},
+    page::{PageMap, PageNode},
+    ports::{Browser, Decider, Decision, Error, Model, Verdicts},
+    profile::Profile,
+    task::Mode,
+    testing::{Chooses, Replying, Sure},
+};
+
+const SHEET: &str = r#"{"start_url":"https://library.example/hours","done_when":"the opening hours are read","approach":[],"watch_out":[],"allow":{},"relentless":false,"show_screen":false,"summary":"Find the town library's opening hours"}"#;
+const LINE: &str = "The library opens at 9:00 every weekday.";
+const DONE: &str = r#"{"status":"done","message":"Found it.","answer":"The library opens at 9:00 on weekdays.","source":[{"node":1,"text":"The library opens at 9:00 every weekday."}],"actions":[]}"#;
+
+/// The models of a run that is told what to say: the router picks `route`, the request is read into `SHEET`, a
+/// conversation is answered with `reply`, and the page is driven by `step`. Every other decision is no.
+struct Scripted {
+    route: &'static str,
+    reply: &'static str,
+    step: &'static str,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Clients for Scripted {
+    fn client(&self, model: &str) -> Box<dyn Model + Send + Sync> {
+        // The reading of a request and the answer in words are asked of the same model; each is told apart by its prompt.
+        Box::new(ByPrompt { name: model.to_owned(), reply: self.reply })
+    }
+    fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
+        Replying::new(self.step).0
+    }
+    fn summarizer(&self, model: &str, _timeout: Duration) -> Box<dyn Model + Send + Sync> {
+        Replying::new(model).0
+    }
+    fn keyed(&self, model: &str, effort: &str) -> OpenRouter {
+        OpenRouter::new("key", model, "https://openrouter.ai/api/v1", effort, Box::new(UreqTransport::default()))
+    }
+    fn openrouter(&self) -> bool {
+        false
+    }
+    fn decisions(&self, model: &str) -> Decisions {
+        Decisions::new(false, zeroize::Zeroizing::new("key".into()), model)
+    }
+    fn decider(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
+        Box::new(Keeps { asked: self.asked.clone(), sure: *Sure::of(&[]) })
+    }
+    fn router(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
+        Chooses::of(self.route)
+    }
+    fn drawer(&self) -> Result<Drawer, String> {
+        Err("no model draws here".into())
+    }
+}
+
+/// A model that reads a request into `SHEET` when asked for its sheet, and answers `reply` to anything else.
+struct ByPrompt {
+    name: String,
+    reply: &'static str,
+}
+
+impl Model for ByPrompt {
+    fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
+        let asked: String = request.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n");
+        let sheet = asked.contains("done_when") && asked.contains("start_url");
+        Ok(crate::ports::ModelResponse { content: if sheet { SHEET } else { self.reply }.into(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// A decision model that says no to everything, as `Sure` with nothing set, and keeps the wording of what it was asked.
+struct Keeps {
+    asked: Arc<Mutex<Vec<String>>>,
+    sure: Sure,
+}
+
+impl Decider for Keeps {
+    fn decide(&self, decision: Decision) -> Result<Verdicts, Error> {
+        self.asked.lock().unwrap().extend(decision.questions.values().map(|question| question.instructions.clone()));
+        self.sure.decide(decision)
+    }
+    fn name(&self) -> &str {
+        "keeps"
+    }
+}
+
+/// What the scripted platform saw: the pages it opened and what the run told the person.
+#[derive(Clone, Default)]
+struct Seen {
+    opened: Arc<Mutex<Vec<String>>>,
+    told: Arc<Mutex<Vec<Told>>>,
+}
+
+/// A platform whose page in view is none, whose browser shows one page of the library, and whose tools are none.
+struct Platform(Seen);
+
+impl RunHost for Platform {
+    fn page_in_view(&self) -> Option<(String, String)> {
+        None
+    }
+    fn browser(&self, _tabs: bool, _read_only: bool) -> Box<dyn RunBrowser> {
+        Box::new(Page { seen: self.0.clone(), url: String::new() })
+    }
+    fn on_sites(&self, _sites: &[String], _address: &str) -> bool {
+        unreachable!("no scheduled run")
+    }
+}
+
+/// The library's page, as a browser shows it.
+struct Page {
+    seen: Seen,
+    url: String,
+}
+
+impl Browser for Page {
+    fn observe(&mut self, _survey: bool) -> Result<Observation, Error> {
+        let mut look = crate::testing::look(false, &[]);
+        look.url = self.url.clone();
+        look.title = "Opening hours".into();
+        look.page = Some(PageMap {
+            nodes: vec![PageNode { id: 1, role: "text".into(), name: LINE.into(), w: 10.0, h: 10.0, ..Default::default() }],
+        });
+        Ok(look)
+    }
+    fn act(&mut self, actions: &[Action]) -> Result<Vec<ActionResult>, Error> {
+        Ok(actions.iter().map(|action| ActionResult { id: action.id.clone(), ok: true, ..Default::default() }).collect())
+    }
+}
+
+impl RunBrowser for Page {
+    fn tell(&self, told: Told) {
+        self.seen.told.lock().unwrap().push(told);
+    }
+    fn check(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn wait(&self, _duration: Duration) -> Result<(), String> {
+        Ok(())
+    }
+    fn open(&mut self, url: &str) -> Result<(), Error> {
+        self.seen.opened.lock().unwrap().push(url.to_owned());
+        self.url = url.to_owned();
+        Ok(())
+    }
+    fn shows(&self, url: &str) -> bool {
+        self.url == url
+    }
+    fn hide_cursor(&self) {}
+    fn release_pickers(&mut self) {}
+    fn keep_secret(&self, _key: &str, _value: &str) {}
+    fn focus_survey(&mut self, _focus: Vec<f64>) {}
+}
+
+/// Tools that the platform answers with nothing: the run is given none of its own.
+struct Nothing;
+
+impl ToolHost for Nothing {
+    fn page_address(&self) -> Option<String> {
+        None
+    }
+    fn site(&self, _ask: SiteAsk) -> Result<Value, String> {
+        Err("no page".into())
+    }
+    fn browser_data(&self, _ask: DataAsk) -> Result<Value, String> {
+        Err("no profile".into())
+    }
+    fn app(&self, _call: AppCall) -> Result<String, String> {
+        Err("no app".into())
+    }
+}
+
+/// A folder of the test's own under the system's temporary folder.
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("sid-whole-run-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
+
+/// A job and its lines on the scripted platform, and what it saw.
+fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender<RunCommand>, PathBuf) {
+    let seen = Seen::default();
+    let runs = scratch(name);
+    let (tools, catalog) = Toolbox::new(None, Box::new(Nothing));
+    let job = Job {
+        goal: goal.into(),
+        chat: Chat::default(),
+        options: RunOptions {
+            clients: Arc::new(clients),
+            models: Models { driving: "driving".into(), decider: "decider".into(), ..Models::default() },
+            read_only: false,
+            decides: false,
+            mode: Mode::Dom,
+            language: String::new(),
+            download_folder: None,
+            profile: Profile::new(super::options::DEFAULT_FACTS),
+            resources: Vec::new(),
+            skills: Vec::new(),
+            unattended: None,
+        },
+        tools: Box::new(tools),
+        catalog,
+        runs: runs.clone(),
+        grants: None,
+        files: Vec::new(),
+    };
+    let told = seen.told.clone();
+    let (commands, heard) = mpsc::channel();
+    let lines = Lines {
+        teller: Teller::new(move |said| told.lock().unwrap().push(said)),
+        commands: heard,
+        cancelled: Arc::new(AtomicBool::new(false)),
+        host: Box::new(Platform(seen.clone())),
+        on_call: None,
+    };
+    (job, lines, seen, commands, runs)
+}
+
+/// A conversation needs no page: the router picks talk, the reply is written, and the chat keeps the turn.
+#[test]
+fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    // With nothing in the vault to read, the model's words are the answer as they are.
+    let reply = "I can open pages, read them and fill in forms for you.";
+    let clients = Scripted { route: "talk", reply, step: DONE, asked: asked.clone() };
+    let (job, lines, seen, _commands, runs) = begin("talk", "What can you do?", clients);
+    let chat = job.chat.clone();
+    let answer = conduct(job, &lines).expect("the reply");
+    assert_eq!(answer, "I can open pages, read them and fill in forms for you.");
+    assert!(seen.opened.lock().unwrap().is_empty(), "no page is opened for a conversation");
+    assert!(seen.told.lock().unwrap().contains(&Told::Progress("Writing a reply".into())));
+    let thread = chat.render().full;
+    assert!(thread.contains("What can you do?") && thread.contains("fill in forms"), "{thread}");
+    // The run kept a folder of its own, with how it ended.
+    let folders: Vec<_> = std::fs::read_dir(&runs).unwrap().flatten().collect();
+    assert_eq!(folders.len(), 1);
+    assert!(folders[0].path().join("ending.json").exists());
+    let _ = std::fs::remove_dir_all(runs);
+}
+
+/// A request for the web is read into its sheet, the run opens the page the sheet names, reads the answer there and
+/// says where it came from: the whole of a browser run on the scripted platform.
+#[test]
+fn a_request_for_a_page_is_read_opened_and_answered_from_the_page() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked: asked.clone() };
+    let (job, lines, seen, _commands, runs) = begin("browser", "Find the opening hours of the town library", clients);
+    let chat = job.chat.clone();
+    let answer = conduct(job, &lines);
+    let told = seen.told.lock().unwrap().clone();
+    let answer = answer.unwrap_or_else(|error| panic!("{error}\ntold: {told:#?}\nasked: {:#?}", asked.lock().unwrap()));
+    assert!(answer.contains("9:00"), "{answer}");
+    assert_eq!(*seen.opened.lock().unwrap(), ["https://library.example/hours"], "the sheet's page is opened");
+    assert!(
+        told.iter().any(|said| matches!(said, Told::Note { text, .. } if text == "Find the town library's opening hours")),
+        "the person is told what was understood: {told:#?}"
+    );
+    let thread = chat.render().full;
+    assert!(thread.contains("Find the opening hours of the town library") && thread.contains("9:00"), "{thread}");
+    let _ = std::fs::remove_dir_all(runs);
+}
+
+/// A run stopped before it began says so, opens nothing, and still keeps how it ended.
+#[test]
+fn a_run_stopped_before_it_began_ends_as_stopped() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked };
+    let (job, lines, seen, _commands, runs) = begin("stopped", "Find the opening hours of the town library", clients);
+    lines.cancelled.store(true, std::sync::atomic::Ordering::Release);
+    assert_eq!(conduct(job, &lines), Err("Stopped.".to_owned()));
+    assert!(seen.opened.lock().unwrap().is_empty());
+    let folders: Vec<_> = std::fs::read_dir(&runs).unwrap().flatten().collect();
+    let ending = std::fs::read_to_string(folders[0].path().join("ending.json")).unwrap();
+    assert!(ending.contains("stopped"), "{ending}");
+    let _ = std::fs::remove_dir_all(runs);
+}

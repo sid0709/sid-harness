@@ -6,6 +6,8 @@
 //! `RunHost`, `RunBrowser` and `RunTools`.
 
 mod browser_run;
+#[cfg(test)]
+mod end_to_end;
 pub mod execution;
 mod history;
 mod host;
