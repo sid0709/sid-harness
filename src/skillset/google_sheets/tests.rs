@@ -48,7 +48,7 @@ fn a_sheets_cells_are_its_csv_with_their_addresses_and_a_cell_is_read_alone() {
         .get(&format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/htmlview"), 200, &view())
         .get(&format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/export?format=csv&gid=987654"), 200, csv_text);
     let target = json!(format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/edit#gid=987654"));
-    let sheet = call(&SKILL, "readSheet", &[target.clone()], &mut site).unwrap();
+    let sheet = call(&SKILL, "readSheet", std::slice::from_ref(&target), &mut site).unwrap();
     assert_eq!((sheet["name"].clone(), sheet["docTitle"].clone(), sheet["size"].clone()), (json!("Q1 & Q2"), json!("Budget & Plan"), json!({"rows": 3, "cols": 3})));
     let cells = sheet["cells"].as_array().unwrap();
     assert_eq!(cells[3], json!({"cell": "A2", "row": 2, "col": 0, "colLetter": "A", "value": "Rent, March", "valueType": "string"}));

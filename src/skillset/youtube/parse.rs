@@ -288,17 +288,30 @@ pub(super) fn comments(answer: &Value, video: &str) -> (Vec<Value>, Option<Strin
     (found, next)
 }
 
-fn comment(video: &str, id: Option<&str>, author: String, author_url: Option<String>, text: String, published: String, likes: String, replies: String) -> Value {
-    let mut entry = json!({"authorName": author, "text": text});
-    if let Some(id) = id {
-        entry["url"] = json!(format!("https://www.youtube.com/watch?v={video}&lc={id}"));
-    }
-    for (key, value) in [("authorUrl", author_url.unwrap_or_default()), ("publishedAtText", published), ("likeCountText", likes), ("replyCountText", replies)] {
-        if !value.is_empty() {
-            entry[key] = json!(value);
+/// A comment's parts as YouTube gives them, read into the skill's shape.
+struct Comment {
+    id: Option<String>,
+    author: String,
+    author_url: Option<String>,
+    text: String,
+    published: String,
+    likes: String,
+    replies: String,
+}
+
+impl Comment {
+    fn json(self, video: &str) -> Value {
+        let mut entry = json!({"authorName": self.author, "text": self.text});
+        if let Some(id) = self.id {
+            entry["url"] = json!(format!("https://www.youtube.com/watch?v={video}&lc={id}"));
         }
+        for (key, value) in [("authorUrl", self.author_url.unwrap_or_default()), ("publishedAtText", self.published), ("likeCountText", self.likes), ("replyCountText", self.replies)] {
+            if !value.is_empty() {
+                entry[key] = json!(value);
+            }
+        }
+        entry
     }
-    entry
 }
 
 fn from_entity(entity: &Value, video: &str) -> Value {
@@ -306,11 +319,29 @@ fn from_entity(entity: &Value, video: &str) -> Value {
     let author_url = entity.pointer("/author/channelCommand/innertubeCommand/commandMetadata/webCommandMetadata/url").and_then(Value::as_str).map(|path| format!("https://www.youtube.com{path}"));
     let replies = text("/toolbar/replyCount");
     let replies = if replies.is_empty() || replies == "0" { String::new() } else { format!("{replies} replies") };
-    comment(video, entity.pointer("/properties/commentId").and_then(Value::as_str), text("/author/displayName"), author_url, text("/properties/content/content"), text("/properties/publishedTime"), text("/toolbar/likeCountNotliked"), replies)
+    Comment {
+        id: entity.pointer("/properties/commentId").and_then(Value::as_str).map(str::to_string),
+        author: text("/author/displayName"),
+        author_url,
+        text: text("/properties/content/content"),
+        published: text("/properties/publishedTime"),
+        likes: text("/toolbar/likeCountNotliked"),
+        replies,
+    }
+    .json(video)
 }
 
 fn from_renderer(old: &Value, video: &str) -> Value {
     let author_url = old.pointer("/authorEndpoint/commandMetadata/webCommandMetadata/url").and_then(Value::as_str).map(|path| format!("https://www.youtube.com{path}"));
     let replies = old.get("replyCount").and_then(Value::as_u64).map(|n| format!("{n} replies")).unwrap_or_default();
-    comment(video, old.get("commentId").and_then(Value::as_str), words(&old["authorText"]), author_url, words(&old["contentText"]), words(&old["publishedTimeText"]), words(&old["voteCount"]), replies)
+    Comment {
+        id: old.get("commentId").and_then(Value::as_str).map(str::to_string),
+        author: words(&old["authorText"]),
+        author_url,
+        text: words(&old["contentText"]),
+        published: words(&old["publishedTimeText"]),
+        likes: words(&old["voteCount"]),
+        replies,
+    }
+    .json(video)
 }

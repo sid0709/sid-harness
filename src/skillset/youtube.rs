@@ -38,10 +38,10 @@ pub(super) fn video_id(given: &str) -> Result<String, String> {
         return Ok(given.to_string());
     }
     if let Ok(url) = url::Url::parse(given) {
-        if let Some((_, v)) = url.query_pairs().find(|(key, _)| key == "v") {
-            if valid(&v) {
-                return Ok(v.into_owned());
-            }
+        if let Some((_, v)) = url.query_pairs().find(|(key, _)| key == "v")
+            && valid(&v)
+        {
+            return Ok(v.into_owned());
         }
         let segments: Vec<&str> = url.path_segments().map(|s| s.filter(|part| !part.is_empty()).collect()).unwrap_or_default();
         let candidate = match (url.host_str().unwrap_or_default(), segments.as_slice()) {
@@ -150,10 +150,10 @@ fn get_transcript(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
                 let (found, languages) = parse::transcript(&answer);
                 segments = found;
                 // The panel shows its default language: another is asked for through its menu, as the page does.
-                if let Some(other) = languages.iter().find(|language| !language.selected && language.title == track.name) {
-                    if let Ok(answer) = innertube(ctx, "get_transcript", &watched.version, "en", "US", json!({"params": other.params})) {
-                        segments = parse::transcript(&answer).0;
-                    }
+                if let Some(other) = languages.iter().find(|language| !language.selected && language.title == track.name)
+                    && let Ok(answer) = innertube(ctx, "get_transcript", &watched.version, "en", "US", json!({"params": other.params}))
+                {
+                    segments = parse::transcript(&answer).0;
                 }
             }
             Err(error) => refused = error,

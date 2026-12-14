@@ -85,10 +85,11 @@ fn get_thread(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
 /// its address (`#inbox/18c…`).
 pub(super) fn thread_id(given: &str) -> Result<String, String> {
     let given = given.trim().trim_start_matches('#');
-    if let Some(number) = given.strip_prefix("thread-f:").or_else(|| given.strip_prefix("thread-a:")) {
-        if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
-            return Ok(given.to_string());
-        }
+    if let Some(number) = given.strip_prefix("thread-f:").or_else(|| given.strip_prefix("thread-a:"))
+        && !number.is_empty()
+        && number.chars().all(|c| c.is_ascii_digit())
+    {
+        return Ok(given.to_string());
     }
     if !given.is_empty() && given.len() <= 16 && given.chars().all(|c| c.is_ascii_hexdigit()) {
         let number = u64::from_str_radix(given, 16).map_err(|error| error.to_string())?;

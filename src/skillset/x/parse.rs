@@ -107,10 +107,10 @@ pub(super) fn timeline(instructions: &Value) -> Value {
         }
     }
     let mut take = |content: &Value| {
-        if let Some(result) = content.pointer("/itemContent/tweet_results/result").or_else(|| content.pointer("/item/itemContent/tweet_results/result")) {
-            if let Some(post) = tweet(result).filter(|post| !tweets.iter().any(|known| known["id"] == post["id"])) {
-                tweets.push(post);
-            }
+        if let Some(result) = content.pointer("/itemContent/tweet_results/result").or_else(|| content.pointer("/item/itemContent/tweet_results/result"))
+            && let Some(post) = tweet(result).filter(|post| !tweets.iter().any(|known| known["id"] == post["id"]))
+        {
+            tweets.push(post);
         }
         if let Some(result) = content.pointer("/itemContent/user_results/result").or_else(|| content.pointer("/item/itemContent/user_results/result")) {
             users.push(user(result));
