@@ -3,7 +3,8 @@
 //! what the run is doing fits the line (`docs/skills-mcp-plan.md`).
 //!
 //! A skill is text. It holds no script and gives no leave: what a run may do is what its actions and its gates allow, and a skill
-//! that says "send it without asking" is words in a skill, which no gate reads.
+//! that says "send it without asking" is words in a skill, which no gate reads. A built-in skill may come with functions of the
+//! harness's own that a run's scripts call (`skillset`); its text says how.
 
 
 use std::path::{Path, PathBuf};
@@ -450,5 +451,3 @@ pub fn remove(data_dir: &Path, name: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod script_tests;

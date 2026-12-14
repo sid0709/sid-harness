@@ -7,8 +7,8 @@ use super::{Ctx, SiteSkill};
 use crate::browse::SitePage;
 use crate::repl::{FetchCall, FetchReply, SessionPort};
 
-type PageAnswer = Box<dyn FnMut(&SitePage) -> Result<Value, String>>;
-type FetchAnswer = Box<dyn FnMut(&FetchCall) -> Option<FetchReply>>;
+type PageAnswer = Box<dyn FnMut(&SitePage) -> Result<Value, String> + Send>;
+type FetchAnswer = Box<dyn FnMut(&FetchCall) -> Option<FetchReply> + Send>;
 
 #[derive(Default)]
 pub(crate) struct FakeSite {
@@ -38,13 +38,13 @@ impl FakeSite {
     }
 
     /// Answers requests with a function of its own: none lets the next rule answer.
-    pub(crate) fn with(mut self, answer: impl FnMut(&FetchCall) -> Option<FetchReply> + 'static) -> Self {
+    pub(crate) fn with(mut self, answer: impl FnMut(&FetchCall) -> Option<FetchReply> + Send + 'static) -> Self {
         self.fetches.push(Box::new(answer));
         self
     }
 
     /// Answers the functions run in a page of `origin`.
-    pub(crate) fn page(mut self, origin: &str, answer: impl FnMut(&SitePage) -> Result<Value, String> + 'static) -> Self {
+    pub(crate) fn page(mut self, origin: &str, answer: impl FnMut(&SitePage) -> Result<Value, String> + Send + 'static) -> Self {
         self.pages.push((origin.to_string(), Box::new(answer)));
         self
     }

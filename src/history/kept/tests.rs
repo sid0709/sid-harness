@@ -111,9 +111,9 @@ fn a_skill_read_at_the_first_look_stays_past_its_fold() {
         agent.step(&id, crate::testing::look(false, &[])).unwrap();
     }
     let calls = calls.lock().unwrap();
-    assert!(calls[0].last().unwrap().text.contains("Write to a page"), "the first look shows the skill");
+    assert!(calls[0].last().unwrap().text.contains("Writing (only the page the task names"), "the first look shows the skill");
     let last = calls.last().unwrap();
     let folded = &last[1].text;
     assert!(folded.starts_with("Earlier in this run") && folded.contains("SKILLS YOU READ IN THIS RUN") && folded.contains("== notion\n"), "{folded}");
-    assert_eq!(last.iter().filter(|message| message.text.contains("Write to a page")).count(), 1, "once, in the folded part");
+    assert_eq!(last.iter().filter(|message| message.text.contains("Writing (only the page the task names")).count(), 1, "once, in the folded part");
 }

@@ -18,6 +18,7 @@ pub(crate) mod text;
 
 mod gmail;
 mod google_accounts;
+mod notion;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -52,7 +53,7 @@ pub struct Function {
 }
 
 /// Every built-in skill with functions, in the order the docs list them.
-pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL];
+pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL, &notion::SKILL];
 
 /// The skill of this name.
 pub fn by_name(name: &str) -> Option<&'static SiteSkill> {
