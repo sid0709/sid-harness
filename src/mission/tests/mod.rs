@@ -1,0 +1,105 @@
+//! Tests of the mission: the changes applied to a snapshot (`reduce.rs`) and what the person's intents come to
+//! (`intend.rs`), with a scripted mission and a vault that keeps nothing for real.
+
+mod intend;
+mod reduce;
+
+use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};
+use crate::run::Question;
+
+/// A mission driven by numbered changes, one second apart.
+struct Script {
+    mission: MissionSnapshot,
+    seq: u64,
+    at_ms: u64,
+}
+
+impl Script {
+    fn new() -> Self {
+        Self { mission: MissionSnapshot::default(), seq: 0, at_ms: 1_000_000 }
+    }
+
+    fn change(&mut self, change: Change) -> &mut Self {
+        self.seq += 1;
+        self.at_ms += 1_000;
+        assert!(self.mission.apply(&MissionEvent { seq: self.seq, at_ms: self.at_ms, change }));
+        self
+    }
+
+    fn changes(&mut self, changes: Vec<Change>) -> &mut Self {
+        for change in changes {
+            self.change(change);
+        }
+        self
+    }
+
+    fn begun(&mut self, goal: &str) -> &mut Self {
+        self.change(Change::Begun { goal: goal.into() })
+    }
+
+    fn asked(&mut self, question: Question) -> &mut Self {
+        self.change(Change::Asked { question })
+    }
+}
+
+fn plain(id: &str, text: &str) -> Question {
+    Question { id: id.into(), text: text.into(), ..Question::default() }
+}
+
+fn detail(id: &str, about: &str, private: bool) -> Question {
+    Question { id: id.into(), text: format!("What is your {about}?"), about: about.into(), private, ..Question::default() }
+}
+
+/// A question for leave to type a vault detail: it needs a decision.
+fn decision(id: &str) -> Question {
+    Question { id: id.into(), text: "May I type your card number?".into(), vault: Some("card".into()), ..Question::default() }
+}
+
+fn tool_call(id: &str) -> Question {
+    Question { id: id.into(), text: "May I add the event to your calendar?".into(), tool: true, ..Question::default() }
+}
+
+/// Private, with no name in the vault.
+fn private(id: &str) -> Question {
+    Question { id: id.into(), text: "What is the code on the card?".into(), private: true, ..Question::default() }
+}
+
+/// A vault that answers at once: it keeps nothing for real, but says what it would have kept.
+#[derive(Default)]
+struct FakeVault {
+    kept: Vec<(String, String)>,
+    refuse: Option<String>,
+}
+
+impl MissionVault for FakeVault {
+    fn answer_detail(
+        &mut self,
+        about: &str,
+        _question: &str,
+        text: &str,
+        private: bool,
+    ) -> Result<Option<KeptDetail>, String> {
+        if let Some(note) = &self.refuse {
+            return Err(note.clone());
+        }
+        let reply = if private {
+            DetailReply::Private { key: "detail-1".into(), label: about.into(), value: text.into() }
+        } else {
+            DetailReply::Text { text: text.into() }
+        };
+        Ok(Some(KeptDetail {
+            card: format!("{about}: kept"),
+            said: format!("{about}: {text}"),
+            reply,
+            follow_up: format!("My {about} is {text}."),
+        }))
+    }
+
+    fn answer_fact(&mut self, question: &str, yes: bool) -> KeptFact {
+        KeptFact { saved: "Kept in your answers".into(), message: format!("{question} {}", if yes { "Yes." } else { "No." }) }
+    }
+
+    fn keep_answer(&mut self, title: &str, text: &str) {
+        self.kept.push((title.into(), text.into()));
+    }
+}

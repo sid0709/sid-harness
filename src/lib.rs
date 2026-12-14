@@ -16,6 +16,7 @@ pub mod history;
 pub mod kept;
 pub mod learned;
 pub mod llm;
+pub mod mission;
 pub mod person;
 pub mod ports;
 pub mod record;
