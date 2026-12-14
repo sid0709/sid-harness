@@ -12,6 +12,11 @@ mod tests;
 pub use browser_data::DataAsk;
 pub use site::SiteAsk;
 
+/// The page side of the site tool (docs/agent-core.md H3.2 in the app): one function of the request `site::spec` made,
+/// `(SITE_CALL)(spec)`, that the platform runs in the page in view, with the person's session, as the page's own scripts
+/// ask its site (`ToolHost::site`). Its tests are `site_call.test.mjs` beside it (`node --test`).
+pub const SITE_CALL: &str = include_str!("site_call.js");
+
 use std::collections::HashMap;
 
 use serde_json::Value;

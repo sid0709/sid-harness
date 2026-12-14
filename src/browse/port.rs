@@ -1,0 +1,172 @@
+//! What the harness asks of the platform's page (docs/agent-core.md §3.3 in the app). Each method is one thing the
+//! platform knows how to do on its own engine; none says how a page is read or worked, which is the harness's. Sid's
+//! desktop answers on Chromium (CEF and its DevTools protocol), a phone on its web view.
+
+use std::{fmt, path::PathBuf};
+
+use serde_json::Value;
+
+use crate::action::Kind;
+
+/// One of the run's pages: its own tab, or one of the pages it reads out of sight at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PageId {
+    Run,
+    Research(usize),
+}
+
+/// What went wrong asking the platform, in its own words; `no_answer` when it gave none in time (a page that
+/// presents no frame gives no picture), which the harness waits out rather than asks again at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageError {
+    pub message: String,
+    pub no_answer: bool,
+}
+
+impl PageError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into(), no_answer: false }
+    }
+
+    pub fn no_answer(message: impl Into<String>) -> Self {
+        Self { message: message.into(), no_answer: true }
+    }
+}
+
+impl fmt::Display for PageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl From<PageError> for String {
+    fn from(error: PageError) -> Self {
+        error.message
+    }
+}
+
+impl From<String> for PageError {
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+/// The page's main frame, as the platform shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub url: String,
+    /// Which document the frame shows: a load brings a new one (the loader's id on Chromium).
+    pub document: String,
+    /// Why the last load failed, when it did.
+    pub load_failure: Option<String>,
+    /// The tab shows the browser's start page, not a web page.
+    pub start_page: bool,
+}
+
+/// Real input on the run's page, as a person gives it, in the CSS pixels of its viewport. A platform with none says so
+/// (`Page::real_input`): the harness then works the page by its script, or hands the step to the person.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    /// The mouse, at a point.
+    Mouse { event: MouseEvent, x: f64, y: f64, button: MouseButton, held: u8, clicks: u8, modifiers: u8 },
+    /// The wheel turned at a point.
+    Wheel { x: f64, y: f64, dx: f64, dy: f64 },
+    /// A chord pressed and let go: `Enter`, `Control+A`.
+    Key { chord: String },
+    /// Text typed into what has the focus.
+    Text(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseEvent {
+    Moved,
+    Pressed,
+    Released,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    None,
+    Left,
+    Middle,
+    Right,
+}
+
+/// Where the run's tab goes, or what it looks for on its page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Navigation {
+    Load(String),
+    Back,
+    Forward,
+    Reload { ignore_cache: bool },
+    Stop,
+    Find { text: String, forward: bool, next: bool },
+}
+
+/// A file control as the platform holds it: the node of a file picker it held back, or an object of the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileHandle {
+    Node(i64),
+    Object(String),
+}
+
+/// What the run asks of the page's file pickers and controls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileAsk {
+    /// Holds the page's file pickers back (`true`), so that none opens in front of the person, or lets them open.
+    Hold(bool),
+    /// The file picker held back last, as the page asked for it.
+    TakeChooser,
+    /// The file control a node of the page map is or holds (`file_control` in the page script).
+    Control { node: u32, role: String, name: String },
+    /// Whether a file control is turned off.
+    Disabled(FileHandle),
+    /// Gives a file control this file.
+    Set { control: FileHandle, path: PathBuf },
+}
+
+/// A request sent with the run's tab's own session (its cookies and storage), and no page.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionFetch {
+    pub url: String,
+    pub method: String,
+    pub body: String,
+    pub headers: Vec<(String, String)>,
+}
+
+/// The platform's page: one thing at a time, each answered or refused in its own words. Its answers that are no
+/// type of the harness's (the tab's state, the run's tabs) are the JSON the platform's window gives.
+pub trait Page: Send + Sync {
+    /// The page's main frame.
+    fn frame(&self, page: PageId) -> Result<Frame, PageError>;
+    /// Makes the page script ready on the page's document, afresh: a look begins with it.
+    fn ready(&self, page: PageId) -> Result<(), PageError>;
+    /// Runs the page script's `operation` on the page (`page::SCRIPT`), and gives back what it returned.
+    fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError>;
+    /// A JPEG of the page's viewport, as the platform takes it.
+    fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError>;
+    /// Whether the platform gives real input (`input`).
+    fn real_input(&self) -> bool;
+    /// Real input on the run's page.
+    fn input(&self, input: Input) -> Result<(), PageError>;
+    /// Where the run's tab goes.
+    fn navigate(&self, to: Navigation) -> Result<Value, PageError>;
+    /// The run's tab as the platform shows it: its address and title, and whether it can go back or forward.
+    fn tab_state(&self) -> Result<Value, PageError>;
+    /// The run's tabs.
+    fn tabs(&self) -> Result<Value, PageError>;
+    /// A tab action of the run's: open, switch to, close (`action::Kind`).
+    fn tab(&self, action: &Kind) -> Result<Value, PageError>;
+    /// Opens these pages out of sight, to be read at once (`PageId::Research`).
+    fn open_research(&self, urls: Vec<String>) -> Result<Value, PageError>;
+    /// Closes the pages read out of sight.
+    fn close_research(&self);
+    /// What the run asks of the page's file pickers and controls.
+    fn files(&self, ask: FileAsk) -> Result<Value, PageError>;
+    /// A request sent with the run's tab's own session.
+    fn session_fetch(&self, request: SessionFetch) -> Result<Value, PageError>;
+    /// The names (never the values) of the cookies the run's tab would send to `address`.
+    fn session_cookies(&self, address: &str) -> Result<Value, PageError>;
+    /// Tells the platform a look was taken, which it shows the person.
+    fn looked(&self);
+}
