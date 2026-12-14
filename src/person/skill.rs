@@ -71,6 +71,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn { name: "docx", title: "DOCX", icon: "doc.richtext", group: Group::BuiltIn, text: include_str!("skills/docx/SKILL.md") },
     BuiltIn { name: "google-accounts", title: "Google Accounts", icon: "person.crop.circle", group: Group::BuiltIn, text: include_str!("skills/google-accounts/SKILL.md") },
     BuiltIn { name: "google-docs", title: "Google Docs", icon: "doc.text.fill", group: Group::BuiltIn, text: include_str!("skills/google-docs/SKILL.md") },
+    BuiltIn { name: "google-people", title: "Google People", icon: "person.2", group: Group::BuiltIn, text: include_str!("skills/google-people/SKILL.md") },
     BuiltIn { name: "gmail", title: "Gmail", icon: "envelope", group: Group::BuiltIn, text: include_str!("skills/gmail/SKILL.md") },
     BuiltIn { name: "google-search", title: "Google Search", icon: "magnifyingglass", group: Group::BuiltIn, text: include_str!("skills/google-search/SKILL.md") },
     BuiltIn { name: "google-sheets", title: "Google Sheets", icon: "tablecells", group: Group::BuiltIn, text: include_str!("skills/google-sheets/SKILL.md") },
