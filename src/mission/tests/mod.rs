@@ -5,6 +5,7 @@ mod host;
 mod intend;
 mod reduce;
 mod store;
+mod told;
 
 use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};
 use crate::run::Question;

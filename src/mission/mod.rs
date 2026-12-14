@@ -12,6 +12,7 @@ mod protocol;
 mod reduce;
 mod store;
 pub mod talk;
+mod told;
 #[cfg(test)]
 mod tests;
 
@@ -20,3 +21,4 @@ pub use host::{MissionHost, MissionListener};
 pub use intend::{DetailReply, Effects, KeptDetail, KeptFact, MissionVault, Refusal, intend};
 pub use protocol::*;
 pub use store::{MissionStore, MissionSummary};
+pub use told::{Teller, Told};
