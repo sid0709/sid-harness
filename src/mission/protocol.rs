@@ -103,6 +103,8 @@ pub enum DraftNote {
 pub struct MissionSnapshot {
     /// The last change applied.
     pub seq: u64,
+    /// When the last change happened, in milliseconds since 1970.
+    pub updated_ms: u64,
     /// The first request in one line, at most 100 characters.
     pub title: String,
     pub run: RunState,

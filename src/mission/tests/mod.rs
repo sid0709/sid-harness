@@ -1,11 +1,20 @@
 //! Tests of the mission: the changes applied to a snapshot (`reduce.rs`) and what the person's intents come to
 //! (`intend.rs`), with a scripted mission and a vault that keeps nothing for real.
 
+mod host;
 mod intend;
 mod reduce;
+mod store;
 
 use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};
 use crate::run::Question;
+
+/// An empty folder of the test's own under the system's temporary folder.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("sid-mission-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    folder
+}
 
 /// A mission driven by numbered changes, one second apart.
 struct Script {

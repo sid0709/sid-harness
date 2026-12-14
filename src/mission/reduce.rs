@@ -20,6 +20,7 @@ impl MissionSnapshot {
             return false;
         }
         self.seq = event.seq;
+        self.updated_ms = event.at_ms;
         match &event.change {
             Change::Begun { goal } => self.begin(goal, event.at_ms),
             Change::Said { text } => {
