@@ -77,6 +77,20 @@ pub enum Input {
     Text(String),
 }
 
+/// The bits of the modifiers a chord names, as `Input::Mouse` carries them: Alt 1, Control 2, Meta 4, Shift 8. Moved
+/// from Sid's desktop agent (`input.rs`) as it was.
+pub fn modifiers(keys: &str) -> u8 {
+    keys.split('+')
+        .map(|part| match part.to_ascii_lowercase().as_str() {
+            "alt" | "option" => 1,
+            "control" | "ctrl" => 2,
+            "meta" | "cmd" | "command" => 4,
+            "shift" => 8,
+            _ => 0,
+        })
+        .fold(0, |mask, flag| mask | flag)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseEvent {
     Moved,
