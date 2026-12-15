@@ -5,7 +5,7 @@
 use super::{Script, choice, decision, detail, plain};
 use crate::mission::{
     Change, MissionSnapshot,
-    agenda::{Approval, Event, Feed, HORIZON_MS, Item, Kind, LastHow, Section, Source, Task, TaskRun, today},
+    agenda::{Approval, Event, Feed, HORIZON_MS, Item, Kind, LastHow, Reminder, Section, Source, Task, TaskRun, today},
 };
 
 const NOW: u64 = 10_000_000_000;
@@ -57,6 +57,7 @@ fn the_sections_come_in_order_and_what_waits_longest_for_the_person_comes_first_
             asked_ms: NOW - 3 * HOUR,
         }],
         events: Vec::new(),
+        reminders: Vec::new(),
     };
 
     let items = today(missions, &feed, NOW);
@@ -162,6 +163,7 @@ fn upcoming_has_the_next_two_days_by_time_with_an_event_that_goes_on_first() {
             event("on", NOW - HOUR, NOW + HOUR),
             event("beyond", NOW + HORIZON_MS + 1, NOW + HORIZON_MS + HOUR),
         ],
+        reminders: Vec::new(),
     };
 
     let items = today([], &feed, NOW);
@@ -185,6 +187,7 @@ fn routines_list_every_task_the_next_to_run_first_and_the_paused_last() {
         ],
         approvals: Vec::new(),
         events: Vec::new(),
+        reminders: Vec::new(),
     };
 
     let items = today([], &feed, NOW);
@@ -231,4 +234,34 @@ fn a_run_whose_tab_the_person_took_waits_for_them() {
 
     assert_eq!(items.len(), 1);
     assert_eq!((items[0].section, items[0].kind.clone()), (Section::NeedsYou, Kind::TakenOver));
+}
+
+/// Reminders (the app's docs/full-agent-harness.md §4.6): one that came waits for the person; those to come and those
+/// put off are under Reminders, the next first and the paused last; one that is done is not on the rail.
+#[test]
+fn a_reminder_that_came_waits_for_the_person_and_the_others_are_under_reminders() {
+    let reminder = |id: &str, text: &str| Reminder { id: id.into(), text: text.into(), when: "Once".into(), ..Reminder::default() };
+    let feed = Feed {
+        reminders: vec![
+            Reminder { due_ms: Some(NOW - HOUR), ..reminder("came", "Call the bank") },
+            Reminder { snoozed_ms: Some(NOW + 2 * HOUR), ..reminder("put-off", "Water the plants") },
+            Reminder { next_ms: Some(NOW + HOUR), ..reminder("next", "Renew the passport") },
+            Reminder { paused: true, ..reminder("paused", "Stretch") },
+            reminder("done", "Pay the rent"),
+        ],
+        ..Feed::default()
+    };
+
+    let items = today([], &feed, NOW);
+
+    let needs = in_section(&items, Section::NeedsYou);
+    assert_eq!(titles(&needs), ["Call the bank"]);
+    assert_eq!(needs[0].source, Source::Reminder { id: "came".into() });
+    assert_eq!(needs[0].kind, Kind::Reminder { snoozed: false, paused: false });
+    let reminders = in_section(&items, Section::Reminders);
+    assert_eq!(titles(&reminders), ["Renew the passport", "Water the plants", "Stretch"]);
+    assert_eq!(reminders[1].kind, Kind::Reminder { snoozed: true, paused: false });
+    assert_eq!(reminders[2].at_ms, None);
+    // Reminders come after Upcoming and before Routines.
+    assert!(Section::Upcoming < Section::Reminders && Section::Reminders < Section::Routines);
 }

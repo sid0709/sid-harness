@@ -23,6 +23,9 @@ pub enum Section {
     Running,
     /// What comes up in the next [`HORIZON_MS`]: calendar events and the next runs of scheduled tasks, by time.
     Upcoming,
+    /// The reminders to come and those put off, the next first and the paused last (a reminder that came waits under
+    /// Needs you).
+    Reminders,
     /// Every scheduled task, the next to run first and the paused last.
     Routines,
 }
@@ -41,6 +44,8 @@ pub enum Source {
     Approval { id: String, task: String },
     /// A calendar event.
     Event { id: String },
+    /// A reminder: a scheduled item told to the person, which runs nothing.
+    Reminder { id: String },
 }
 
 /// What an item is, for its icon and the words of its actions.
@@ -67,6 +72,8 @@ pub enum Kind {
     Event { all_day: bool },
     /// A scheduled task, with how its last run ended.
     Task { paused: bool, last: Option<LastHow> },
+    /// A reminder: put off, or paused.
+    Reminder { snoozed: bool, paused: bool },
 }
 
 /// One line of the rail.
@@ -95,6 +102,7 @@ impl Item {
             Section::NeedsYou => "needs",
             Section::Running => "running",
             Section::Upcoming => "upcoming",
+            Section::Reminders => "reminders",
             Section::Routines => "routines",
         };
         let source = match &self.source {
@@ -103,6 +111,7 @@ impl Item {
             Source::TaskRun { run, .. } => format!("run:{run}"),
             Source::Approval { id, .. } => format!("approval:{id}"),
             Source::Event { id } => format!("event:{id}"),
+            Source::Reminder { id } => format!("reminder:{id}"),
         };
         format!("{section}/{source}")
     }
@@ -115,6 +124,25 @@ pub struct Feed {
     pub tasks: Vec<Task>,
     pub approvals: Vec<Approval>,
     pub events: Vec<Event>,
+    pub reminders: Vec<Reminder>,
+}
+
+/// A reminder as the platform knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reminder {
+    pub id: String,
+    /// What it reminds of.
+    pub text: String,
+    /// How it repeats, in the person's words.
+    pub when: String,
+    /// When it comes next; none for one that is paused or done.
+    pub next_ms: Option<u64>,
+    /// When it came, while it waits for the person.
+    pub due_ms: Option<u64>,
+    /// Until when the person put it off.
+    pub snoozed_ms: Option<u64>,
+    pub paused: bool,
 }
 
 /// A scheduled task as the platform knows it.
@@ -198,6 +226,7 @@ pub fn today<'a>(missions: impl IntoIterator<Item = (&'a str, &'a MissionSnapsho
     for task in &feed.tasks {
         items.extend(of_task(task, now_ms));
     }
+    items.extend(feed.reminders.iter().filter_map(of_reminder));
     for event in feed.events.iter().filter(|event| event.ends_ms > now_ms && event.starts_ms < now_ms + HORIZON_MS) {
         items.push(Item {
             section: Section::Upcoming,
@@ -296,13 +325,34 @@ fn of_task(task: &Task, now_ms: u64) -> Vec<Item> {
     items
 }
 
+/// What a reminder is on the rail: one that came waits for the person; one to come, or put off, is under Reminders;
+/// one that is done is not on it.
+fn of_reminder(reminder: &Reminder) -> Option<Item> {
+    let (section, at_ms) = match (reminder.due_ms, reminder.snoozed_ms) {
+        (Some(due), _) => (Section::NeedsYou, Some(due)),
+        (None, Some(until)) => (Section::Reminders, Some(until)),
+        (None, None) if reminder.paused => (Section::Reminders, None),
+        (None, None) => (Section::Reminders, Some(reminder.next_ms?)),
+    };
+    Some(Item {
+        section,
+        source: Source::Reminder { id: reminder.id.clone() },
+        kind: Kind::Reminder { snoozed: reminder.snoozed_ms.is_some() && reminder.due_ms.is_none(), paused: reminder.paused },
+        title: clip(&reminder.text),
+        detail: clip(&reminder.when),
+        at_ms,
+        ends_ms: None,
+        more: 0,
+    })
+}
+
 /// The order within a section: what waits longest and what comes first on top, the newest work on top, and the
 /// tasks that run next on top with the paused ones last.
 fn in_section(a: &Item, b: &Item) -> std::cmp::Ordering {
     let by_title = || a.title.to_lowercase().cmp(&b.title.to_lowercase());
     match a.section {
         Section::Running => b.at_ms.cmp(&a.at_ms).then_with(by_title),
-        Section::NeedsYou | Section::Upcoming | Section::Routines => {
+        Section::NeedsYou | Section::Upcoming | Section::Reminders | Section::Routines => {
             // Those with no moment go last.
             let at = |item: &Item| item.at_ms.map_or((1, 0), |at| (0, at));
             at(a).cmp(&at(b)).then_with(by_title)
