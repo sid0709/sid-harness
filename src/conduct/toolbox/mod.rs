@@ -5,11 +5,13 @@
 //! desktop agent (`sidebar/agent/tools.rs`).
 
 mod browser_data;
+mod reminders;
 mod site;
 #[cfg(test)]
 mod tests;
 
 pub use browser_data::DataAsk;
+pub use reminders::ReminderAsk;
 pub use site::SiteAsk;
 
 /// The page side of the site tool (docs/agent-core.md H3.2 in the app): one function of the request `site::spec` made,
@@ -93,6 +95,9 @@ enum Target {
     History,
     Bookmarks,
     AddBookmark,
+    /// The person's reminders, and one to add (`reminders.rs`).
+    Reminders,
+    AddReminder,
 }
 
 /// Whether a run has the tools of a connected app, or of a server the person added. The computer's
@@ -108,6 +113,8 @@ pub fn has_connected(tools: &[Tool]) -> bool {
                 browser_data::HISTORY,
                 browser_data::BOOKMARKS,
                 browser_data::ADD_BOOKMARK,
+                reminders::REMINDERS,
+                reminders::ADD_REMINDER,
             ]
             .contains(&tool.id.as_str())
     })
@@ -150,8 +157,8 @@ impl Toolbox {
         site::catalog()
     }
 
-    /// The person's own browser data, which every run of a platform that keeps it is given (`browser_data.rs`). None on
-    /// one that keeps nothing.
+    /// The person's own browser data and reminders, which every run of a platform that keeps them is given
+    /// (`browser_data.rs`, `reminders.rs`). None on one that keeps nothing.
     pub fn with_browser(&mut self) -> Vec<Tool> {
         if !self.keeps {
             return Vec::new();
@@ -160,10 +167,14 @@ impl Toolbox {
             (browser_data::HISTORY, Target::History),
             (browser_data::BOOKMARKS, Target::Bookmarks),
             (browser_data::ADD_BOOKMARK, Target::AddBookmark),
+            (reminders::REMINDERS, Target::Reminders),
+            (reminders::ADD_REMINDER, Target::AddReminder),
         ] {
             self.targets.insert(id.to_owned(), target);
         }
-        browser_data::catalog()
+        let mut tools = browser_data::catalog();
+        tools.extend(reminders::catalog());
+        tools
     }
 }
 
@@ -248,16 +259,17 @@ impl ToolPort for Toolbox {
                     | Target::SiteRead
                     | Target::History
                     | Target::Bookmarks
+                    | Target::Reminders
             )
         )
     }
 
     fn writes(&self, tool: &Tool) -> bool {
         // A request of the run's own may change the site: it is the one the request is asked about once, at the start, when it writes.
-        // A bookmark changes the person's bookmarks, and is asked about too.
+        // A bookmark changes the person's bookmarks, and a reminder their reminders: each is asked about too.
         matches!(
             self.targets.get(&tool.id),
-            Some(Target::SiteCall | Target::AddBookmark)
+            Some(Target::SiteCall | Target::AddBookmark | Target::AddReminder)
         )
     }
 
@@ -291,6 +303,10 @@ impl ToolPort for Toolbox {
             let answer = self.host.browser_data(browser_data::request(&tool.id, &arguments)?)?;
             return serde_json::to_string_pretty(&answer).map_err(|error| error.to_string());
         }
+        if let Some(Target::Reminders | Target::AddReminder) = self.targets.get(&tool.id) {
+            let answer = self.host.browser_data(reminders::request(&tool.id, &arguments)?)?;
+            return serde_json::to_string_pretty(&answer).map_err(|error| error.to_string());
+        }
         if !self.keeps {
             return Err("There is no connected profile.".into());
         }
@@ -309,7 +325,9 @@ impl ToolPort for Toolbox {
                 | Target::SiteCall
                 | Target::History
                 | Target::Bookmarks
-                | Target::AddBookmark,
+                | Target::AddBookmark
+                | Target::Reminders
+                | Target::AddReminder,
             )
             | None => {
                 return Err("The tool is unavailable in this run.".into());

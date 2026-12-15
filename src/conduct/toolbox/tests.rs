@@ -171,7 +171,13 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
     assert_eq!(tools.call(&catalog[0], json!({})).unwrap(), "answered");
     assert_eq!(tools.call(&catalog[1], json!({"path": "/"})).unwrap(), "answered");
     let browser = tools.with_browser();
-    assert_eq!(browser.len(), 3);
+    // The browser's history, bookmarks and a bookmark to add; the reminders and a reminder to add.
+    assert_eq!(browser.len(), 5);
+    assert!(!has_connected(&browser), "the browser's own data and reminders are no connected app");
+    let (list, add) = (&browser[3], &browser[4]);
+    assert_eq!((list.id.as_str(), add.id.as_str()), ("browser-reminders", "browser-reminder-add"));
+    assert!(tools.approved_read(list) && !tools.writes(list));
+    assert!(!tools.approved_read(add) && tools.writes(add), "adding a reminder is asked first");
     assert!(tools.call(&browser[0], json!({"words": "notes"})).unwrap().contains("notes.example"));
     assert_eq!(
         platform.asked(),

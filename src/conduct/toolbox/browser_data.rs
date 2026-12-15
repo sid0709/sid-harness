@@ -16,6 +16,10 @@ pub enum DataAsk {
     Bookmarks(String),
     /// Bookmarks a web page.
     AddBookmark { title: String, url: String },
+    /// The person's reminders (`reminders.rs`): what each says, when it comes next, and those that came.
+    Reminders,
+    /// Adds a reminder, which is told to the person at its time and runs nothing.
+    AddReminder(super::reminders::ReminderAsk),
 }
 
 pub(super) const HISTORY: &str = "browser-history";
