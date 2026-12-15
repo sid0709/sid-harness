@@ -11,6 +11,12 @@ impl Browser for Tab {
         // The page may show what was typed on it: the model is told none of it.
         self.secrets.scrub(&mut observation);
         self.page.looked();
+        // The look's own picture is the tab's preview: nothing more is asked of the page for it.
+        if let Some(previews) = &self.previews
+            && !observation.screenshot.is_empty()
+        {
+            previews(crate::browse::Preview { picture: observation.screenshot.clone(), url: observation.url.clone() });
+        }
         Ok(observation)
     }
 

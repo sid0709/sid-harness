@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{Judge, NO_REAL_INPUT, Tab};
+use super::{Judge, NO_REAL_INPUT, Preview, Tab};
 use crate::{
     action::{Action, Kind, Point},
     browse::{FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
@@ -24,6 +24,8 @@ const URL: &str = "https://example.org/form";
 struct Scripted {
     asked: Arc<Mutex<Vec<String>>>,
     real_input: bool,
+    /// What it gives as a picture of the page; none when empty.
+    picture: Vec<u8>,
     research: Mutex<Vec<String>>,
     started: Arc<(Mutex<usize>, Condvar)>,
 }
@@ -31,7 +33,7 @@ struct Scripted {
 impl Scripted {
     fn new(real_input: bool) -> (Self, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let page = Self { asked: asked.clone(), real_input, research: Mutex::default(), started: Arc::default() };
+        let page = Self { asked: asked.clone(), real_input, picture: Vec::new(), research: Mutex::default(), started: Arc::default() };
         (page, asked)
     }
 
@@ -86,7 +88,11 @@ impl Page for Scripted {
         })
     }
     fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
-        Err(PageError::no_answer("No picture here."))
+        if self.picture.is_empty() {
+            return Err(PageError::no_answer("No picture here."));
+        }
+        self.note("picture".into());
+        Ok(self.picture.clone())
     }
     fn real_input(&self) -> bool {
         self.real_input
@@ -231,3 +237,30 @@ fn pages_read_out_of_sight_start_together_keep_the_tab_and_go_with_the_next_look
     assert_eq!(look.pages_read.iter().map(|page| page.url.as_str()).collect::<Vec<_>>(), urls);
     assert!(tab.pages_read.is_empty());
 }
+
+/// The preview of the run's tab is each look's own picture (docs/full-agent-harness.md §11 W4): it asks the page nothing
+/// more than the look does, and a tab nobody watches hands none.
+#[test]
+fn each_look_hands_its_picture_as_the_tab_s_preview_and_asks_the_page_nothing_more() {
+    let pictured = || {
+        let (mut page, asked) = Scripted::new(true);
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut out).encode_image(&image::RgbImage::new(800, 600)).unwrap();
+        page.picture = out;
+        (page, asked)
+    };
+    let (page, asked_plain) = pictured();
+    let mut plain = tab_on(page);
+    let plain_look = plain.observe(false).unwrap();
+    let (page, asked) = pictured();
+    let previews = Arc::new(Mutex::new(Vec::new()));
+    let kept = previews.clone();
+    let mut tab = tab_on(page).with_previews(Some(Arc::new(move |preview: Preview| kept.lock().unwrap().push(preview))));
+    let look = tab.observe(false).unwrap();
+    assert!(!look.screenshot.is_empty() && look.screenshot == plain_look.screenshot);
+    assert_eq!(*previews.lock().unwrap(), [Preview { picture: look.screenshot.clone(), url: look.url.clone() }]);
+    assert_eq!(*asked.lock().unwrap(), *asked_plain.lock().unwrap());
+    tab.observe(false).unwrap();
+    assert_eq!(previews.lock().unwrap().len(), 2, "one preview a look");
+}
+

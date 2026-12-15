@@ -40,6 +40,18 @@ pub trait Judge: Send + Sync {
     fn judge(&self, action: &Action, page: &str, document: Option<&(String, String)>) -> Result<Option<String>, String>;
 }
 
+/// What the run's page looked like at its last look: the visible page as the model saw it (a data URL) and its address.
+/// The views show it as the preview of the run's tab (docs/full-agent-harness.md §11 W4). It comes from the look the run
+/// makes anyway, so a preview costs the page nothing, and it is not kept with the mission.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preview {
+    pub picture: String,
+    pub url: String,
+}
+
+/// Where the run's previews go: the platform's, from the run's thread.
+pub type Previews = std::sync::Arc<dyn Fn(Preview) + Send + Sync>;
+
 /// The run's browser on the platform's page.
 pub struct Tab {
     page: Box<dyn Page>,
@@ -59,6 +71,8 @@ pub struct Tab {
     read_only: bool,
     /// A scheduled task's run is held to a gate: what it may do alone, and what waits for the owner.
     judge: Option<Box<dyn Judge>>,
+    /// Where each look's picture goes, as the tab's preview.
+    previews: Option<Previews>,
 }
 
 impl Tab {
@@ -76,6 +90,7 @@ impl Tab {
             holding: false,
             read_only: false,
             judge: None,
+            previews: None,
         }
     }
 
@@ -100,6 +115,12 @@ impl Tab {
     /// The browser held to a gate.
     pub fn with_judge(mut self, judge: Option<Box<dyn Judge>>) -> Self {
         self.judge = judge;
+        self
+    }
+
+    /// The browser that hands each look's picture to `previews`.
+    pub fn with_previews(mut self, previews: Option<Previews>) -> Self {
+        self.previews = previews;
         self
     }
 

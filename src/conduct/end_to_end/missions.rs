@@ -81,7 +81,7 @@ impl runs::Platform for Phone {
         })
     }
 
-    fn host(&self, _cancelled: Arc<AtomicBool>, _teller: Teller) -> Box<dyn RunHost> {
+    fn host(&self, _mission: &str, _cancelled: Arc<AtomicBool>, _teller: Teller) -> Box<dyn RunHost> {
         Box::new(Platform(self.seen.clone()))
     }
 }

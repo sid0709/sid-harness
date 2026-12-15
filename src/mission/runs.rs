@@ -32,9 +32,9 @@ pub trait Platform: Send + Sync {
     /// The run's job: the request, the mission's chat, and what the platform's settings make of the run (its models,
     /// its tools, its folders). An error ends the run with it, as the run's answer.
     fn job(&self, goal: &str, chat: Chat) -> Result<Job, String>;
-    /// The platform as the run asks it: the page in view, and the browser the run works in, which hears `cancelled`
-    /// and tells the person by `teller`.
-    fn host(&self, cancelled: Arc<AtomicBool>, teller: Teller) -> Box<dyn RunHost>;
+    /// The platform as the run of mission `mission` asks it: the page in view, and the browser the run works in, which
+    /// hears `cancelled` and tells the person by `teller`.
+    fn host(&self, mission: &str, cancelled: Arc<AtomicBool>, teller: Teller) -> Box<dyn RunHost>;
     /// Whether the platform keeps the person's answers in a vault: one that keeps none is offered none to keep.
     fn keeps_vault(&self) -> bool {
         false
@@ -135,7 +135,7 @@ impl Runs {
                         teller: teller.clone(),
                         commands: heard,
                         cancelled: stop.clone(),
-                        host: Box::new(Noting { host: platform.host(stop.clone(), teller), visited: visited.clone() }),
+                        host: Box::new(Noting { host: platform.host(&mission, stop.clone(), teller), visited: visited.clone() }),
                         on_call: platform.on_call(),
                     };
                     conduct::conduct(job, &lines)
