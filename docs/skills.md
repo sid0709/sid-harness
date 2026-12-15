@@ -20,6 +20,13 @@ opens no tab for it.
   taken out of what a page returns.
 - **Each skill says which sites it calls** (`SiteSkill::sites`). A request to any other is refused before it is sent, and a
   scheduled run's gate holds a script to every site its skills reach.
+- **Each skill says which pages it reads with no tab** (`SiteSkill::pages`: `mail.google.com`, `docs.google.com/document`,
+  `*.slack.com`). A run whose request is about one of them, with that skill on, does not begin on it: the intake leaves the
+  start empty and tells the run first to use the skill's functions (`start/intake/skills.rs`), as it does for a site a
+  connected tool reaches (`Tool::reaches`). A run of 2026-12-14 asked for the "most recent gmails" and began on Gmail
+  before its first step. The rule names no site: the pages are each skill's own to declare, and a test fails when a skill's
+  host is named in the agent's logic (`no_skill_site_in_the_agents_logic`). A request names a skill in the plural too
+  ("gmails", "docs"), so the skill's text comes with the first look.
 - **Reading goes at once; changing waits for the person.** A function that changes something calls `Ctx::change()`
   first. Without the person's leave for that skill in this task, the script is held there (`repl::skill_held`) and the
   person is asked once ("Sid will post, reply, … on X as you, through the X (Twitter) skill and without opening the site.
@@ -37,7 +44,7 @@ The page port (`src/browse/port.rs`) has two asks for the skills:
 | Ask | What the platform does | Mac (CEF) | iPhone (WKWebView) | Test browser (Playwright) |
 |---|---|---|---|---|
 | `session_fetch` | A request with no page, over its own network, with the profile's cookies for the address; the status and the text come back | A CEF URL request in the run's tab's request context (`engine-cef/src/session_fetch.rs`) | Made from a page of the request's own site, out of sight, with `credentials: 'include'` (`mobile-bridge/src/agent/page/site.rs`) | Answered from the test's fixtures only |
-| `site_page` | Opens `origin` + `path` out of sight in the run's tab's storage, once a run, and runs a function of the harness's there in a world of its own; what it returned comes back | A hidden browser per site (`desktop/src/sidebar/agent/site_pages.rs`), the function in an isolated world (`browser/site_page.rs`, `PageRequest::Function`) | A web view per site with the tab's data store, the function in the agent's content world (`AgentPage.sitePage`) | A page per site in an isolated world, the site made of fixtures |
+| `site_page` | Opens `origin` + `path` out of sight in the run's tab's storage, once a run for each address (each account's `/mail/u/N/` is a page of its own), and runs a function of the harness's there in a world of its own; what it returned comes back | A hidden browser per address (`desktop/src/sidebar/agent/site_pages.rs`), the function in an isolated world (`browser/site_page.rs`, `PageRequest::Function`) | A web view per address with the tab's data store, the function in the agent's content world (`AgentPage.sitePage`) | A page per address in an isolated world, the site made of fixtures |
 
 The default of `site_page` says the platform has none, so a platform that has not written it still builds; the skills
 that need it then say to use the site's own pages.
@@ -48,8 +55,8 @@ that need it then say to use the site's own pages.
 
 | Aside's skill | Sid's skill | How | What it calls | What waits for the person |
 |---|---|---|---|---|
-| Google Accounts | `google-accounts` | functions: `list`, `print` | `accounts.google.com/ListAccounts` (GET, no page), read as Chromium reads it | nothing |
-| Google Gmail | `gmail` | functions: `search`, `getInbox`, `getThread`, `composeUrl`, `threadUrl` | Gmail's own page of the account out of sight (`mail.google.com/mail/u/N/`): its list for a search (`#search/…`), and a thread's print view (`?ik=…&view=pt&permthid=…`) fetched from it | nothing is sent from the functions; writing is in a tab, where Send is the person's |
+| Google Accounts | `google-accounts` | functions: `list`, `print` | `accounts.google.com/ListAccounts` with no page, sent as Chromium sends it (a POST with Google's origin, `laf=b64bin`) and its binary answer read as Chromium reads it (`ListAccountsResponse`); `print` says so and goes on with uid 0 when Google refuses | nothing |
+| Google Gmail | `gmail` | functions: `search`, `getInbox`, `getThread`, `composeUrl`, `threadUrl` | Gmail's own page of the account out of sight (`mail.google.com/mail/u/N/`): its list for a search (`#search/…`), its rows found by Gmail's class and by each thread's link (`data-thread-id`), and a thread's print view (`?ik=…&view=pt&permthid=…`) fetched from it. A list it cannot read is an error that counts what the page held, never an empty inbox | nothing is sent from the functions; writing is in a tab, where Send is the person's |
 | Google Docs | `google-docs` | functions: `parseUrl`, `getDocumentText`, `getDocumentHTML`, `editUrl`; editing as text | `docs.google.com/document/(u/N/)d/<id>/export?format=txt\|html` (GET, no page) | editing in the tab, under the page's gates |
 | Google Sheets | `google-sheets` | functions: `parseUrl`, `getSpreadsheetInfo`, `readSheet`, `readAllSheets`, `readCell`, `editUrl`; writing as text | `docs.google.com/spreadsheets/…/htmlview` (sheets) and `…/export?format=csv&gid=` (values), GET, no page | writing in the tab |
 | Google People | `google-people` | functions: `lookup`, `lookupAll` | A page of `photos.google.com` out of sight, which makes `SAPISIDHASH` from the session's cookie and asks `people-pa.clients6.google.com/v2/people/lookup` with the Photos web app's key | nothing |
@@ -94,10 +101,13 @@ that need it then say to use the site's own pages.
 - **YouTube transcripts that YouTube keeps to its own player.** YouTube now refuses its transcript call and serves empty
   caption tracks to a page with no session; with the person's session the call is the web app's own. When YouTube still
   refuses, the skill says so and points to the page's "Show transcript" panel. It does not pretend to be another client.
-- **Checked on live sites: not yet.** The endpoints were written from the shapes these sites answer in (a public YouTube watch
-  page and Chromium's own ListAccounts reader were read on 2026-12-14) and tested on sites made of answers and in real
-  Chromium on fixtures. The owner's first runs on the Mac are the check; a function that fails says why and points to the
-  site's pages.
+- **Checked on live sites: once, and it failed.** The endpoints were written from the shapes these sites answer in (a public
+  YouTube watch page and Chromium's own ListAccounts request and reader were read on 2026-12-14) and tested on sites made
+  of answers and in real Chromium on fixtures. The owner's first run on the Mac (1.63.0, 2026-12-14) showed three faults,
+  fixed since: the run began on Gmail before its first step (now `SiteSkill::pages`), Google answered the list of accounts
+  HTTP 400 (it was a GET; it is now Chromium's POST), and Gmail's list came back empty from the page out of sight (its rows
+  are now found by their thread links too, uid 1 has a page of its own, and an unread list is an error with counts). The
+  next runs on the Mac are the check; a function that fails says why and points to the site's pages.
 
 ## 5. Tests
 

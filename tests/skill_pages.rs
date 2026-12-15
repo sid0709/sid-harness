@@ -78,6 +78,20 @@ addEventListener('hashchange', render);
 render();
 </script></body></html>"##;
 
+/// Gmail's list as a page that names none of Gmail's classes: rows with thread links, the unread in bold, and a view shown
+/// before kept hidden. A second account's (`/u/1/`), so that it is a page of its own.
+const PLAIN_MAILBOX: &str = r##"<!DOCTYPE html><html><body><div role="main">
+<div style="display:none"><table><tbody><tr role="row"><td><span email="old@example.com" name="Old">Old</span></td><td><span data-thread-id="#thread-f:9">An old view</span></td></tr></tbody></table></div>
+<table role="grid"><tbody id="rows"></tbody></table></div>
+<script>
+const rows = document.getElementById('rows');
+const row = (unread, id, from, email, subject, snippet, date) => `<tr role="row"><td><span email="${email}" name="${from}">${from}</span></td><td role="gridcell"><span style="font-weight:${unread ? 700 : 400}"><span data-thread-id="#thread-f:${id}">${subject}</span></span> - ${snippet}</td><td><span title="Not starred">*</span></td><td><span title="${date}">${date.slice(-8)}</span></td></tr>`;
+setTimeout(() => {
+  rows.innerHTML = row(true, '1786000000000000003', 'Cy Park', 'cy@example.com', 'Tickets', 'Two seats for Friday', 'Mon, Dec 14, 2026, 8:15 AM')
+    + row(false, '1786000000000000004', 'Dee Han', 'dee@example.com', 'Notes', 'From the meeting', 'Sun, Dec 13, 2026, 7:00 PM');
+}, 300);
+</script></body></html>"##;
+
 const PRINTED: &str = r##"<html><head><title>Gmail - Lunch plans</title></head><body><div class="bodycontainer"><div class="maincontent"><table width="100%"><tr><td><font size="+1"><b>Lunch plans</b></font><br><font size="-1" color="#777">2 messages</font></td></tr></table><hr>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" class="message"><tr><td><font size="-1"><b>Ana Kim </b>&lt;ana@example.com&gt;</font></td><td align="right"><font size="-1">Mon, Dec 14, 2026 at 9:41 AM</font></td></tr><tr><td colspan="2"><font size="-1" class="recipient"><div>To: Bo Lee &lt;bo@example.com&gt;, "Cy, Jr." &lt;cy@example.com&gt;</div><div>Cc: dee@example.com</div></font></td></tr><tr><td colspan="2"><table width="100%" cellpadding="12" cellspacing="0" border="0"><tr><td><div style="overflow: hidden;"><font size="-1"><p>Shall we meet at <b>noon</b>? See <a href="https://example.com/menu">the menu</a>.</p></font></div></td></tr></table></td></tr></table><hr>
 <table width="100%" cellpadding="0" cellspacing="0" border="0" class="message"><tr><td><font size="-1"><b>Bo Lee </b>&lt;bo@example.com&gt;</font></td><td align="right"><font size="-1">Mon, Dec 14, 2026 at 10:02 AM</font></td></tr><tr><td colspan="2"><font size="-1" class="recipient"><div>To: Ana Kim &lt;ana@example.com&gt;</div></font></td></tr><tr><td colspan="2"><table width="100%" cellpadding="12" cellspacing="0" border="0"><tr><td><div style="overflow: hidden;"><font size="-1">Noon works.<br>Bo</font></div></td></tr></table></td></tr></table></div></div></body></html>"##;
@@ -101,6 +115,17 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     assert_eq!(first["cc"], json!([{"name": "", "email": "dee@example.com"}]));
     assert_eq!(first["body"], "Shall we meet at **noon**? See [the menu][1].\n\n[1]: https://example.com/menu");
     assert_eq!(thread["messages"][1]["body"], "Noon works.\nBo");
+
+    // Another account's list, on a page of its own, read with none of Gmail's classes; and a page that shows no list is an
+    // error that says what it held, never an empty inbox.
+    chromium.fixture("GET", "https://mail.google.com/mail/u/1/", 200, PLAIN_MAILBOX, "text/html; charset=utf-8").unwrap();
+    let plain = run(&chromium, "return await gmail.getInbox(1);", &["gmail"]).expect("the second account's inbox is read");
+    assert_eq!(plain["results"][0], json!({"threadId": "thread-f:1786000000000000003", "subject": "Tickets", "snippet": "Two seats for Friday", "timestamp": plain["results"][0]["timestamp"], "participants": [{"name": "Cy Park", "email": "cy@example.com"}], "isUnread": true}));
+    assert!(plain["results"][0]["timestamp"].as_str().unwrap().starts_with("2026-12-14T"), "{plain}");
+    assert_eq!((plain["results"].as_array().unwrap().len(), plain["results"][1]["isUnread"].clone()), (2, json!(false)), "{plain}");
+    chromium.fixture("GET", "https://mail.google.com/mail/u/2/", 200, "<!DOCTYPE html><html><body><div role=\"main\">Loading</div></body></html>", "text/html; charset=utf-8").unwrap();
+    let unread = run(&chromium, "return await gmail.getInbox(2);", &["gmail"]).expect_err("no list is no inbox");
+    assert!(unread.contains("showed no list Sid could read (0 Gmail rows, 0 rows in all, 0 thread links"), "{unread}");
 
     // Slack: the workspaces and a call with the token its storage holds; the token goes to Slack and never comes back.
     let config = json!({"teams": {"T1": {"id": "T1", "name": "Acme", "url": "https://acme.slack.com/", "domain": "acme", "token": "xoxc-1111-secret", "user_id": "U1", "icon": {"image_88": "https://a.slack-edge.com/acme.png"}}}, "lastActiveTeamId": "T1"});

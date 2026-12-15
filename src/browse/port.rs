@@ -155,7 +155,8 @@ pub struct SessionFetch {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SitePage {
     /// The site's origin, `https://host`: the platform opens `origin` + `path` out of sight once, and keeps that page for
-    /// the next call to the same origin while the run lasts.
+    /// the next call to the same address while the run lasts (each account's own pages, `/mail/u/1/`, are a page of their
+    /// own).
     pub origin: String,
     /// The address on the site to open, `/` and after: a small file of the site's is enough for its storage and its
     /// cookies, its own page when the function reads what the page shows.

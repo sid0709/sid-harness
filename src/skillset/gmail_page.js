@@ -26,8 +26,21 @@ async (argument) => {
   const app = await until(() => document.querySelector('div[role="main"]'), 15000);
   if (!app) return { failed: 'Gmail did not finish loading its page.' };
 
-  const rows = () => [...document.querySelectorAll('tr.zA')].filter(shown);
+  // The list's rows: Gmail's own class for them (`tr.zA`), and the row of each thread's link (`data-thread-id`, which its
+  // list has long carried and its add-ons read), so that new class names leave the list readable. Only the rows of the view
+  // in sight: Gmail keeps the views it showed before in its page, hidden.
+  const ordered = (nodes) => nodes.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const rows = () => {
+    const found = new Set(document.querySelectorAll('tr.zA'));
+    for (const link of document.querySelectorAll('[role="main"] [data-thread-id], [role="main"] [data-legacy-thread-id]')) {
+      const row = link.closest('tr, [role="row"]');
+      if (row) found.add(row);
+    }
+    return ordered([...found].filter(shown));
+  };
+  // Gmail's word that the view has nothing in it ("No messages matched your search").
   const empty = () => [...document.querySelectorAll('td.TC')].some(shown);
+  const bold = (node) => !!node && Number.parseInt(getComputedStyle(node).fontWeight, 10) >= 600;
 
   // A person and an address from "Name <address>", or an address alone.
   const person = (words) => {
@@ -90,6 +103,7 @@ async (argument) => {
   // The threads the list in view shows, and where they stand in the whole of what was found.
   const readList = (offset, pageSize) => {
     const results = rows().map((row) => {
+      const link = row.querySelector('[data-thread-id]') || row.querySelector('[data-legacy-thread-id]');
       let threadId = (row.querySelector('[data-thread-id]') || { getAttribute: () => '' }).getAttribute('data-thread-id') || '';
       threadId = threadId.replace(/^#/, '');
       const legacy = row.querySelector('[data-legacy-thread-id]');
@@ -99,16 +113,31 @@ async (argument) => {
         const email = node.getAttribute('email');
         if (email && !participants.some((known) => known.email === email)) participants.push({ name: node.getAttribute('name') || text(node), email });
       }
-      const date = row.querySelector('td.xW [title]') || row.querySelector('td.xW');
+      // Without Gmail's classes: the subject is the thread's link, the snippet what its cell says after it, the date the
+      // last title in the row with a number in it, and a thread not read yet is in bold.
+      const subjectNode = row.querySelector('span.bog') || link || row.querySelector('.y6');
+      const subject = text(subjectNode);
+      let snippet = text(row.querySelector('span.y2'));
+      if (!snippet && link) {
+        const cell = text(link.closest('td, [role="gridcell"]'));
+        snippet = subject && cell.startsWith(subject) ? cell.slice(subject.length) : '';
+      }
+      const date = row.querySelector('td.xW [title]') || [...row.querySelectorAll('[title]')].reverse().find((node) => /\d/.test(node.getAttribute('title') || '')) || row.querySelector('td.xW');
       return {
         threadId,
-        subject: text(row.querySelector('span.bog')) || text(row.querySelector('.y6')),
-        snippet: text(row.querySelector('span.y2')).replace(/^[-–—]\s*/, ''),
+        subject,
+        snippet: snippet.trim().replace(/^[-–—]\s*/, '').trim(),
         timestamp: when(date ? date.getAttribute('title') || text(date) : ''),
         participants,
-        isUnread: row.classList.contains('zE'),
+        isUnread: row.classList.contains('zE') || bold(subjectNode),
       };
     });
+    // No row, and not Gmail's word that nothing matched: the list was not read, which is no empty inbox. What the page
+    // holds is counted (never what it says), so that the run's record shows why.
+    if (!results.length && !empty()) {
+      const count = (selector) => document.querySelectorAll(selector).length;
+      return { failed: `Gmail's page out of sight showed no list Sid could read (${count('tr.zA')} Gmail rows, ${count('[role="row"]')} rows in all, ${count('[data-thread-id]')} thread links, view ${location.hash || 'none'}). Try once more; a Gmail tab shows the list.` };
+    }
     const range = [...document.querySelectorAll('.Dj')].filter(shown).map((node) => [...node.querySelectorAll('.ts')].map(text)).find((parts) => parts.length >= 2) || [];
     const number = (words) => (words && /\d/.test(words) ? Number(words.replace(/\D/g, '')) : null);
     const end = number(range[1]);

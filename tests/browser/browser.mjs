@@ -146,12 +146,13 @@ const commands = {
   },
   // A function of the harness's in a page of a site kept out of sight, in a world of its own, as the platforms run it.
   async sitePage({ origin, path, function: source, argument, timeoutMs }) {
-    let tab = sitePages.get(origin);
+    // One page for each address, as the platforms keep them: each account's own pages are a page of their own.
+    let tab = sitePages.get(origin + path);
     if (!tab) {
       tab = await open();
       await go(tab, origin + path);
       await tab.page.waitForLoadState('load');
-      sitePages.set(origin, tab);
+      sitePages.set(origin + path, tab);
     }
     const tree = await tab.session.send('Page.getFrameTree');
     const world = await tab.session.send('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'Sid Skill' });
