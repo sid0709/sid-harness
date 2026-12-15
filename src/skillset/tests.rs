@@ -15,10 +15,19 @@ fn script(source: &str, skills: &[&str]) -> Script {
 
 #[test]
 fn a_script_calls_a_skill_by_its_global_and_reads_the_answer_as_a_value() {
-    let mut site = FakeSite::new().get("https://accounts.google.com/ListAccounts", 200, ACCOUNTS);
+    let mut site = FakeSite::new().on("POST", "https://accounts.google.com/ListAccounts", 200, ACCOUNTS);
     let source = "const accounts = await googleAccounts.list();\nawait googleAccounts.print();\nreturn accounts[0].email;";
     let answer = run_script(&script(source, &["google-accounts"]), &mut site).unwrap();
     assert_eq!(answer, "uid 0: Ana Kim <ana@example.com>\nana@example.com");
+}
+
+/// A run of 2026-12-14 began its script with the accounts' list, and Google's refusal of it ended the script before the
+/// inbox it was for: printing the list says what went wrong and lets the script go on with uid 0.
+#[test]
+fn printing_the_accounts_when_google_refuses_the_list_says_so_and_the_script_goes_on() {
+    let mut site = FakeSite::new().on("POST", "https://accounts.google.com/ListAccounts", 400, "Error 400 (Bad Request)!!1");
+    let answer = run_script(&script("await googleAccounts.print();\nreturn 'went on';", &["google-accounts"]), &mut site).unwrap();
+    assert!(answer.contains("could not be read") && answer.contains("HTTP 400") && answer.contains("uid 0") && answer.ends_with("went on"), "{answer}");
 }
 
 #[test]
@@ -31,7 +40,7 @@ fn a_skill_the_person_turned_off_says_so_and_sends_nothing() {
 
 #[test]
 fn a_script_of_skills_needs_no_origin_and_its_own_requests_need_one() {
-    let mut site = FakeSite::new().get("https://accounts.google.com/", 200, ACCOUNTS);
+    let mut site = FakeSite::new().on("POST", "https://accounts.google.com/", 200, ACCOUNTS);
     let source = "await googleAccounts.list(); return sessionFetch('https://accounts.google.com/x').status;";
     let error = run_script(&script(source, &["google-accounts"]), &mut site).unwrap_err();
     assert!(error.contains("no origin"), "{error}");

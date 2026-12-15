@@ -15,6 +15,7 @@ pub(crate) mod bind;
 mod ctx;
 mod scan;
 pub(crate) mod text;
+mod wire;
 
 mod gmail;
 mod google_accounts;
