@@ -32,7 +32,13 @@ fn first_at(words: &[String], phrase: &[String]) -> Option<usize> {
     if phrase.is_empty() || phrase.len() > words.len() {
         return None;
     }
-    words.windows(phrase.len()).position(|window| window == phrase)
+    words.windows(phrase.len()).position(|window| window.iter().zip(phrase).all(|(word, part)| same_word(word, part)))
+}
+
+/// Whether two words are one word, one of them in the plural ("gmails" for "gmail", "doc" for "docs"): a run of 2026-12-14
+/// asked for its "most recent gmails" and its first look came without the Gmail skill.
+fn same_word(a: &str, b: &str) -> bool {
+    a == b || [(a, b), (b, a)].iter().any(|(long, short)| long.strip_suffix('s') == Some(short) || long.strip_suffix("es") == Some(short))
 }
 
 #[cfg(test)]
@@ -41,7 +47,7 @@ mod tests {
     use crate::skill::built_in;
 
     fn names(request: &str) -> Vec<String> {
-        let skills: Vec<Skill> = ["notion", "google-docs", "skill-creator", "slack"].into_iter().map(|name| built_in(name).unwrap()).collect();
+        let skills: Vec<Skill> = ["notion", "google-docs", "skill-creator", "slack", "gmail"].into_iter().map(|name| built_in(name).unwrap()).collect();
         named(request, &skills).into_iter().map(|skill| skill.name.clone()).collect()
     }
 
@@ -51,6 +57,9 @@ mod tests {
         assert_eq!(names("Copy the draft in my Google Docs into Notion's wiki"), ["google-docs", "notion"]);
         // A word that only holds a name, and a request in words of its own, name nothing.
         assert!(names("Write down the notional total and the skills needed").is_empty());
+        // The plural names a skill as the word does.
+        assert_eq!(names("Can you read most recent gmails?"), ["gmail"]);
+        assert_eq!(names("the google doc I shared"), ["google-docs"]);
         assert!(names("노션 페이지를 읽어 줘").is_empty());
     }
 }

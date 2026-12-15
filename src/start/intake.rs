@@ -282,10 +282,12 @@ fn notes_text(site_notes: &[String]) -> String {
 pub fn apply(sheet: &Sheet, task: &mut Task) {
     // The tools that reach the site the request is about: the run's way in to it, so that it does not begin on the site.
     let way_in = tools_first(&tools_reaching(task, sheet.start_url.as_deref()));
+    let skills_way_in = skills::skills_first(task, sheet.start_url.as_deref());
     if task.start_url.is_none() {
         // A site a connected tool reaches is not where a run begins: the tool finds, reads and writes what its pages hold, and
         // opening a page first is the slow way to the same end (`Tool::reaches`). The run may still go there for what no tool does.
-        task.start_url = sheet.start_url.clone().filter(|url| !task.tools.iter().any(|tool| tool.reaches_site(url)));
+        // Nor is a page a skill the person turned on reads with no tab (`skills.rs`).
+        task.start_url = sheet.start_url.clone().filter(|url| !task.tools.iter().any(|tool| tool.reaches_site(url)) && skills::standing_for(task, url).is_empty());
     }
     if task.done_when.trim().is_empty() {
         task.done_when = sheet.done_when.clone();
@@ -296,7 +298,7 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     if task.approach.is_empty() {
         task.approach = sheet.approach.clone();
         // The way in is told first, whatever the sheet's own lines lay out: a line the model reads first is the one it follows.
-        if let Some(line) = way_in {
+        for line in [way_in, skills_way_in].into_iter().flatten() {
             task.approach.insert(0, line);
         }
     }
@@ -486,5 +488,6 @@ fn schema(conversation: bool) -> Value {
 }
 
 mod in_view;
+mod skills;
 #[cfg(test)]
 mod tests;

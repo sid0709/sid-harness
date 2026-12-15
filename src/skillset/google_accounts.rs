@@ -10,6 +10,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-accounts",
     global: "googleAccounts",
     sites: &["https://accounts.google.com"],
+    pages: &[],
     changes: None,
     functions: &[Function { name: "list", run: list }],
     prelude: r#"googleAccounts.print = async () => {

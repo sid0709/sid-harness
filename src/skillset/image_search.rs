@@ -11,6 +11,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "image-search",
     global: "imageSearch",
     sites: &["https://www.google.com"],
+    pages: &["images.google.com"],
     changes: None,
     functions: &[Function { name: "search", run: search }],
     prelude: "",

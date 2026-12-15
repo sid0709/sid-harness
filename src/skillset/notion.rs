@@ -13,6 +13,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "notion",
     global: "notion",
     sites: &["https://app.notion.com", "https://www.notion.so"],
+    pages: &["www.notion.so", "notion.so", "app.notion.com"],
     changes: Some("write to your Notion pages (add blocks, make pages, rename them)"),
     functions: &[Function { name: "__call", run: call }],
     prelude: include_str!("notion_client.js"),

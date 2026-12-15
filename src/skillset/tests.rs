@@ -74,3 +74,62 @@ fn a_skills_leave_is_its_own_grant_with_a_question_that_names_it() {
     assert!(leave_question("google-accounts").contains("Google Accounts skill"));
     assert_eq!(sites(&["google-accounts".into(), "google-accounts".into()]), ["https://accounts.google.com"]);
 }
+
+/// The sites and pages a skill reaches are the skill's own: the agent's logic (start, route, conduct, look, act, the gates
+/// and the prompts) names none of them, so that what is written for one site never becomes the agent's general way of
+/// working. The skills (`skillset`, `person/skills`) and the tests are where a site may be named. The web search's own page
+/// (`www.google.com`) is the search action's, not a skill's.
+#[test]
+fn no_skill_site_in_the_agents_logic() {
+    use std::path::{Path, PathBuf};
+    fn files(folder: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("").to_string();
+            if path.is_dir() {
+                if name != "skillset" && name != "skills" && name != "tests" && name != "fixtures" {
+                    files(&path, out);
+                }
+            } else if !name.contains("test") && [".rs", ".md", ".js", ".txt"].iter().any(|end| name.ends_with(end)) {
+                out.push(path);
+            }
+        }
+    }
+    let host_of = |entry: &str| entry.trim_start_matches("https://").trim_start_matches("*.").split('/').next().unwrap_or("").to_string();
+    let mut hosts: Vec<String> = SKILLS.iter().flat_map(|skill| skill.sites.iter().chain(skill.pages.iter())).map(|entry| host_of(entry)).filter(|host| host != "www.google.com").collect();
+    hosts.sort();
+    hosts.dedup();
+    let mut sources = Vec::new();
+    files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut sources);
+    assert!(sources.len() > 50, "the sources were not found");
+    let mut found = Vec::new();
+    for path in sources {
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let logic = text.find("#[cfg(test)]").map_or(text.as_str(), |at| &text[..at]).to_lowercase();
+        for host in &hosts {
+            let named = logic.match_indices(host.as_str()).any(|(at, _)| {
+                let before = logic[..at].chars().next_back();
+                let after = logic[at + host.len()..].chars().next();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '.') && !after.is_some_and(|c| c.is_alphanumeric() || c == '-')
+            });
+            if named {
+                found.push(format!("{} names {host}", path.display()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "a skill's site is named in the agent's logic: keep it in the skill's declaration\n{}", found.join("\n"));
+}
+
+#[test]
+fn a_skill_stands_in_for_its_own_pages_by_host_and_path() {
+    let gmail = by_name("gmail").unwrap();
+    assert!(stands_for(gmail, "https://mail.google.com/mail/u/1/#inbox"));
+    assert!(!stands_for(gmail, "https://mail.google.com.example/"));
+    let docs = by_name("google-docs").unwrap();
+    assert!(stands_for(docs, "https://docs.google.com/document/u/1/d/abc/edit"));
+    assert!(!stands_for(docs, "https://docs.google.com/spreadsheets/d/abc/edit"));
+    assert!(!stands_for(docs, "https://docs.google.com/documents-elsewhere/"), "a path is taken whole, not as the start of a word");
+    let slack = by_name("slack").unwrap();
+    assert!(stands_for(slack, "https://acme.slack.com/") && stands_for(slack, "https://slack.com/") && !stands_for(slack, "https://slack.com.example/"));
+    assert!(standing_for(["gmail", "slack", "nothing"], "https://app.slack.com/client/T1").iter().map(|skill| skill.name).eq(["slack"]));
+}

@@ -15,6 +15,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "youtube",
     global: "youtube",
     sites: &["https://www.youtube.com"],
+    pages: &["www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"],
     changes: None,
     functions: &[
         Function { name: "search", run: search },

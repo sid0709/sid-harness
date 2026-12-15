@@ -44,6 +44,12 @@ pub struct SiteSkill {
     /// The sites it calls, as origins (`https://mail.google.com`); `https://*.example.com` stands for every address under
     /// `example.com`.
     pub sites: &'static [&'static str],
+    /// The pages whose content its functions give, as a host and, when it takes only part of a host, a path
+    /// (`docs.google.com/document`); `*.example.com` stands for every host under `example.com`. A run whose request is
+    /// about one of them does not begin on it (`intake::apply`): the skill reads it with no tab, as a connected tool that
+    /// reaches a site does (`Tool::reaches`). The pages a skill stands in for are its own to say; the agent's logic names
+    /// none of them (`tests.rs`, `no_skill_site_in_the_agents_logic`).
+    pub pages: &'static [&'static str],
     /// What its changes are, in words that follow "Sid will", for the person's leave: none for a skill that only reads.
     pub changes: Option<&'static str>,
     /// Its functions, each the harness's code.
@@ -87,6 +93,26 @@ pub fn named(names: &[String]) -> String {
         [one] => format!("the {one} skill"),
         [rest @ .., last] => format!("the {} and {last} skills", rest.join(", ")),
     }
+}
+
+/// Whether an address is one of the pages the skill stands in for (`SiteSkill::pages`).
+pub fn stands_for(skill: &SiteSkill, address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else { return false };
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else { return false };
+    skill.pages.iter().any(|page| {
+        let (page_host, path) = page.split_once('/').map_or((*page, ""), |(host, path)| (host, path));
+        let host_fits = match page_host.strip_prefix("*.") {
+            Some(domain) => host == domain || host.ends_with(&format!(".{domain}")),
+            None => host == page_host,
+        };
+        let rest = url.path().trim_start_matches('/');
+        host_fits && (path.is_empty() || rest == path || rest.starts_with(&format!("{path}/")))
+    })
+}
+
+/// The skills of these names that stand in for an address: a run about it begins elsewhere, and reads it through them.
+pub fn standing_for<'a>(names: impl IntoIterator<Item = &'a str>, address: &str) -> Vec<&'static SiteSkill> {
+    names.into_iter().filter_map(by_name).filter(|skill| stands_for(skill, address)).collect()
 }
 
 /// Whether `origin` (`https://host`) is one of the sites a skill calls.
