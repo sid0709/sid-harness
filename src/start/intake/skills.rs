@@ -5,7 +5,7 @@
 use crate::task::Task;
 
 /// The names of the skills the person turned on that stand in for `address`.
-pub(super) fn standing_for(task: &Task, address: &str) -> Vec<&'static str> {
+pub(crate) fn standing_for(task: &Task, address: &str) -> Vec<&'static str> {
     crate::skillset::standing_for(task.skills.iter().map(|skill| skill.name.as_str()), address)
         .into_iter()
         .map(|skill| skill.name)

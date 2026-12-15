@@ -488,6 +488,6 @@ fn schema(conversation: bool) -> Value {
 }
 
 mod in_view;
-mod skills;
+pub(crate) mod skills;
 #[cfg(test)]
 mod tests;

@@ -79,7 +79,7 @@ fn unattended_in(job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result
             .as_deref()
             .is_none_or(|url| !lines.host.on_sites(&unattended.sites, url))
         {
-            task.start_url = start_address(&unattended.sites);
+            task.start_url = first_site(&task, &unattended.sites);
         }
         tell(teller, &understood, &task);
     }
@@ -93,4 +93,28 @@ fn unattended_in(job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result
         carried: Some(carried),
     };
     browse(&job, leg, &folder, &outcome, lines)
+}
+
+/// The first of a scheduled task's sites to start on, leaving out a site that a skill the person turned on reads with no
+/// tab (`intake::apply`, `SiteSkill::pages`): the run reads it through the skill. None when every site is such a one.
+fn first_site(task: &crate::task::Task, sites: &[String]) -> Option<String> {
+    sites
+        .iter()
+        .filter_map(|site| start_address(std::slice::from_ref(site)))
+        .find(|url| intake::skills::standing_for(task, url).is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scheduled_run_does_not_start_on_a_site_a_skill_reads_with_no_tab() {
+        let mut task = crate::task::Task::new("Every morning, list my unread mail");
+        let sites = vec!["mail.google.com".to_string(), "www.example.com".to_string()];
+        assert_eq!(first_site(&task, &sites).as_deref(), Some("https://mail.google.com/"), "with the skill off, the run starts on its first site");
+        task.skills = vec![crate::skill::built_in("gmail").unwrap()];
+        assert_eq!(first_site(&task, &sites).as_deref(), Some("https://www.example.com/"));
+        assert_eq!(first_site(&task, &sites[..1]), None);
+    }
 }
