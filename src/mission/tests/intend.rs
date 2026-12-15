@@ -210,3 +210,38 @@ fn continue_and_stop_reach_a_run_going_on_only() {
     assert_eq!(effects.changes, vec![Change::Resumed]);
     assert!(intend(&script.mission, Intent::Stop, &mut vault).stop);
 }
+
+/// The person takes a working run's tab over and gives it back (docs/full-agent-harness.md §11 W4b): the host holds
+/// the run's hand on the tab, and the run hears, once it may go on, that the page may have changed.
+#[test]
+fn the_person_takes_a_working_run_s_tab_and_gives_it_back_telling_the_run() {
+    let mut script = Script::new();
+    script.begun("Book a table");
+    let effects = intend(&script.mission, Intent::TakeOver, &mut FakeVault::default());
+    assert_eq!((effects.changes.clone(), effects.taken), (vec![Change::TakenOver], Some(true)));
+    assert!(effects.commands.is_empty() && !effects.stop);
+    script.changes(effects.changes);
+    assert!(script.mission.taken);
+    assert_eq!(intend(&script.mission, Intent::TakeOver, &mut FakeVault::default()), Effects::default(), "taken once");
+    let effects = intend(&script.mission, Intent::GiveBack, &mut FakeVault::default());
+    assert_eq!((effects.changes.clone(), effects.taken), (vec![Change::GivenBack], Some(false)));
+    assert!(matches!(&effects.commands[..], [RunCommand::Message { text }] if text.contains("worked on the page myself")), "{:?}", effects.commands);
+    script.changes(effects.changes);
+    assert!(!script.mission.taken);
+    assert_eq!(intend(&script.mission, Intent::GiveBack, &mut FakeVault::default()), Effects::default(), "given back once");
+}
+
+#[test]
+fn a_run_that_waits_or_none_is_not_taken_over_and_the_end_of_a_run_frees_its_tab() {
+    let mut waiting = Script::new();
+    waiting.begun("Book a table").asked(plain("q1", "For how many?")).change(Change::Awaiting { ask: ask(1, "q1") });
+    assert_eq!(intend(&waiting.mission, Intent::TakeOver, &mut FakeVault::default()), Effects::default());
+    let idle = Script::new();
+    assert_eq!(intend(&idle.mission, Intent::TakeOver, &mut FakeVault::default()), Effects::default());
+    let mut taken = Script::new();
+    taken.begun("Book a table").change(Change::TakenOver);
+    assert!(taken.mission.taken);
+    taken.change(Change::Stopped { message: "Stopped.".into() });
+    assert!(!taken.mission.taken);
+    assert_eq!(taken.mission.run, RunState::Idle);
+}

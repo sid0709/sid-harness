@@ -6,7 +6,17 @@ use super::*;
 impl Browser for Tab {
     fn observe(&mut self, survey: bool) -> Result<Observation, Error> {
         let teller = &self.teller;
-        let mut observation = self.look.observe(&*self.page, &self.pace, survey, self.tabs, &|told| teller.tell(told))?;
+        let mut taken = self.pace.taken();
+        let mut observation = loop {
+            let observation = self.look.observe(&*self.page, &self.pace, survey, self.tabs, &|told| teller.tell(told))?;
+            // The person took the tab while the run looked: it looks again at the page they gave back.
+            let now = self.pace.taken();
+            if now == taken {
+                break observation;
+            }
+            taken = now;
+        };
+        self.taken_at_look = taken;
         observation.pages_read = std::mem::take(&mut self.pages_read);
         // The page may show what was typed on it: the model is told none of it.
         self.secrets.scrub(&mut observation);
@@ -36,6 +46,13 @@ impl Browser for Tab {
                 id: action.id.clone(),
                 ..ActionResult::default()
             };
+            // The person took the tab since the run looked: what it planned on that look may be done or gone.
+            if self.pace.taken() != self.taken_at_look {
+                result.skipped = true;
+                result.error = "The person used the page since the last look: a fresh look is needed.".into();
+                results.push(result);
+                continue;
+            }
             if let Some(why) = &stopped {
                 result.error = format!("not run: {why}");
                 results.push(result);

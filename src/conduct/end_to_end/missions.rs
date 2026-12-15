@@ -5,7 +5,6 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::AtomicBool,
         mpsc::{self, Receiver},
     },
     thread,
@@ -14,6 +13,7 @@ use std::{
 
 use super::{DONE, Nothing, Platform, Scripted, Seen, scratch};
 use crate::{
+    browse::Pace,
     chat::Chat,
     conduct::{
         Job, RunHost,
@@ -37,11 +37,13 @@ struct Phone {
     seen: Seen,
     runs: PathBuf,
     hold: Mutex<Option<Receiver<()>>>,
+    /// The paces the runs' browsers were given.
+    paces: Arc<Mutex<Vec<Pace>>>,
 }
 
 impl Phone {
     fn new(name: &str) -> Self {
-        Self { seen: Seen::default(), runs: scratch(name), hold: Mutex::default() }
+        Self { seen: Seen::default(), runs: scratch(name), hold: Mutex::default(), paces: Arc::default() }
     }
 
     fn holding(self, hold: Receiver<()>) -> Self {
@@ -81,7 +83,8 @@ impl runs::Platform for Phone {
         })
     }
 
-    fn host(&self, _mission: &str, _cancelled: Arc<AtomicBool>, _teller: Teller) -> Box<dyn RunHost> {
+    fn host(&self, _mission: &str, pace: Pace, _teller: Teller) -> Box<dyn RunHost> {
+        self.paces.lock().unwrap().push(pace);
         Box::new(Platform(self.seen.clone()))
     }
 }
@@ -164,5 +167,29 @@ fn a_stop_ends_the_run_at_once_and_what_it_says_after_is_not_kept() {
     thread::sleep(Duration::from_millis(400));
     let after = runs.host().snapshot(&id).cloned().unwrap();
     assert_eq!(after.seq, mission.seq, "nothing was recorded after the stop: {:#?}", after.lines);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// The person takes the tab of a mission's run and gives it back (docs/full-agent-harness.md §11 W4b): the mission
+/// says so in every view, and the run's browser goes at a pace that the take held.
+#[test]
+fn the_person_takes_the_tab_of_a_run_and_gives_it_back_and_the_run_s_pace_follows() {
+    let (release, hold) = mpsc::channel();
+    let phone = Phone::new("missions-hand").holding(hold);
+    let (folder, paces) = (phone.runs.clone(), phone.paces.clone());
+    let runs = Runs::new(MissionHost::new(None), Arc::new(phone));
+    let id = runs.host().open();
+    runs.send(&id, Intent::Type { text: "Book a table".into() }, &mut NoVault).expect("the mission");
+    let effects = runs.send(&id, Intent::TakeOver, &mut NoVault).expect("the mission");
+    assert_eq!(effects.taken, Some(true));
+    assert!(runs.host().snapshot(&id).unwrap().taken);
+    let effects = runs.send(&id, Intent::GiveBack, &mut NoVault).expect("the mission");
+    assert_eq!(effects.taken, Some(false));
+    assert!(!runs.host().snapshot(&id).unwrap().taken);
+    let _ = release.send(());
+    ended(&runs, &id);
+    let paces = paces.lock().unwrap();
+    assert_eq!(paces.len(), 1);
+    assert_eq!(paces[0].taken(), 1, "the run's pace counts the take");
     let _ = std::fs::remove_dir_all(folder);
 }

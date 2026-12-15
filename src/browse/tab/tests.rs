@@ -3,7 +3,8 @@
 
 use std::{
     sync::{Arc, Condvar, Mutex},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 use super::{Judge, NO_REAL_INPUT, Preview, Tab};
 use crate::{
     action::{Action, Kind, Point},
-    browse::{FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
+    browse::{FileAsk, Frame, Hand, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
     mission::Teller,
     observe::{ActionResult, Viewport},
     ports::Browser,
@@ -264,3 +265,33 @@ fn each_look_hands_its_picture_as_the_tab_s_preview_and_asks_the_page_nothing_mo
     assert_eq!(previews.lock().unwrap().len(), 2, "one preview a look");
 }
 
+
+/// The person's hand on the tab (docs/full-agent-harness.md §11 W4b): while they hold it the run waits, what it planned
+/// on its last look is not run once they took it, and after a look at the page as it is now the run acts again.
+#[test]
+fn what_the_run_planned_before_the_person_took_its_tab_is_not_run_and_it_acts_again_after_a_fresh_look() {
+    let (page, asked) = Scripted::new(true);
+    let hand = Hand::default();
+    let mut tab = Tab::new(Box::new(page), Pace::default().with_hand(Some(hand.clone())), Teller::new(|_| {}));
+    tab.observe(false).unwrap();
+    // The person takes the tab while the model thinks, and gives it back a moment later.
+    hand.take();
+    let giving = {
+        let hand = hand.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(120));
+            hand.give_back();
+        })
+    };
+    let started = Instant::now();
+    let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }, Kind::Navigate { url: "https://example.org/next".into() }]);
+    giving.join().unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(100), "the run waited while the person had the tab");
+    assert!(results.iter().all(|result| result.skipped && !result.ok), "{results:?}");
+    assert!(results[0].error.contains("fresh look"), "{}", results[0].error);
+    assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("input") || ask.starts_with("navigate")));
+    let look = tab.observe(false).unwrap();
+    assert_eq!(look.url, URL);
+    let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }]);
+    assert!(results[0].ok, "{}", results[0].error);
+}

@@ -56,6 +56,8 @@ impl MissionSnapshot {
                 }
             }
             Change::Resumed => self.told(),
+            Change::TakenOver => self.taken = self.run.is_running(),
+            Change::GivenBack => self.taken = false,
             Change::Offered { proposals } => self.offered(proposals),
             Change::Kept { offer, kept } => {
                 if let Some(open) = self.offers.iter_mut().find(|open| open.id == *offer && open.state == OfferState::Open) {
@@ -248,6 +250,7 @@ impl MissionSnapshot {
     fn end_run(&mut self) {
         self.run = RunState::Idle;
         self.status = None;
+        self.taken = false;
         let leg = self.leg;
         let closing = self.asks.iter_mut().filter(|ask| ask.id.leg == leg && ask.state == AskState::Open && !ask.kind.is_detail());
         for ask in closing {

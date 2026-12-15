@@ -5,6 +5,7 @@
 
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, MissionSnapshot, OfferId, OfferState, RunCommand,
+    RunState,
 };
 
 /// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
@@ -61,6 +62,9 @@ pub struct Effects {
     pub refused: Option<Refusal>,
     /// What the vault kept, for a view that shows it beside the answer.
     pub note: Option<String>,
+    /// The person's hand on the run's tab: taken over (`Some(true)`) or given back (`Some(false)`), for the host to
+    /// set on the run's pace (`browse::Hand`). A hand is taken before the run is told anything, and given back after.
+    pub taken: Option<bool>,
 }
 
 /// Why an intent was not carried out. Each view says it in its own words.
@@ -93,8 +97,23 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
         },
         Intent::Stop if mission.run.is_running() => Effects { stop: true, ..Effects::default() },
         Intent::Continue | Intent::Stop => Effects::default(),
+        // Only a run at work is taken over: one that waits for the person waits already.
+        Intent::TakeOver if mission.run == RunState::Working && !mission.taken => {
+            Effects { changes: vec![Change::TakenOver], taken: Some(true), ..Effects::default() }
+        }
+        Intent::GiveBack if mission.taken => Effects {
+            changes: vec![Change::GivenBack],
+            commands: vec![RunCommand::Message { text: GIVEN_BACK.into() }],
+            taken: Some(false),
+            ..Effects::default()
+        },
+        Intent::TakeOver | Intent::GiveBack => Effects::default(),
     }
 }
+
+/// What the run is told when the person gives its tab back: the page may not be as it last saw it, and what it
+/// planned may be done or undone. The browser does not run what was planned before (`browse::Hand`).
+const GIVEN_BACK: &str = "I worked on the page myself and gave it back to you. Look at the page as it is now before you go on: what you planned may be done already, or changed.";
 
 fn refuse(why: Refusal) -> Effects {
     Effects { refused: Some(why), ..Effects::default() }

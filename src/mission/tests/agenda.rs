@@ -221,3 +221,14 @@ fn a_question_keeps_when_it_was_asked_and_one_kept_before_that_uses_the_missions
     let read: crate::mission::Ask = serde_json::from_value(serde_json::Value::Object(older)).unwrap();
     assert_eq!(read.asked_ms, 0);
 }
+
+#[test]
+fn a_run_whose_tab_the_person_took_waits_for_them() {
+    let mut taken = from(NOW - HOUR);
+    taken.begun("Fill the form").change(Change::Step { text: "Typing the name".into() }).change(Change::TakenOver);
+
+    let items = today([("taken", &taken.mission)], &Feed::default(), NOW);
+
+    assert_eq!(items.len(), 1);
+    assert_eq!((items[0].section, items[0].kind.clone()), (Section::NeedsYou, Kind::TakenOver));
+}

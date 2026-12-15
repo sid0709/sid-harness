@@ -73,6 +73,9 @@ pub struct Tab {
     judge: Option<Box<dyn Judge>>,
     /// Where each look's picture goes, as the tab's preview.
     previews: Option<Previews>,
+    /// How many times the person had taken the tab when the run last looked: an action planned on what it saw then
+    /// is not run once they took it again (`Hand`).
+    taken_at_look: u64,
 }
 
 impl Tab {
@@ -91,6 +94,7 @@ impl Tab {
             read_only: false,
             judge: None,
             previews: None,
+            taken_at_look: 0,
         }
     }
 

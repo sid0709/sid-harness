@@ -22,6 +22,7 @@ use super::{
     sources::{Noting, Visited},
 };
 use crate::{
+    browse::{Hand, Pace},
     chat::Chat,
     conduct::{self, Job, Lines, RunHost},
     words::t,
@@ -33,8 +34,8 @@ pub trait Platform: Send + Sync {
     /// its tools, its folders). An error ends the run with it, as the run's answer.
     fn job(&self, goal: &str, chat: Chat) -> Result<Job, String>;
     /// The platform as the run of mission `mission` asks it: the page in view, and the browser the run works in, which
-    /// hears `cancelled` and tells the person by `teller`.
-    fn host(&self, mission: &str, cancelled: Arc<AtomicBool>, teller: Teller) -> Box<dyn RunHost>;
+    /// goes at `pace` (stopped, or held while the person has its tab) and tells the person by `teller`.
+    fn host(&self, mission: &str, pace: Pace, teller: Teller) -> Box<dyn RunHost>;
     /// Whether the platform keeps the person's answers in a vault: one that keeps none is offered none to keep.
     fn keeps_vault(&self) -> bool {
         false
@@ -45,10 +46,11 @@ pub trait Platform: Send + Sync {
     }
 }
 
-/// A run going on: what it is told, and its stop.
+/// A run going on: what it is told, its stop, and the person's hand on its tab.
 struct Going {
     commands: Sender<RunCommand>,
     cancelled: Arc<AtomicBool>,
+    hand: Hand,
 }
 
 /// The missions of a platform, and the runs going on in them.
@@ -83,10 +85,17 @@ impl Runs {
         for change in effects.changes.iter().cloned() {
             self.host().record(id, change);
         }
+        // The hand is taken before the run hears anything, and given back once it has heard why.
+        if effects.taken == Some(true) {
+            self.hand(id, Hand::take);
+        }
         for command in effects.commands.iter().cloned() {
             if !self.tell(id, command) {
                 break;
             }
+        }
+        if effects.taken == Some(false) {
+            self.hand(id, Hand::give_back);
         }
         if let Some(goal) = effects.begin.clone() {
             self.begin(id, goal);
@@ -111,14 +120,22 @@ impl Runs {
         lock(&self.going).get(id).is_some_and(|going| going.commands.send(command).is_ok())
     }
 
+    /// Does `what` with the person's hand on the tab of the run of mission `id`, when one goes on.
+    fn hand(&self, id: &str, what: fn(&Hand)) {
+        if let Some(going) = lock(&self.going).get(id) {
+            what(&going.hand);
+        }
+    }
+
     /// Begins a run of mission `id` on `goal`. The run begins in its mission before it can say anything, so that what
     /// it says carries its number; how it ends is recorded when it ends, unless it was stopped.
     fn begin(&self, id: &str, goal: String) {
         let chat = lock(&self.chats).entry(id.to_owned()).or_default().clone();
         let cancelled = Arc::new(AtomicBool::new(false));
+        let hand = Hand::default();
         let (commands, heard) = mpsc::channel();
         self.host().record(id, Change::Begun { goal: goal.clone() });
-        lock(&self.going).insert(id.to_owned(), Going { commands, cancelled: cancelled.clone() });
+        lock(&self.going).insert(id.to_owned(), Going { commands, cancelled: cancelled.clone(), hand: hand.clone() });
         let teller = self.teller(id, cancelled.clone());
         let platform = self.platform.clone();
         let (host, going, mission) = (self.host.clone(), self.going.clone(), id.to_owned());
@@ -135,7 +152,10 @@ impl Runs {
                         teller: teller.clone(),
                         commands: heard,
                         cancelled: stop.clone(),
-                        host: Box::new(Noting { host: platform.host(&mission, stop.clone(), teller), visited: visited.clone() }),
+                        host: Box::new(Noting {
+                            host: platform.host(&mission, Pace::new(stop.clone()).with_hand(Some(hand)), teller),
+                            visited: visited.clone(),
+                        }),
                         on_call: platform.on_call(),
                     };
                     conduct::conduct(job, &lines)

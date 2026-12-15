@@ -49,6 +49,10 @@ pub enum Change {
     Handoff { message: String },
     /// The wait for the person is over, and the run goes on.
     Resumed,
+    /// The person took the run's tab over: the run waits, at its next step, until they give it back.
+    TakenOver,
+    /// The person gave the tab back: the run looks at the page again and goes on.
+    GivenBack,
     /// Answers the run typed that the vault does not have, which the person may keep.
     Offered { proposals: Vec<Proposal> },
     /// The person kept an offered answer, or would not.
@@ -123,6 +127,9 @@ pub struct MissionSnapshot {
     pub started_at_ms: Option<u64>,
     /// The line of the draft the page confirmed, which the run's answer goes into.
     pub confirmed: Option<usize>,
+    /// The person holds the run's tab (they took it over), and the run waits until they give it back.
+    #[serde(default)]
+    pub taken: bool,
 }
 
 /// Whether a run goes on, and what it waits for.
@@ -346,6 +353,10 @@ pub enum Intent {
     /// The person is done on the page: the run goes on.
     Continue,
     Stop,
+    /// The person takes the run's tab over while the run works: the run waits until it is given back.
+    TakeOver,
+    /// The person gives the tab back.
+    GiveBack,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

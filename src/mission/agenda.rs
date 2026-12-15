@@ -57,6 +57,8 @@ pub enum Kind {
     Fact,
     /// The run stopped for the person's hand on the page.
     Handoff,
+    /// The person took the run's tab over; the run waits until they give it back.
+    TakenOver,
     /// A run that works.
     Working,
     /// The next run of a scheduled task.
@@ -217,6 +219,9 @@ fn of_mission(id: &str, mission: &MissionSnapshot) -> Option<Item> {
     let mut needs: Vec<(u64, Kind, &str)> = Vec::new();
     if let RunState::Handoff { message } = &mission.run {
         needs.push((mission.updated_ms, Kind::Handoff, message));
+    }
+    if mission.taken {
+        needs.push((mission.updated_ms, Kind::TakenOver, ""));
     }
     for ask in mission.asks.iter().filter(|ask| ask.state == AskState::Open) {
         let kind = match &ask.kind {
