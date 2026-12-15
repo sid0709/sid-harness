@@ -27,6 +27,8 @@ pub enum Pages<'a> {
     Map(&'a PageMap),
     /// The words of a page read as a document (`ReadPage::text`).
     Words(&'a str),
+    /// What a script of the run returned (`Session::script_answers`): no page, and so none the run shows at its end.
+    Answer(&'a str),
 }
 
 /// A page of the run and where it is.
@@ -46,6 +48,8 @@ pub struct Located {
     /// The line, with the lines beside it on the page.
     pub line: String,
     pub here: bool,
+    /// Whether it is in what a script returned rather than on a page.
+    pub script: bool,
     /// The share of the quote's words the line holds.
     pub share: f64,
 }
@@ -81,7 +85,7 @@ fn share_of(wanted: &BTreeSet<String>, have: &BTreeSet<String>) -> f64 {
 }
 
 /// The pages of the run a quote is looked for in, the one in view first, then the ledger of pages looked at, the pages read out
-/// of sight (the newest first) and the maps of the other tabs.
+/// of sight (the newest first) and the maps of the other tabs; then what the run's scripts returned (the newest first).
 pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> Vec<Seen<'a>> {
     let here_url = without_fragment(&obs.url).to_string();
     let mut out = vec![Seen { url: here_url.clone(), pages: Pages::Map(page), here: true }];
@@ -106,6 +110,9 @@ pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> V
         if Some(*number) != obs.tab_here() {
             kept(read, &mut out);
         }
+    }
+    for read in s.script_answers.iter().rev() {
+        out.push(Seen { url: read.url.clone(), pages: Pages::Answer(&read.text), here: false });
     }
     out
 }
@@ -168,10 +175,10 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near: Vec<String> = (at.saturating_sub(1)..=(at + 1).min(page.nodes.len() - 1)).map(|k| page.nodes[k].plain_line()).collect();
-                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, share });
+                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, script: false, share });
                 }
             }
-            Pages::Words(text) => {
+            Pages::Words(text) | Pages::Answer(text) => {
                 let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
                 for (at, line) in lines.iter().enumerate() {
                     let share = share_of(&wanted, &words_of(line));
@@ -179,7 +186,7 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near = lines[at.saturating_sub(1)..=(at + 1).min(lines.len() - 1)].join(" | ");
-                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, share });
+                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, script: matches!(source.pages, Pages::Answer(_)), share });
                 }
             }
         }

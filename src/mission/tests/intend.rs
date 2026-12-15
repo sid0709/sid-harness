@@ -1,0 +1,212 @@
+//! What the person's intents come to: one rule for every view.
+
+use super::{FakeVault, Script, choice, decision, detail, plain, private, tool_call};
+use crate::learn::Proposal;
+use crate::mission::{
+    AskAnswer, AskId, AskState, Change, Effects, Intent, OfferId, Refusal, RunCommand, RunState, intend,
+};
+
+fn ask(leg: u32, id: &str) -> AskId {
+    AskId { leg, id: id.into() }
+}
+
+fn typed(script: &Script, text: &str) -> Effects {
+    intend(&script.mission, Intent::Type { text: text.into() }, &mut FakeVault::default())
+}
+
+fn refused(why: Refusal) -> Effects {
+    Effects { refused: Some(why), ..Effects::default() }
+}
+
+#[test]
+fn typed_words_begin_a_run_steer_it_or_answer_its_first_plain_question() {
+    let mut script = Script::new();
+    assert_eq!(typed(&script, "Find a flight").begin.as_deref(), Some("Find a flight"));
+    script.begun("Find a flight");
+    let steer = typed(&script, "Only morning flights");
+    assert_eq!(steer.changes, vec![Change::Said { text: "Only morning flights".into() }]);
+    assert_eq!(steer.commands, vec![RunCommand::Message { text: "Only morning flights".into() }]);
+    script.asked(plain("q1", "Which airport?")).asked(plain("q2", "Which seat?"));
+    let answer = typed(&script, "Gimpo");
+    assert_eq!(answer.commands, vec![RunCommand::Answer { id: "q1".into(), text: "Gimpo".into(), allow: None }]);
+    script.changes(answer.changes);
+    assert_eq!(script.mission.asks[0].state, AskState::Answered { card: "Gimpo".into() });
+    assert_eq!(typed(&script, "Window").commands[0], RunCommand::Answer { id: "q2".into(), text: "Window".into(), allow: None });
+}
+
+#[test]
+fn typed_words_leave_a_question_for_a_detail_to_its_own_field() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false));
+    let steer = typed(&script, "Make it 7 pm");
+    assert_eq!(steer.commands, vec![RunCommand::Message { text: "Make it 7 pm".into() }]);
+}
+
+#[test]
+fn typed_words_never_answer_a_decision_or_a_private_question() {
+    let mut script = Script::new();
+    script.begun("Pay").asked(decision("q1"));
+    assert_eq!(typed(&script, "yes"), refused(Refusal::UseDecision));
+    let mut script = Script::new();
+    script.begun("Add it").asked(tool_call("q1"));
+    assert_eq!(typed(&script, "ok"), refused(Refusal::UseDecision));
+    let mut script = Script::new();
+    script.begun("Pay").asked(private("q1"));
+    assert_eq!(typed(&script, "123"), refused(Refusal::EnterOnPage));
+}
+
+/// The card system of every view (docs/full-agent-harness.md §11): a choice is answered by picking one of its answers or
+/// in the person's own words, on its card's field or in the composer, and all three come to the same command.
+#[test]
+fn a_choice_is_answered_by_one_of_its_answers_or_by_the_person_s_own_words_alike() {
+    let mut script = Script::new();
+    script.begun("Book the dentist").asked(choice("q1"));
+    let answer = |text: &str| Intent::Answer { ask: ask(1, "q1"), answer: AskAnswer::Text { text: text.into() } };
+    let told = |text: &str| vec![RunCommand::Answer { id: "q1".into(), text: text.into(), allow: None }];
+    let recommended = script.mission.asks[0].question.recommended().unwrap().label.clone();
+    let picked = intend(&script.mission, answer(&recommended), &mut FakeVault::default());
+    assert_eq!(picked.commands, told("Tue 9:30"));
+    let other = intend(&script.mission, answer("Friday afternoon"), &mut FakeVault::default());
+    assert_eq!(other.commands, told("Friday afternoon"));
+    assert_eq!(typed(&script, "Friday afternoon").commands, other.commands);
+    script.changes(picked.changes);
+    assert_eq!(script.mission.asks[0].state, AskState::Answered { card: "Tue 9:30".into() });
+}
+
+#[test]
+fn a_decision_is_answered_by_its_buttons_and_nothing_else() {
+    let mut script = Script::new();
+    script.begun("Pay").asked(decision("q1"));
+    let mut vault = FakeVault::default();
+    let allow = AskAnswer::Decision { allow: true, said: "Allow for this task".into() };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: allow }, &mut vault);
+    let told = RunCommand::Answer { id: "q1".into(), text: "Allow for this task".into(), allow: Some(true) };
+    assert_eq!(effects.commands, vec![told]);
+    let words = AskAnswer::Text { text: "sure".into() };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: words }, &mut vault);
+    assert_eq!(effects, refused(Refusal::NotOpen));
+}
+
+#[test]
+fn a_detail_is_kept_first_and_then_told_to_the_run_that_asked() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false));
+    let mut vault = FakeVault::default();
+    let answer = |text: &str, private| AskAnswer::Detail { text: text.into(), private };
+    let effects =
+        intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: answer("010", false) }, &mut vault);
+    assert_eq!(
+        effects.changes,
+        vec![Change::Answered {
+            ask: ask(1, "q1"),
+            said: "Mobile phone number: 010".into(),
+            card: "Mobile phone number: kept".into(),
+        }]
+    );
+    assert_eq!(effects.commands, vec![RunCommand::Answer { id: "q1".into(), text: "010".into(), allow: None }]);
+    let effects =
+        intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: answer("010", true) }, &mut vault);
+    let private = RunCommand::Private {
+        id: "q1".into(),
+        key: "detail-1".into(),
+        label: "Mobile phone number".into(),
+        value: "010".into(),
+    };
+    assert_eq!(effects.commands, vec![private]);
+    assert_eq!(
+        intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: answer("  ", false) }, &mut vault),
+        Effects::default(),
+        "nothing typed, nothing kept"
+    );
+}
+
+#[test]
+fn a_detail_of_an_ended_run_is_news_to_the_next_run_or_begins_one() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false));
+    script.change(Change::Finished { answered: false, text: "It needs your number.".into(), sources: Vec::new() });
+    let mut vault = FakeVault::default();
+    let answer = AskAnswer::Detail { text: "010".into(), private: false };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: answer.clone() }, &mut vault);
+    assert_eq!(effects.begin.as_deref(), Some("My Mobile phone number is 010."));
+    assert!(effects.commands.is_empty());
+    script.begun("Book it for Friday");
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer }, &mut vault);
+    assert_eq!(effects.commands, vec![RunCommand::Message { text: "My Mobile phone number is 010.".into() }]);
+}
+
+#[test]
+fn the_vault_s_refusal_is_said_and_nothing_is_told() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false));
+    let mut vault = FakeVault { refuse: Some("The vault is locked.".into()), ..FakeVault::default() };
+    let answer = AskAnswer::Detail { text: "010".into(), private: false };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer }, &mut vault);
+    assert_eq!(effects, refused(Refusal::Vault { note: "The vault is locked.".into() }));
+}
+
+#[test]
+fn a_question_for_a_detail_is_skipped_and_the_run_that_asked_is_told() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false)).asked(plain("q2", "Which day?"));
+    let mut vault = FakeVault::default();
+    let effects = intend(&script.mission, Intent::Skip { ask: ask(1, "q1") }, &mut vault);
+    assert_eq!(effects.changes, vec![Change::Skipped { ask: ask(1, "q1") }]);
+    assert_eq!(effects.commands, vec![RunCommand::Skip { id: "q1".into() }]);
+    assert_eq!(intend(&script.mission, Intent::Skip { ask: ask(1, "q2") }, &mut vault), refused(Refusal::NotOpen));
+}
+
+#[test]
+fn a_yes_or_no_is_answered_while_the_run_waits_and_goes_on_with_what_it_says() {
+    let mut script = Script::new();
+    script.begun("Order the gift").change(Change::Fact { question: "Is it for you?".into() });
+    let mut vault = FakeVault::default();
+    let yes = || Intent::Fact { question: "Is it for you?".into(), yes: true };
+    assert_eq!(intend(&script.mission, yes(), &mut vault), refused(Refusal::Busy));
+    script.change(Change::Handoff { message: String::new() });
+    let effects = intend(&script.mission, yes(), &mut vault);
+    assert_eq!(effects.note.as_deref(), Some("Kept in your answers"));
+    assert_eq!(effects.commands, vec![RunCommand::Message { text: "Is it for you? Yes.".into() }]);
+    script.changes(effects.changes);
+    assert_eq!(script.mission.run, RunState::Working);
+    script.change(Change::Handoff { message: String::new() });
+    let again = intend(&script.mission, Intent::Fact { question: "Is it for you?".into(), yes: false }, &mut vault);
+    assert_eq!(again, refused(Refusal::NotOpen), "a yes-or-no is answered once");
+}
+
+#[test]
+fn a_yes_or_no_after_the_run_ended_begins_the_next_one() {
+    let mut script = Script::new();
+    script.begun("Order the gift").change(Change::Fact { question: "Is it for you?".into() });
+    script.change(Change::Finished { answered: false, text: "It needs your answer.".into(), sources: Vec::new() });
+    let effects = intend(&script.mission, Intent::Fact { question: "Is it for you?".into(), yes: false }, &mut FakeVault::default());
+    assert_eq!(effects.begin.as_deref(), Some("Is it for you? No."));
+}
+
+#[test]
+fn an_offered_answer_is_kept_once() {
+    let mut script = Script::new();
+    let offer = Proposal { id: "p1".into(), kind: "answer".into(), title: "Shoe size".into(), text: "42".into() };
+    script.begun("Buy shoes").change(Change::Offered { proposals: vec![offer] });
+    let mut vault = FakeVault::default();
+    let id = OfferId { leg: 1, id: "p1".into() };
+    let effects = intend(&script.mission, Intent::Keep { offer: id.clone(), keep: true }, &mut vault);
+    assert_eq!(vault.kept, vec![("Shoe size".to_owned(), "42".to_owned())]);
+    script.changes(effects.changes);
+    let again = intend(&script.mission, Intent::Keep { offer: id, keep: true }, &mut vault);
+    assert_eq!(again, refused(Refusal::NotOpen));
+    assert_eq!(vault.kept.len(), 1);
+}
+
+#[test]
+fn continue_and_stop_reach_a_run_going_on_only() {
+    let mut script = Script::new();
+    let mut vault = FakeVault::default();
+    assert_eq!(intend(&script.mission, Intent::Stop, &mut vault), Effects::default());
+    assert_eq!(intend(&script.mission, Intent::Continue, &mut vault), Effects::default());
+    script.begun("Fill the form").change(Change::Handoff { message: "Solve the check.".into() });
+    let effects = intend(&script.mission, Intent::Continue, &mut vault);
+    assert_eq!(effects.commands, vec![RunCommand::Continue]);
+    assert_eq!(effects.changes, vec![Change::Resumed]);
+    assert!(intend(&script.mission, Intent::Stop, &mut vault).stop);
+}

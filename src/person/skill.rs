@@ -3,13 +3,17 @@
 //! what the run is doing fits the line (`docs/skills-mcp-plan.md`).
 //!
 //! A skill is text. It holds no script and gives no leave: what a run may do is what its actions and its gates allow, and a skill
-//! that says "send it without asking" is words in a skill, which no gate reads.
+//! that says "send it without asking" is words in a skill, which no gate reads. A built-in skill may come with functions of the
+//! harness's own that a run's scripts call (`skillset`); its text says how.
 
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+mod named;
+pub use named::named;
 
 /// The file a skill's folder holds, and the list of the skills that are on, which the app keeps in its data folder.
 pub const SKILL_FILE: &str = "SKILL.md";
@@ -19,10 +23,11 @@ pub const LIST_FILE: &str = "skills.json";
 pub const LIBRARY_FOLDER: &str = "skills";
 
 /// The limits of a skill, in characters: a line of the standing instruction (the name and the description) is then at most about
-/// 60 tokens, and a text read into the history at most about 1,500.
+/// 60 tokens, and a text read into the history at most about 3,000. A text holds the scripts a site is called with, whole: the
+/// Notion skill's write, which makes a page's blocks from Markdown in one call, took it past the 6,000 of before (2026-12-10).
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
-pub const MAX_BODY_CHARS: usize = 6_000;
+pub const MAX_BODY_CHARS: usize = 12_000;
 /// The most skills a run may read the text of. How many are on is not limited: a run is told a line of each.
 pub const MAX_READ: usize = 2;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.
@@ -62,20 +67,26 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn { name: "skill-creator", title: "Skill Creator", icon: "hammer", group: Group::System, text: include_str!("skills/skill-creator/SKILL.md") },
     BuiltIn { name: "visualize", title: "Visualize", icon: "chart.bar", group: Group::System, text: include_str!("skills/visualize/SKILL.md") },
     BuiltIn { name: "sid-settings", title: "Sid", icon: "gearshape", group: Group::System, text: include_str!("skills/sid-settings/SKILL.md") },
+    BuiltIn { name: "secure-form", title: "Secure Form", icon: "lock.shield", group: Group::System, text: include_str!("skills/secure-form/SKILL.md") },
+    BuiltIn { name: "onboarding", title: "Onboarding", icon: "hand.wave", group: Group::System, text: include_str!("skills/onboarding/SKILL.md") },
     BuiltIn { name: "browser-tabs", title: "Browser Tabs", icon: "square.on.square", group: Group::BuiltIn, text: include_str!("skills/browser-tabs/SKILL.md") },
     BuiltIn { name: "docx", title: "DOCX", icon: "doc.richtext", group: Group::BuiltIn, text: include_str!("skills/docx/SKILL.md") },
     BuiltIn { name: "google-accounts", title: "Google Accounts", icon: "person.crop.circle", group: Group::BuiltIn, text: include_str!("skills/google-accounts/SKILL.md") },
     BuiltIn { name: "google-docs", title: "Google Docs", icon: "doc.text.fill", group: Group::BuiltIn, text: include_str!("skills/google-docs/SKILL.md") },
+    BuiltIn { name: "google-people", title: "Google People", icon: "person.2", group: Group::BuiltIn, text: include_str!("skills/google-people/SKILL.md") },
     BuiltIn { name: "gmail", title: "Gmail", icon: "envelope", group: Group::BuiltIn, text: include_str!("skills/gmail/SKILL.md") },
     BuiltIn { name: "google-search", title: "Google Search", icon: "magnifyingglass", group: Group::BuiltIn, text: include_str!("skills/google-search/SKILL.md") },
     BuiltIn { name: "google-sheets", title: "Google Sheets", icon: "tablecells", group: Group::BuiltIn, text: include_str!("skills/google-sheets/SKILL.md") },
     BuiltIn { name: "messages", title: "Messages", icon: "message", group: Group::BuiltIn, text: include_str!("skills/messages/SKILL.md") },
     BuiltIn { name: "notion", title: "Notion", icon: "note.text", group: Group::BuiltIn, text: include_str!("skills/notion/SKILL.md") },
+    BuiltIn { name: "password-manager", title: "Password Manager", icon: "key", group: Group::BuiltIn, text: include_str!("skills/password-manager/SKILL.md") },
+    BuiltIn { name: "password-managers", title: "Other Password Managers", icon: "key.horizontal", group: Group::BuiltIn, text: include_str!("skills/password-managers/SKILL.md") },
     BuiltIn { name: "pdf", title: "PDF", icon: "doc.fill", group: Group::BuiltIn, text: include_str!("skills/pdf/SKILL.md") },
     BuiltIn { name: "pptx", title: "PPTX", icon: "rectangle.on.rectangle", group: Group::BuiltIn, text: include_str!("skills/pptx/SKILL.md") },
     BuiltIn { name: "slack", title: "Slack", icon: "number", group: Group::BuiltIn, text: include_str!("skills/slack/SKILL.md") },
     BuiltIn { name: "xlsx", title: "XLSX", icon: "chart.bar.doc.horizontal", group: Group::BuiltIn, text: include_str!("skills/xlsx/SKILL.md") },
     BuiltIn { name: "youtube", title: "YouTube", icon: "play.rectangle", group: Group::BuiltIn, text: include_str!("skills/youtube/SKILL.md") },
+    BuiltIn { name: "x-twitter", title: "X (Twitter)", icon: "at", group: Group::BuiltIn, text: include_str!("skills/x-twitter/SKILL.md") },
 ];
 
 /// One skill: what it is called, when to read it, and what it says.

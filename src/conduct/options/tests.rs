@@ -1,0 +1,123 @@
+//! The run's options as the harness reads them, on clients that ask no provider.
+
+use std::{sync::Arc, time::Duration};
+
+use zeroize::Zeroizing;
+
+use super::*;
+use crate::{
+    openrouter::UreqTransport,
+    task::{Autonomy, Mode},
+    testing::Replying,
+};
+
+/// Clients that make models which reply at once, and ask no provider.
+struct Fixed {
+    openrouter: bool,
+}
+
+impl Clients for Fixed {
+    fn client(&self, model: &str) -> Box<dyn Model + Send + Sync> {
+        Replying::new(model).0
+    }
+    fn driver(&self, model: &str) -> Box<dyn Model + Send + Sync> {
+        Replying::new(model).0
+    }
+    fn summarizer(&self, model: &str, _timeout: Duration) -> Box<dyn Model + Send + Sync> {
+        Replying::new(model).0
+    }
+    fn keyed(&self, model: &str, effort: &str) -> OpenRouter {
+        OpenRouter::new("key", model, "https://openrouter.ai/api/v1", effort, Box::new(UreqTransport::default()))
+    }
+    fn openrouter(&self) -> bool {
+        self.openrouter
+    }
+    fn decisions(&self, model: &str) -> Decisions {
+        Decisions::new(self.openrouter, Zeroizing::new("key".into()), model)
+    }
+    fn decider(&self, model: &str) -> Box<dyn Decider + Send + Sync> {
+        Box::new(self.decisions(model))
+    }
+    fn router(&self, model: &str) -> Box<dyn Decider + Send + Sync> {
+        Box::new(self.decisions(model).routing())
+    }
+    fn drawer(&self) -> Result<Drawer, String> {
+        Err("no model draws here".into())
+    }
+}
+
+fn options(openrouter: bool, models: Models) -> RunOptions {
+    RunOptions {
+        clients: Arc::new(Fixed { openrouter }),
+        models,
+        read_only: false,
+        decides: false,
+        mode: Mode::default(),
+        language: String::new(),
+        download_folder: None,
+        profile: Profile::new(DEFAULT_FACTS),
+        resources: Vec::new(),
+        skills: Vec::new(),
+        unattended: None,
+    }
+}
+
+fn models(depth: Depth) -> Models {
+    Models {
+        driving: "driving".into(),
+        quick: Some("quick".into()),
+        deep: Some("deep".into()),
+        depth,
+        decider: "decider".into(),
+        ..Models::default()
+    }
+}
+
+#[test]
+fn words_are_answered_by_the_model_of_the_depth_chosen_and_the_router_is_asked_only_when_it_may_choose() {
+    assert_eq!(options(true, models(Depth::Quick)).answering(None), Some("quick"));
+    assert_eq!(options(true, models(Depth::Deep)).answering(None), Some("deep"));
+    assert_eq!(options(true, models(Depth::Auto)).answering(None), Some("quick"));
+    assert!(options(true, models(Depth::Auto)).asks_depth());
+    assert!(!options(true, models(Depth::Quick)).asks_depth());
+    let neither = Models { quick: None, deep: None, ..models(Depth::Auto) };
+    assert!(!options(true, neither).asks_depth());
+    // A reader is the planning model when one is chosen, else the driving one.
+    let planned = Models { planning: Some("planning".into()), ..models(Depth::Auto) };
+    assert_eq!(options(true, planned).reader(), "planning");
+    assert_eq!(options(true, models(Depth::Auto)).reader(), "driving");
+}
+
+#[test]
+fn the_web_search_is_openrouters_and_a_scheduled_run_starts_on_its_first_site() {
+    let searching = options(true, models(Depth::Auto)).search().expect("OpenRouter searches");
+    assert_eq!(searching.name(), SEARCH_MODEL);
+    let chosen = Models { search: Some("another/search".into()), ..models(Depth::Auto) };
+    assert_eq!(options(true, chosen).search().expect("OpenRouter searches").name(), "another/search");
+    assert!(options(false, models(Depth::Auto)).search().is_none());
+    let unattended = Unattended {
+        sites: vec!["example.org".into(), "example.net".into()],
+        limits: Limits::default(),
+        start_page: None,
+    };
+    let task = options(true, models(Depth::Auto)).task_unattended("Read the news", &unattended);
+    assert_eq!(task.start_url.as_deref(), Some("https://example.org/"));
+    assert_eq!(task.persistence.max_steps, Limits::default().max_steps);
+    assert!(task.site_notes.iter().any(|note| note == "The task may use only these sites: example.org, example.net."));
+}
+
+#[test]
+fn a_read_only_run_pastes_nothing_and_says_so_and_a_run_handed_the_decisions_decides() {
+    let mut reading = options(true, models(Depth::Auto));
+    reading.read_only = true;
+    reading.decides = true;
+    let task = reading.task("Read this page", Vec::new());
+    assert!(!task.browser.paste);
+    assert!(task.site_notes.iter().any(|note| note == READ_ONLY_NOTE));
+    assert_ne!(task.autonomy, Autonomy::Auto, "read only wins over handing the decisions over");
+    let mut deciding = options(true, models(Depth::Auto));
+    deciding.decides = true;
+    let task = deciding.task("Book a table", Vec::new());
+    assert!(task.browser.paste);
+    assert_eq!(task.autonomy, Autonomy::Auto);
+}

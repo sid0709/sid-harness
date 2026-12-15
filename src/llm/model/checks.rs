@@ -18,6 +18,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
     let mut tab_action: Option<usize> = None;
     let mut mail_action: Option<usize> = None;
     let mut fresh_look = None;
+    // Whether every action from the first that waits for its result on is a read out of sight: reads that follow it go with it. A run
+    // of 2026-12-10 had a script's read of Notion and the store's pages planned together, and the pages were left for another step.
+    let mut reads_only = false;
     for (i, input) in raw.into_iter().enumerate() {
         let n = i + 1;
         if let Some(first) = tab_action {
@@ -101,8 +104,12 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
                 continue;
             }
         };
-        if let Some(first) = fresh_look {
+        if let Some(first) = fresh_look
+            && !(reads_only && kind.out_of_sight())
+        {
             dropped.push(format!("action {n} ({}): wait for the result of action {first} before planning the next action", input.kind));
+            // What the model planned after an action that does not go out was planned on top of it.
+            reads_only = false;
             continue;
         }
         let mut action = Action::new(format!("s{step}a{n}"), kind);
@@ -138,8 +145,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         if action.kind.is_mail() {
             mail_action = Some(n);
         }
-        if action.kind.needs_fresh_look() {
+        if action.kind.needs_fresh_look() && fresh_look.is_none() {
             fresh_look = Some(n);
+            reads_only = action.kind.out_of_sight();
         }
         valid.push(action);
     }

@@ -44,6 +44,19 @@ pub struct Proposal {
     pub text: String,
 }
 
+/// The answers of a run's proposals that can be kept, each with its title and its words trimmed.
+pub fn keepable(proposals: Vec<Proposal>) -> Vec<Proposal> {
+    proposals
+        .into_iter()
+        .filter(|proposal| matches!(proposal.kind.as_str(), "" | "answer"))
+        .filter_map(|mut proposal| {
+            proposal.text = proposal.text.trim().to_owned();
+            proposal.title = proposal.title.trim().to_owned();
+            (!proposal.text.is_empty()).then_some(proposal)
+        })
+        .collect()
+}
+
 /// The free-text answers a run typed that its vault does not have, redacted texts left out.
 pub fn candidates(ledger: &[Filled], vault: &Vault) -> Vec<Proposal> {
     let answers: Vec<String> = vault.answers.iter().map(|answer| squash(&answer.text)).filter(|text| !text.is_empty()).collect();

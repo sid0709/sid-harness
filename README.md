@@ -4,7 +4,7 @@ A Rust browser-agent library extracted from [Sid Browser 2.75.1](https://github.
 
 ## Quick start
 
-Three integration tests use installed Chromium to read a price, follow a link, and submit a form. They require Node.js and Chrome and use a scripted model.
+Four integration tests use installed Chrome to read a price, follow a link, submit a form, and read two pages out of sight. They require Node.js and Chrome and use a scripted model. The run's browser in them is the harness's own (`browse::Tab`, with its page script); Chrome, through Playwright, is only the platform's page (`tests/chromium.rs`), as CEF is in Sid's app.
 
 ```sh
 npm ci --prefix tests/browser

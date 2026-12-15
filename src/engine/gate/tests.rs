@@ -29,10 +29,10 @@ fn a_done_that_leaves_a_requirement_unmet_is_sent_back_naming_it_then_stands_wit
     assert_eq!(second.answer.as_deref(), Some("The form was sent."));
     let text = seen.lock().unwrap()[1].clone();
     let note = text.lines().find(|line| line.contains("You reported done")).unwrap_or_default().to_string();
-    assert!(note.contains("these requirements are not met yet: \"with the person's name\" (20% sure it is met)."), "{note}");
+    assert!(note.contains("these requirements are not met yet: \"with the person's name\" (20% sure it is met): the result or the answer leaves out part of it, or says it is unknown or not confirmed."), "{note}");
     assert!(!note.contains("\"the form sent\""), "a requirement that is met is not named: {note}");
     // What the check found is listed with the look after it, the met one too.
-    assert!(text.contains("- met: \"the form sent\"\n- not met yet: \"with the person's name\" (20% sure it is met)\n"), "{text}");
+    assert!(text.contains("- met: \"the form sent\"\n- not met yet: \"with the person's name\" (20% sure it is met): the result or the answer leaves out part of it, or says it is unknown or not confirmed\n"), "{text}");
     {
         let asked = questions.lock().unwrap();
         assert_eq!(asked.iter().filter(|q| q.starts_with("The request asks for this:")).count(), 4, "two questions at each of two dones: {asked:?}");
@@ -62,7 +62,7 @@ fn a_requirement_only_not_confirmed_lets_the_first_done_stand_named_beside_the_a
     let first = agent.step(&id, look(false, &[])).unwrap();
     assert_eq!(first.status, Status::Done);
     assert!(first.message.contains("Not confirmed on the page: \"the other page not opened\"."), "{:?}", first.message);
-    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("Does what is shown speak against this")).count(), 1);
+    assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("What, of what is shown, speaks against this")).count(), 1);
     let words = "The person's request, in their own words: \"write the page, and do not open the other page\"";
     assert!(states.lock().unwrap().iter().any(|(_, text)| text.contains(words)));
 }

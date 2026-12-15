@@ -1,0 +1,410 @@
+use std::{
+    collections::HashSet,
+    sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError},
+    time::Duration,
+};
+
+use crate::{
+    action::Action,
+    lookup::Draft,
+    observe::Observation,
+    ports::ToolPort,
+    run::{Agent, Status, Step, StepError},
+    task::StopReason,
+};
+
+use crate::words::{phrase, t};
+
+use super::{DraftPage, Journey, RunBrowser, watch::run_failure};
+use crate::mission::{RunCommand, Told};
+
+/// How long a page the closing actions went to is given to draw before the screen is looked at.
+const CLOSING_SETTLE: Duration = Duration::from_millis(700);
+/// How long a run waits for the answer to its question for a detail of the person's, once nothing
+/// else is left: then it ends for the detail.
+const ANSWER_WAIT: Duration = Duration::from_secs(900);
+
+/// The questions the run waits on an answer to.
+#[derive(Default)]
+struct Asked {
+    /// Those whose answers decide whether something is done.
+    permissions: HashSet<String>,
+    /// The one that waits to let a tool run.
+    tool: Option<String>,
+}
+
+pub fn run(
+    agent: &Agent,
+    id: &str,
+    browser: &mut dyn RunBrowser,
+    commands: &Receiver<RunCommand>,
+    tools: &dyn ToolPort,
+    journey: &mut Journey,
+) -> Result<String, String> {
+    let mut results = Vec::new();
+    let mut survey = false;
+    let mut focus = Vec::new();
+    let mut asked = Asked::default();
+    let mut offered = HashSet::new();
+    let mut plan = None;
+    loop {
+        browser.check()?;
+        while let Ok(command) = commands.try_recv() {
+            apply(agent, id, command, &mut asked, tools, browser, journey)?;
+        }
+        // The request, read while the run went on, is told to the run when it is read; the question for what it writes comes with it.
+        if let Some(offer) = journey.apply_sheet(agent, id, tools) {
+            browser.tell(Told::Question(offer));
+        }
+        browser.focus_survey(focus.clone());
+        let mut observation = match browser.observe(survey) {
+            Ok(observation) => observation,
+            Err(error) => {
+                browser.check()?;
+                browser.release_pickers();
+                browser.hide_cursor();
+                journey.waiting = Some(error.message.clone());
+                browser.tell(Told::Paused(error.message));
+                let command = commands.recv().map_err(|_| "Stopped.".to_owned())?;
+                journey.waiting = None;
+                browser.tell(Told::Resumed);
+                apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                continue;
+            }
+        };
+        observation.results = std::mem::take(&mut results);
+        journey.page = (observation.url.clone(), observation.title.clone());
+        // A draft from the web search ends the run when the page holds it, with no call to the
+        // driving model.
+        let checked = match journey.draft_for_look() {
+            (Some(draft), first) => {
+                check_draft(agent, id, browser, &mut observation, &draft, first, journey)?
+            }
+            (None, _) => None,
+        };
+        let mut step = match checked {
+            Some(step) => {
+                journey.checked_draft = true;
+                step
+            }
+            None => agent
+                .step(id, observation)
+                .map_err(|error| run_failure(&error))?,
+        };
+        browser.check()?;
+        // A scheduled run has a number of tokens to use, summed over its steps.
+        if let Some(left) = &mut journey.tokens_left {
+            *left = left.saturating_sub(step.usage.input_tokens + step.usage.output_tokens);
+            if *left == 0 {
+                return Err(t("The task used up the tokens a scheduled task may use.").into());
+            }
+        }
+        if !step.resource_events.is_empty() {
+            browser.tell(Told::Resources(std::mem::take(
+                &mut step.resource_events,
+            )));
+        }
+        if let Some(milestones) = step.milestones.take()
+            && plan.as_ref() != Some(&milestones)
+        {
+            plan = Some(milestones.clone());
+            browser.tell(Told::Plan(milestones));
+        }
+        if step.status == Status::Working && !step.message.trim().is_empty() {
+            browser.tell(Told::Progress(step.message.clone()));
+        }
+        if step.waiting_for_tool
+            && let Some(question) = step.questions.iter().find(|question| question.tool)
+            && agent
+                .resolve_approved_read(id, &question.id, tools, |event| {
+                    browser.tell(Told::Resources(vec![event.clone()]));
+                })
+                .map_err(|error| error.to_string())?
+        {
+            continue;
+        }
+        for question in step.questions.iter().filter(|q| q.answer.is_none()) {
+            if question.tool {
+                asked.tool = Some(question.id.clone());
+            }
+            if question.needs_decision() {
+                asked.permissions.insert(question.id.clone());
+            }
+            browser.tell(Told::Question(question.clone()));
+        }
+        match step.status {
+            Status::Done | Status::Stuck => {
+                close(agent, id, browser, &step.actions, journey);
+                let message = closing_message(&step);
+                let done = step.status == Status::Done;
+                if done {
+                    offer(agent, id, browser, &mut offered);
+                }
+                journey.last = Some(step);
+                return if done { Ok(message) } else { Err(message) };
+            }
+            Status::Working | Status::NeedPerson => {}
+        }
+        if step.status == Status::Working && !step.waiting_for_tool {
+            // An instruction arriving during a model call takes priority over its pending batch.
+            match commands.try_recv() {
+                Ok(command) => {
+                    apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                    continue;
+                }
+                Err(TryRecvError::Disconnected) => return Err("Stopped.".into()),
+                Err(TryRecvError::Empty) => {}
+            }
+            results = browser.act(&step.actions).map_err(|error| error.message)?;
+        }
+        if let Some(question) = &step.awaiting {
+            // Nothing else is left to do: nothing happens on the page until something comes
+            // from the person, or none comes in time and the run ends for the detail.
+            browser.release_pickers();
+            browser.hide_cursor();
+            journey.waiting = Some(step.message.clone());
+            browser.tell(Told::Awaiting(question.clone()));
+            let command = match commands.recv_timeout(ANSWER_WAIT) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return Err("Stopped.".into()),
+            };
+            journey.waiting = None;
+            browser.tell(Told::Resumed);
+            match command {
+                Some(command) => {
+                    apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                }
+                None => agent.stop_waiting(id).map_err(|error| error.to_string())?,
+            }
+        } else if step.status == Status::NeedPerson
+            || step.waiting_for_tool
+            || step.hand.is_some()
+            || (!asked.permissions.is_empty() && step.actions.is_empty())
+        {
+            browser.release_pickers();
+            browser.hide_cursor();
+            let message = step
+                .hand
+                .as_ref()
+                .or(step.stop.as_ref())
+                .map(|stop| {
+                    [stop.problem.as_str(), &stop.action]
+                        .join(" ")
+                        .trim()
+                        .to_owned()
+                })
+                .filter(|text| !text.is_empty())
+                .unwrap_or_else(|| step.message.clone());
+            journey.waiting = Some(message.clone());
+            let stopped = step.status == Status::NeedPerson;
+            if stopped {
+                offer(agent, id, browser, &mut offered);
+            }
+            browser.tell(Told::Paused(message));
+            if let Some(question) = stopped_on_fact(&step) {
+                browser.tell(Told::Fact(question));
+            }
+            let command = loop {
+                match commands.recv().map_err(|_| "Stopped.".to_owned())? {
+                    // A detail left unanswered while the run is stopped changes nothing yet:
+                    // it goes on once the person says so.
+                    RunCommand::Skip { id: question } if stopped => {
+                        agent
+                            .decline(id, &question)
+                            .map_err(|error| error.to_string())?;
+                    }
+                    command => break command,
+                }
+            };
+            journey.waiting = None;
+            browser.tell(Told::Resumed);
+            if stopped {
+                agent.resume(id).map_err(|error| error.to_string())?;
+            }
+            apply(agent, id, command, &mut asked, tools, browser, journey)?;
+        } else if step.actions.is_empty() {
+            browser.wait(Duration::from_millis(180))?;
+        }
+        survey = step.survey;
+        focus = step.survey_focus;
+    }
+}
+
+/// Checks the search's draft on the page looked at. On the first look a draft the page does not
+/// hold gets a second chance: on the page it came from, when the run may go there, or on this page
+/// looked at again.
+fn check_draft(
+    agent: &Agent,
+    id: &str,
+    browser: &mut dyn RunBrowser,
+    observation: &mut Observation,
+    draft: &Draft,
+    first: bool,
+    journey: &mut Journey,
+) -> Result<Option<Step>, String> {
+    let failed = |error: StepError| phrase("The draft could not be checked: {}", &[&error]);
+    let ended = agent
+        .check_draft(id, observation, draft, !first)
+        .map_err(failed)?;
+    if ended.is_some() || !first {
+        return Ok(ended);
+    }
+    let results = std::mem::take(&mut observation.results);
+    match journey.may_open(&observation.url, &draft.url) {
+        DraftPage::Shown => {
+            *observation = browser.observe(false).map_err(|error| error.message)?;
+        }
+        DraftPage::Open => {
+            browser.open(&draft.url).map_err(|error| {
+                phrase("The page of the draft could not be opened: {}", &[&error])
+            })?;
+            *observation = browser.observe(false).map_err(|error| error.message)?;
+        }
+        DraftPage::Elsewhere => {}
+    }
+    observation.results = results;
+    journey.page = (observation.url.clone(), observation.title.clone());
+    agent
+        .check_draft(id, observation, draft, true)
+        .map_err(failed)
+}
+
+/// Does what a finished run still does on the page, such as a scroll to the line the answer was
+/// read from, then looks once at the screen that leaves, which the run's folder keeps.
+fn close(
+    agent: &Agent,
+    id: &str,
+    browser: &mut dyn RunBrowser,
+    actions: &[Action],
+    journey: &mut Journey,
+) {
+    for action in actions {
+        if browser.act(std::slice::from_ref(action)).is_err() {
+            return;
+        }
+    }
+    if browser.wait(CLOSING_SETTLE).is_ok()
+        && let Ok(look) = browser.observe(false)
+    {
+        agent.record_closing(id, &look.screenshot, &look.url, &look.title);
+        journey.page = (look.url, look.title);
+    }
+    browser.hide_cursor();
+}
+
+/// Offers the person, once each, the answers the run typed that their vault does not have.
+fn offer(agent: &Agent, id: &str, browser: &dyn RunBrowser, offered: &mut HashSet<(String, String)>) {
+    let new: Vec<_> = crate::learn::keepable(agent.proposals(id))
+        .into_iter()
+        .filter(|proposal| offered.insert((proposal.title.clone(), proposal.text.clone())))
+        .collect();
+    if !new.is_empty() {
+        browser.tell(Told::Proposals(new));
+    }
+}
+
+/// The yes-or-no question about the person a run stopped on, when it stopped for a detail the
+/// vault does not have and asked it with no card of its own: it is answered with a button.
+fn stopped_on_fact(step: &Step) -> Option<String> {
+    if step.status != Status::NeedPerson || step.stop.as_ref()?.reason != StopReason::MissingDetail
+    {
+        return None;
+    }
+    let open = step
+        .report
+        .as_ref()?
+        .questions
+        .iter()
+        .rev()
+        .find(|question| question.answer.is_none())?;
+    (open.about.is_empty() && crate::run::is_yes_no(&open.text)).then(|| open.text.clone())
+}
+
+/// What the person is told as the run ends.
+fn closing_message(step: &Step) -> String {
+    step.answer
+        .clone()
+        .filter(|answer| !answer.trim().is_empty())
+        .or_else(|| {
+            step.stop.as_ref().map(|stop| {
+                [stop.problem.as_str(), &stop.action]
+                    .join(" ")
+                    .trim()
+                    .to_owned()
+            })
+        })
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| {
+            if !step.message.trim().is_empty() {
+                step.message.clone()
+            } else if step.status == Status::Done {
+                t("Done.").into()
+            } else {
+                t("Sid could not continue.").into()
+            }
+        })
+}
+
+fn apply(
+    agent: &Agent,
+    id: &str,
+    command: RunCommand,
+    asked: &mut Asked,
+    tools: &dyn ToolPort,
+    browser: &dyn RunBrowser,
+    journey: &Journey,
+) -> Result<(), String> {
+    match command {
+        RunCommand::Message { text } => {
+            journey.said(&text);
+            agent.say(id, &text)
+        }
+        RunCommand::Answer {
+            id: question,
+            text,
+            allow,
+        } => {
+            if let Some(allow) = allow {
+                asked.permissions.remove(&question);
+                if asked.tool.as_deref() == Some(&question) {
+                    asked.tool = None;
+                    browser.check()?;
+                    return agent
+                        .resolve_tool(id, &question, allow, tools, |event| {
+                            browser.tell(Told::Resources(vec![event.clone()]));
+                        })
+                        .map_err(|error| error.to_string());
+                }
+            }
+            let heard = agent.answer_decided(id, &question, &text, allow);
+            if heard.is_ok() {
+                for line in journey.keep_grants(agent, id) {
+                    browser.tell(Told::Note {
+                        text: line,
+                        detail: String::new(),
+                    });
+                }
+            }
+            heard
+        }
+        RunCommand::Skip { id: question } => {
+            asked.permissions.remove(&question);
+            agent.decline(id, &question)
+        }
+        RunCommand::Private {
+            id: question,
+            key,
+            label,
+            value,
+        } => {
+            browser.keep_secret(&key, &value);
+            agent.answer_private(id, &question, &key, &label)
+        }
+        RunCommand::Continue => agent.say(
+            id,
+            "I’m ready for you to continue. Check the page as it is now.",
+        ),
+    }
+    .map_err(|error| error.to_string())
+}

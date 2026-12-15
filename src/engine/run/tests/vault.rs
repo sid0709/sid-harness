@@ -255,6 +255,24 @@ fn a_skill_is_read_with_the_next_look_costs_no_wait_and_is_reported() {
     assert_eq!(agent.report(&id).unwrap().skills, vec!["captcha"]);
 }
 
+/// A skill the request names comes with the first look, with no step spent asking for it; one it does not name waits to be asked for.
+#[test]
+fn a_skill_the_request_names_comes_with_the_first_look_and_is_reported() {
+    let reply = r#"{"status":"working","message":"Reading.","actions":[]}"#;
+    let (model, calls) = crate::testing::Recording::new(reply);
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+    let mut task = Task::new("Can you read the team wiki page in my Notion workspace?");
+    task.skills = ["notion", "google-docs"].into_iter().map(|name| crate::skill::built_in(name).unwrap()).collect();
+    let id = agent.start(task, Profile::default());
+    agent.step(&id, look()).unwrap();
+    let calls = calls.lock().unwrap();
+    let told = &calls[0].last().unwrap().text;
+    assert!(told.contains("The skill \"notion\", as the person gave it."), "{told}");
+    assert!(!told.contains("The skill \"google-docs\""), "{told}");
+    drop(calls);
+    assert_eq!(agent.report(&id).unwrap().skills, vec!["notion"]);
+}
+
 /// The model stops for a check that they are human.
 const STOPS_FOR_A_CHECK: &str = r#"{"status":"need_person","message":"A check that I am a person is in the way.","stop":{"reason":"captcha","problem":"A box to tick.","action":"Tick it."},"actions":[]}"#;
 

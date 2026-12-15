@@ -2,6 +2,15 @@ use super::*;
 
 /// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
 /// point of the node the action targets, in place of any point the model wrote.
+/// Whether `kind` names an action the harness sends (`fill`): for an action the model asked for as a connected tool
+/// (`run::misfiled`).
+pub fn is_action_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "back" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+    )
+}
+
 pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
     let point = |input: &RawAction| -> Result<(f64, f64), String> {
         match aimed {
@@ -213,6 +222,35 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             Kind::ReadDocument { url }
         }
         "back" => Kind::Back,
+        "forward" => Kind::Forward,
+        "reload" => Kind::Reload { hard: input.hard.unwrap_or(false) },
+        "stop" => Kind::Stop,
+        "find" => {
+            let text = input.text.clone().unwrap_or_default();
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                return Err("there is no text to find".to_string());
+            }
+            if text.chars().count() > MAX_LABEL_CHARS {
+                return Err(format!("the text to find is longer than {MAX_LABEL_CHARS} characters"));
+            }
+            Kind::Find { text, next: input.next.unwrap_or(false) }
+        }
+        "eval" => {
+            let source = input.source.clone().unwrap_or_default();
+            if source.trim().is_empty() {
+                return Err("eval needs a script".to_string());
+            }
+            // A script that only calls skills' functions needs no origin of its own.
+            let given = input.origin.as_deref().map(str::trim).unwrap_or("");
+            let origin = if given.is_empty() && !crate::skillset::used_in(&source).is_empty() {
+                String::new()
+            } else {
+                crate::repl::parse_origin(given).ok_or_else(|| "eval needs an origin that is https://host with no path, unless it only calls a skill's functions".to_string())?
+            };
+            // Leave to change things is the person's to give, never the model's; which skills the script is given is the harness's.
+            Kind::Eval { origin, source, write: false, skills: Vec::new(), allowed: Vec::new() }
+        }
         "switch_tab" => Kind::SwitchTab { tab: input.tab.ok_or_else(|| "switch_tab needs the number of a tab from the list of tabs".to_string())? },
         "new_tab" => {
             let url = input.url.as_deref().unwrap_or("").trim().to_string();

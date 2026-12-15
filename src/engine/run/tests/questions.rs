@@ -139,3 +139,52 @@ impl crate::ports::Decider for LoadingWhile {
         "loading-while"
     }
 }
+
+/// The question the model writes, made fit for the person's cards: the run's own few answers (at most four, no label
+/// twice, one recommended at most, the first), and why. Answers written as plain strings, as before 2026-12-15, still read.
+#[test]
+fn a_choice_offers_a_few_answers_one_recommended_with_why_and_plain_answers_still_read() {
+    let first = |reply: &str| {
+        let (model, _) = crate::testing::Replying::new(reply);
+        let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+        let id = agent.start(Task::new("book the dentist"), Profile::default());
+        agent.step(&id, look()).unwrap().questions.remove(0)
+    };
+    let reply = r#"{"status":"working","message":"","question":{"text":"Which slot should I book?","why":"  Tuesday is the earliest morning slot. ","about":null,"options":[{"label":" Tue 9:30 ","detail":"The first morning slot","recommended":true},{"label":"Thu 10:00","detail":null,"recommended":true},{"label":"tue 9:30","detail":null,"recommended":null},{"label":" ","detail":"nothing","recommended":null},{"label":"Fri 8:00","detail":null,"recommended":null},{"label":"Sat 11:00","detail":null,"recommended":null},{"label":"Mon 9:00","detail":null,"recommended":null}],"private":null},"actions":[{"kind":"wait","ms":100}]}"#;
+    let question = first(reply);
+    let labels: Vec<&str> = question.options.iter().map(|choice| choice.label.as_str()).collect();
+    assert_eq!(labels, ["Tue 9:30", "Thu 10:00", "Fri 8:00", "Sat 11:00"]);
+    assert_eq!(question.options.iter().filter(|choice| choice.recommended).count(), 1);
+    assert_eq!(question.recommended().unwrap().detail, "The first morning slot");
+    assert_eq!(question.why, "Tuesday is the earliest morning slot.");
+    let plain = r#"{"status":"working","message":"","question":{"text":"Which colour?","about":null,"options":["Blue"," Red ",""],"private":null},"actions":[{"kind":"wait","ms":100}]}"#;
+    let question = first(plain);
+    assert_eq!(question.options, vec![crate::run::Choice::new("Blue"), crate::run::Choice::new("Red")]);
+    assert!(question.recommended().is_none() && question.why.is_empty());
+}
+
+/// A detail's answers are the page's list, which may be longer than a choice's few; and what only the person knows, the
+/// run never recommends.
+#[test]
+fn a_question_for_a_detail_offers_the_page_s_list_and_recommends_none() {
+    let options: Vec<String> = (1..=14).map(|n| format!(r#"{{"label":"Country {n}","detail":null,"recommended":{}}}"#, n == 3)).collect();
+    let reply = format!(
+        r#"{{"status":"working","message":"","question":{{"text":"Which country do you live in?","why":null,"about":"Country of residence","options":[{}],"private":false}},"actions":[{{"kind":"wait","ms":100}}]}}"#,
+        options.join(",")
+    );
+    let (model, _) = crate::testing::Replying::new(&reply);
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+    let id = agent.start(Task::new("apply"), Profile::default());
+    let question = agent.step(&id, look()).unwrap().questions.remove(0);
+    assert_eq!(question.options.len(), 12);
+    assert!(question.recommended().is_none());
+}
+
+#[test]
+fn an_answer_s_label_and_line_are_clipped_to_fit_a_card() {
+    let long = crate::run::Choice { label: "x".repeat(200), detail: "y".repeat(400), recommended: false };
+    let fit = crate::run::offered(vec![long], crate::run::MAX_CHOICES, false);
+    assert!(fit[0].label.chars().count() <= crate::run::MAX_CHOICE_LABEL);
+    assert!(fit[0].detail.chars().count() <= crate::run::MAX_CHOICE_DETAIL);
+}
+

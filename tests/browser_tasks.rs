@@ -1,7 +1,8 @@
 //! Three small tasks run through the real harness and a real Chromium window.
 //!
-//! The scripted model has to read the page map the harness shows it. Chromium, through
-//! Playwright, is only the eyes and hands. Run with:
+//! The scripted model has to read the page map the harness shows it. The run's browser is the
+//! harness's own (`browse::Tab`, with its page script); Chromium, through Playwright, is only the
+//! platform's page (`chromium.rs`), as CEF is on Sid's desktop. Run with:
 //!
 //! ```sh
 //! cargo test --test browser_tasks -- --nocapture
@@ -10,6 +11,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use sid_harness::browse::{Pace, Tab};
+use sid_harness::mission::Teller;
 use sid_harness::ports::{Error, Model, ModelRequest, ModelResponse};
 use sid_harness::profile::Profile;
 use sid_harness::run::{self, Agent, Config, Status};
@@ -24,10 +27,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn page(name: &str) -> String {
-    format!("file://{}", root().join("tests/pages").join(name).display())
-}
-
 fn browser_ready() -> bool {
     Command::new("node")
         .arg("-e")
@@ -39,6 +38,8 @@ fn browser_ready() -> bool {
 
 struct ReadingModel {
     goal: &'static str,
+    /// Where the test pages are served.
+    base: String,
 }
 
 impl Model for ReadingModel {
@@ -56,6 +57,7 @@ impl Model for ReadingModel {
             "price" => price(seen),
             "docs" => docs(seen),
             "order" => order(seen),
+            "reads" => reads(seen, &self.base),
             _ => unreachable!("the test names every goal"),
         };
         println!(
@@ -122,6 +124,17 @@ fn order(seen: &str) -> String {
     )
 }
 
+/// Reads the shop and the docs out of sight, from the home page, and answers from both.
+fn reads(seen: &str, base: &str) -> String {
+    if seen.contains("The price is 20 euros.") && seen.contains("Sid Harness Demo") {
+        return done("The kettle is 20 euros.", "The price is 20 euros.");
+    }
+    working(
+        "Reading the shop and the docs out of sight.",
+        format!(r#"{{"kind":"read_pages","urls":["{base}shop.html","{base}docs.html"]}}"#),
+    )
+}
+
 fn control(seen: &str, role: &str, name: &str) -> Option<u32> {
     seen.lines().find_map(|line| {
         let marker = format!("{role}[");
@@ -151,19 +164,42 @@ fn done(answer: &str, source: &str) -> String {
 }
 
 fn run_task(goal: &'static str, start: &str, instruction: &str) -> sid_harness::run::Step {
+    run_on(goal, start, instruction, true)
+}
+
+/// A task on a page with real input or, as on a phone, without it.
+fn run_on(goal: &'static str, start: &str, instruction: &str, real_input: bool) -> sid_harness::run::Step {
     assert!(
         browser_ready(),
         "run npm install in tests/browser before this test"
     );
-    let agent = Agent::new(Config::default(), Box::new(ReadingModel { goal }));
     let mut task = Task::new(instruction);
     task.mode = Mode::Dom;
     task.survey = false;
     task.persistence.max_steps = 8;
-    let id = agent.start(task, Profile::default());
-    let mut browser = Chromium::launch(&root().join("tests/browser/browser.mjs"))
+    let chromium = Chromium::launch(&root().join("tests/browser/browser.mjs"))
         .expect("Chromium did not start");
-    browser.open(start).expect("the page did not open");
+    let chromium = if real_input {
+        chromium
+    } else {
+        chromium.without_real_input()
+    };
+    // The harness reads web pages only: the test pages are served over HTTP.
+    let base = chromium
+        .serve(&root().join("tests/pages"))
+        .expect("the test pages are not served");
+    let model = ReadingModel {
+        goal,
+        base: base.clone(),
+    };
+    let agent = Agent::new(Config::default(), Box::new(model));
+    let id = agent.start(task, Profile::default());
+    // The run may read pages out of sight, as a run in Sid's sidebar does.
+    let mut browser =
+        Tab::new(Box::new(chromium), Pace::default(), Teller::new(|_| {})).with_tabs(true);
+    browser
+        .open(&format!("{base}{start}"))
+        .expect("the page did not open");
     let step = run::drive(&agent, &id, &mut browser).expect("the harness run failed");
     agent.end(&id);
     println!(
@@ -178,7 +214,7 @@ fn run_task(goal: &'static str, start: &str, instruction: &str) -> sid_harness::
 fn the_agent_reads_a_price_from_the_open_page() {
     let step = run_task(
         "price",
-        &page("shop.html"),
+        "shop.html",
         "Tell me the price of the kettle.",
     );
     assert_eq!(step.status, Status::Done);
@@ -189,7 +225,7 @@ fn the_agent_reads_a_price_from_the_open_page() {
 fn the_agent_follows_the_docs_link_and_reads_its_title() {
     let step = run_task(
         "docs",
-        &page("home.html"),
+        "home.html",
         "Open Docs and tell me the title of that page.",
     );
     assert_eq!(step.status, Status::Done);
@@ -200,8 +236,35 @@ fn the_agent_follows_the_docs_link_and_reads_its_title() {
 fn the_agent_fills_the_order_form_and_sends_it() {
     let step = run_task(
         "order",
-        &page("order.html"),
+        "order.html",
         "Order a kettle for Ada Lovelace at ada@example.com.",
+    );
+    assert_eq!(step.status, Status::Done);
+    assert_eq!(
+        step.answer.as_deref(),
+        Some("The order was sent for Ada Lovelace.")
+    );
+}
+
+#[test]
+fn the_agent_reads_two_pages_out_of_sight_and_answers_from_them() {
+    let step = run_task(
+        "reads",
+        "home.html",
+        "Read the shop and the docs pages without leaving this one, and tell me the kettle's price.",
+    );
+    assert_eq!(step.status, Status::Done);
+    assert_eq!(step.answer.as_deref(), Some("The kettle is 20 euros."));
+}
+
+/// A phone's web view takes no real input: the same form is filled and sent by the page script's events.
+#[test]
+fn the_agent_fills_the_order_form_by_script_events_with_no_real_input() {
+    let step = run_on(
+        "order",
+        "order.html",
+        "Order a kettle for Ada Lovelace at ada@example.com.",
+        false,
     );
     assert_eq!(step.status, Status::Done);
     assert_eq!(

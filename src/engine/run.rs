@@ -5,13 +5,15 @@ mod control;
 mod drafts;
 mod finish;
 mod look;
+mod misfiled;
 mod model_step;
 mod observation;
 mod question;
 mod reply;
+mod sign_in;
 
 use observation::*;
-pub use question::Question;
+pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -363,7 +365,12 @@ impl Agent {
         if task.dom_mode() {
             task.survey = false;
         }
-        let session = Session::new(task, profile);
+        let mut session = Session::new(task, profile);
+        // The skills the request names come with the first look, with no step spent asking for them (`skill::named`).
+        let named: Vec<String> = crate::skill::named(&session.task.goal, &session.task.skills).into_iter().map(|skill| skill.name.clone()).collect();
+        for name in named.iter().take(crate::skill::MAX_READ) {
+            session.read_skill(name);
+        }
         let id = session.id.clone();
         self.trace_start(&session);
         self.sessions.lock().unwrap().insert(id.clone(), Arc::new(Mutex::new(session)));

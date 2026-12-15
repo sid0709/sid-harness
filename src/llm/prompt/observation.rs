@@ -50,6 +50,14 @@ pub fn kept_text(step: u32, max_steps: u32, obs: &Observation, results: &[Action
 fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], memo: &str, stale: u32, map: Option<MapText<'_>>, ledger: &str) -> String {
     let mut out = format!("Step {step} of at most {max_steps}.\n");
     out.push_str(&format!("Page: {} ({})\n", or_none(&obs.title), or_none(&obs.url)));
+    if let Some(shell) = &obs.shell {
+        out.push_str(&format!(
+            "Browser: back {}, forward {}, {}.\n",
+            yes_no(shell.can_go_back),
+            yes_no(shell.can_go_forward),
+            if shell.loading { "loading" } else { "settled" }
+        ));
+    }
     out.push_str(&tabs_text(&obs.tabs));
     match (map, shown) {
         (Some(map), Shown::Whole) => out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport), map.joined())),
@@ -213,6 +221,10 @@ fn survey_line(obs: &Observation) -> String {
         obs.survey.len(),
         positions.join(", screen ")
     )
+}
+
+fn yes_no(yes: bool) -> &'static str {
+    if yes { "yes" } else { "no" }
 }
 
 /// One line for what became of one action.

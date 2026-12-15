@@ -74,6 +74,8 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("read_pages", if task.browser.read_pages { "yes".into() } else { String::new() });
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });
+    values.insert("chrome", if task.browser.chrome { "yes".into() } else { String::new() });
+    values.insert("session", if task.browser.session { "yes".into() } else { String::new() });
     // A run that was given skills is told of the `skill` action and of each one's line, for the whole run; one given none is told
     // nothing of them, and its prompt is what it always was.
     values.insert("skills", crate::skill::lines(&task.skills));

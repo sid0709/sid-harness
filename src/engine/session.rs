@@ -222,6 +222,8 @@ pub struct Session {
     pub awaiting: Option<Awaiting>,
     pub wait_over: bool,
     pub asked_before_stop: bool,
+    /// The skills whose site the person was asked to sign in to in this run (`run/sign_in.rs`): each is asked once.
+    pub sign_in_asked: Vec<&'static str>,
     /// The kind of action the person reserved for themselves that the gate held on this page:
     /// when nothing else is left, the run ends ready for them.
     pub held_reserved: Option<Irreversible>,
@@ -233,6 +235,9 @@ pub struct Session {
     pub recalled: Vec<String>,
     /// The names of the skills the run read (`skill`): for the report, and for the most it may read (`skill::MAX_READ`).
     pub skills_read: Vec<String>,
+    /// The skills whose text the next look puts in front of the model (`read_skill`): the turn of that look keeps them, and a fold
+    /// keeps them past it (`kept`).
+    pub skills_due: Vec<String>,
     pub(crate) reported_resource_actions: BTreeSet<String>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,
@@ -244,6 +249,9 @@ pub struct Session {
     /// model says it saw at that look is read against it as against the page (`ask::start_audit`): a run that reads a site through its tools
     /// has a page with nothing on it, and what it reports is not on that page.
     pub(crate) tool_fresh: Vec<String>,
+    /// What the run's scripts returned (`Kind::Eval`), the newest `evidence::MAX_SEEN_PAGES` of them, each at the origin it ran at: an
+    /// answer's lines are looked up in them as in a page (`evidence::sources`), though they are no page the run shows at its end.
+    pub(crate) script_answers: Vec<crate::observe::ReadPage>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
@@ -267,6 +275,8 @@ pub struct Session {
     pub page_title: String,
     /// The summary of the turns the next fold takes, being written ahead on a thread of its own.
     pub prepared: Option<Prepared>,
+    /// The summary of turns a fold already took as lines, being written behind it (`fold::Behind`).
+    pub summary_behind: Option<crate::fold::Behind>,
     /// The model's own notes to itself, carried from step to step and shown with each look.
     pub memo: String,
     /// The model's latest line for the person, shown again while its plan runs on without it.
@@ -359,6 +369,8 @@ pub struct Session {
     pub requirements_step: u32,
     /// Of those not confirmed, the ones something shown spoke against at that check: the work a "done" was sent back for.
     pub requirements_gaps: Vec<String>,
+    /// For each of those, what was shown against it, in words (`gate::hold_done`).
+    pub requirements_why: BTreeMap<String, String>,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.
@@ -444,4 +456,6 @@ pub struct Session {
     /// refused whole, step after step, is a loop the model cannot see out of.
     pub failed_streak: u32,
     pub(super) last_failure: Option<FailedAttempt>,
+    /// Model answers in a row that kept the run working with nothing to do: the harness only waited after each, and says so.
+    pub idle_replies: u32,
 }

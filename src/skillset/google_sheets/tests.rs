@@ -1,0 +1,81 @@
+//! The Sheets skill reads a spreadsheet's sheets from Sheets' plain view of it and a sheet's values from its CSV export, as
+//! the account the address names. The ids and values are made up.
+
+use serde_json::json;
+
+use super::read::{a1, csv, letters};
+use super::*;
+use crate::skillset::testing::{FakeSite, call};
+
+const ID: &str = "1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210";
+
+fn view() -> String {
+    let headers = |gid: &str, cols: usize, rows: usize| {
+        let mut table = (0..cols).map(|c| format!("<th id=\"{gid}C{c}\">")).collect::<String>();
+        table.push_str(&(0..rows).map(|r| format!("<th id=\"{gid}R{r}\">")).collect::<String>());
+        table
+    };
+    format!(
+        "<html><head><title>Budget &amp; Plan - Google Sheets</title></head><body><ul id=\"sheet-menu\"><li id=\"sheet-button-0\"><a href=\"#\">Summary</a></li><li id=\"sheet-button-987654\" class=\"\"><a href=\"#\">Q1 &amp; Q2</a></li></ul><div id=\"0\">{}</div><div id=\"987654\">{}</div></body></html>",
+        headers("0", 3, 2),
+        headers("987654", 2, 4)
+    )
+}
+
+#[test]
+fn a_sheet_is_named_by_its_address_with_its_account_and_its_gid() {
+    let mut site = FakeSite::new();
+    let parsed = call(&SKILL, "parseUrl", &[json!(format!("https://docs.google.com/spreadsheets/u/2/d/{ID}/edit#gid=987654"))], &mut site).unwrap();
+    assert_eq!(parsed, json!({"spreadsheetId": ID, "uid": 2, "gid": "987654"}));
+    let edit = call(&SKILL, "editUrl", &[json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit?gid=5"))], &mut site).unwrap();
+    assert_eq!(edit["url"], format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=5"));
+}
+
+#[test]
+fn the_sheets_and_their_sizes_are_the_plain_views() {
+    let mut site = FakeSite::new().get(&format!("https://docs.google.com/spreadsheets/d/{ID}/htmlview"), 200, &view());
+    let info = call(&SKILL, "getSpreadsheetInfo", &[json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit"))], &mut site).unwrap();
+    assert_eq!(info, json!({"docTitle": "Budget & Plan", "sheets": [
+        {"name": "Summary", "gid": "0", "gridId": "0", "size": {"rows": 2, "cols": 3}},
+        {"name": "Q1 & Q2", "gid": "987654", "gridId": "987654", "size": {"rows": 4, "cols": 2}},
+    ]}));
+}
+
+#[test]
+fn a_sheets_cells_are_its_csv_with_their_addresses_and_a_cell_is_read_alone() {
+    let csv_text = "Item,Cost,Paid\r\n\"Rent, March\",1200.5,TRUE\r\n\"Said \"\"hi\"\"\",,FALSE\r\n";
+    let mut site = FakeSite::new()
+        .get(&format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/htmlview"), 200, &view())
+        .get(&format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/export?format=csv&gid=987654"), 200, csv_text);
+    let target = json!(format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/edit#gid=987654"));
+    let sheet = call(&SKILL, "readSheet", std::slice::from_ref(&target), &mut site).unwrap();
+    assert_eq!((sheet["name"].clone(), sheet["docTitle"].clone(), sheet["size"].clone()), (json!("Q1 & Q2"), json!("Budget & Plan"), json!({"rows": 3, "cols": 3})));
+    let cells = sheet["cells"].as_array().unwrap();
+    assert_eq!(cells[3], json!({"cell": "A2", "row": 2, "col": 0, "colLetter": "A", "value": "Rent, March", "valueType": "string"}));
+    assert_eq!((cells[4]["value"].clone(), cells[4]["valueType"].clone()), (json!(1200.5), json!("number")));
+    assert_eq!((cells[5]["value"].clone(), cells[5]["valueType"].clone()), (json!(true), json!("boolean")));
+    assert_eq!(cells[6]["value"], "Said \"hi\"");
+    assert_eq!(cells.len(), 8, "a blank cell is not listed");
+    assert_eq!(call(&SKILL, "readCell", &[target.clone(), json!("a2")], &mut site).unwrap(), json!("Rent, March"));
+    assert_eq!(call(&SKILL, "readCell", &[target, json!("B3")], &mut site).unwrap(), json!(""));
+}
+
+#[test]
+fn every_sheet_is_read_and_one_the_account_cannot_open_says_to_try_another() {
+    let mut site = FakeSite::new()
+        .get(&format!("https://docs.google.com/spreadsheets/d/{ID}/htmlview"), 200, &view())
+        .get(&format!("https://docs.google.com/spreadsheets/d/{ID}/export?format=csv&gid=0"), 200, "a,b\n")
+        .get(&format!("https://docs.google.com/spreadsheets/d/{ID}/export?format=csv&gid=987654"), 200, "c\n");
+    let all = call(&SKILL, "readAllSheets", &[json!(ID)], &mut site).unwrap();
+    assert_eq!(all.as_array().unwrap().iter().map(|sheet| sheet["name"].clone()).collect::<Vec<_>>(), [json!("Summary"), json!("Q1 & Q2")]);
+    let mut site = FakeSite::new().get("https://docs.google.com/spreadsheets/", 403, "denied");
+    assert!(call(&SKILL, "getSpreadsheetInfo", &[json!(ID)], &mut site).unwrap_err().contains("another uid"));
+}
+
+#[test]
+fn csv_and_a1_are_read_as_sheets_write_them() {
+    assert_eq!(csv("a,\"b\nc\",d\n\ne"), vec![vec!["a".to_string(), "b\nc".into(), "d".into()], vec!["".to_string()], vec!["e".to_string()]]);
+    assert_eq!((letters(0), letters(25), letters(26), letters(701), letters(702)), ("A".into(), "Z".into(), "AA".into(), "ZZ".into(), "AAA".into()));
+    assert_eq!((a1("A1").unwrap(), a1("$C$10").unwrap(), a1("aa2").unwrap()), ((0, 0), (9, 2), (1, 26)));
+    assert!(a1("10").is_err() && a1("B0").is_err());
+}

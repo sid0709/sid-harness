@@ -126,6 +126,16 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     if browser.read_document {
         shapes.push(plain("read_document", vec![("url", string.clone())]));
     }
+    if browser.chrome {
+        shapes.push(plain("forward", vec![]));
+        shapes.push(plain("reload", vec![("hard", or_null(json!({"type": "boolean"})))]));
+        shapes.push(plain("stop", vec![]));
+        shapes.push(plain("find", vec![("text", string.clone()), ("next", or_null(json!({"type": "boolean"})))]));
+    }
+    if browser.session {
+        // A script that only calls skills' functions needs no origin of its own.
+        shapes.push(plain("eval", vec![("origin", null_string.clone()), ("source", string.clone())]));
+    }
     if survey {
         shapes.push(object(vec![("kind", kind_enum(&["survey"]))]));
     }
@@ -175,8 +185,16 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
             "question",
             or_null(object(vec![
                 ("text", string.clone()),
+                ("why", null_string.clone()),
                 ("about", null_string.clone()),
-                ("options", or_null(json!({"type": "array", "items": {"type": "string"}}))),
+                (
+                    "options",
+                    or_null(json!({"type": "array", "items": object(vec![
+                        ("label", string.clone()),
+                        ("detail", null_string.clone()),
+                        ("recommended", or_null(json!({"type": "boolean"}))),
+                    ])})),
+                ),
                 ("private", or_null(json!({"type": "boolean"}))),
             ])),
         ),

@@ -11,30 +11,35 @@ pub use base64;
 pub use image;
 
 pub mod act;
+pub mod browse;
+pub mod conduct;
 pub mod engine;
 pub mod history;
 pub mod kept;
 pub mod learned;
 pub mod llm;
+pub mod mission;
 pub mod person;
 pub mod ports;
 pub mod record;
 pub mod see;
+pub mod skillset;
 pub mod start;
+pub mod words;
 #[cfg(test)]
 pub(crate) mod testing;
 
 // The modules keep the paths they had before they were grouped (`harness::run`, `harness::task`, ...), so
 // the code that uses them, here and in the runner, the kit and the app, names each one the same way.
-pub use act::{action, ask, check, ledger, pointcheck, review, todo, verify};
+pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify};
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
-pub use history::{compact, fold, memory, summary, thread};
+pub use history::{chat, compact, fold, memory, summary, thread};
 pub use learned::{learn, plans, recipes};
-pub use llm::{model, openrouter, prompt};
-pub use person::{grants, profile, skill, vault};
-pub use record::{report, resource, trace};
+pub use llm::{decisions, model, openrouter, prompt, spoken};
+pub use person::{answers, grants, handed, profile, secrets, skill, vault};
+pub use record::{ending, report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};
-pub use start::{intake, lookup, queries, replan, route};
+pub use start::{intake, lookup, queries, replan, route, sites};
 
 /// The agent works a page by what the page is (its roles, names, states and structure, what the browser
 /// measured of it, what the model says it means) and by what it learned of a kind of control, kept as
@@ -194,7 +199,9 @@ mod no_benchmark_memory {
             quotes.extend(runs.iter().flatten().filter(|run| counts[run.as_str()] <= limit).cloned());
             for task in list {
                 let host = host_of(&task.url);
-                let own = OWN_SERVICES.iter().any(|service| host == *service || host.ends_with(&format!(".{service}")));
+                // The built-in skills' sites are the person's own services too (`skillset`).
+                let skills = crate::skillset::SKILLS.iter().flat_map(|skill| skill.sites.iter()).map(|site| site.trim_start_matches("https://").trim_start_matches("*.").trim_start_matches("www.")).map(str::to_string);
+                let own = OWN_SERVICES.iter().map(|service| service.to_string()).chain(skills).any(|service| host == service || host.ends_with(&format!(".{service}")));
                 if host.len() >= 6 && host.contains('.') && !own {
                     hosts.insert(host);
                 }

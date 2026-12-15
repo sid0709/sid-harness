@@ -219,6 +219,10 @@ impl PageMap {
         if left_out > 0 {
             out.push_str(&format!("\n({left_out} lines left out for room)"));
         }
+        for note in self.unlisted_panes(viewport) {
+            out.push('\n');
+            out.push_str(&note);
+        }
         out
     }
 

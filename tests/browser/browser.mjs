@@ -1,42 +1,170 @@
-// The hands and eyes for the tests: one Chromium page, driven by one JSON object per line.
-// The harness decides what to do. This file only looks at the page and carries out the actions.
+// The test browser's page: one Chromium, driven by one JSON object per line. It is the platform's page and nothing
+// more (`sid_harness::browse::Page`, through `tests/chromium.rs`): it hands Chromium the DevTools calls Sid's desktop
+// makes on CEF, says what the window knows of a page (whether it left the start page, why its last load failed),
+// presses keys, opens pages to read out of sight, and serves the test pages over HTTP. What a look and an action make
+// of it is the harness's (`browse::Tab`, with the harness's own page script).
 
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
 import readline from 'node:readline';
 import { chromium } from 'playwright';
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
-const page = await browser.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
+const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
+
+// A page with its DevTools session, and what the window knows of it.
+async function open() {
+  const page = await context.newPage();
+  const session = await context.newCDPSession(page);
+  const tab = { page, session, started: false, failure: null, chooser: null };
+  session.on('Page.fileChooserOpened', (event) => {
+    tab.chooser = event;
+  });
+  await session.send('Page.enable');
+  return tab;
+}
+
+const run = await open();
+let research = [];
+
+// The sites a skill's page and requests reach in a test: answered from the fixtures the test gives, never from the network.
+// A page of such a site is fulfilled as if it came from there (its origin, its cookies, its storage), and each request it
+// served is kept for the test to read.
+const fixtures = [];
+const served = [];
+const fixtureFor = (method, url) => fixtures
+  .filter((fixture) => (fixture.method === method || fixture.method === '*') && url.startsWith(fixture.url))
+  .sort((a, b) => b.url.length - a.url.length)[0];
+const cors = (origin, requested) => (origin ? {
+  'access-control-allow-origin': origin,
+  'access-control-allow-credentials': 'true',
+  'access-control-allow-headers': requested || '*',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+} : {});
+await context.route((url) => !url.href.startsWith('http://127.0.0.1'), async (route) => {
+  const request = route.request();
+  const headers = await request.allHeaders();
+  if (request.method() === 'OPTIONS') {
+    await route.fulfill({ status: 204, headers: cors(headers.origin, headers['access-control-request-headers']) });
+    return;
+  }
+  served.push({ method: request.method(), url: request.url(), headers, body: request.postData() || '' });
+  const fixture = fixtureFor(request.method(), request.url());
+  if (!fixture) {
+    await route.fulfill({ status: 404, body: `no fixture for ${request.method()} ${request.url()}` });
+    return;
+  }
+  await route.fulfill({ status: fixture.status, contentType: fixture.contentType, headers: cors(headers.origin), body: fixture.body });
+});
+
+// The pages of sites kept out of sight for the skills, by origin.
+const sitePages = new Map();
+
+function tabOf(which) {
+  if (which === 'run') return run;
+  const tab = research[which];
+  if (!tab) throw new Error('No such page is read out of sight.');
+  return tab;
+}
+
+// Goes to `url` as the window would: the page leaves the start page, and a load that fails says why.
+async function go(tab, url) {
+  tab.started = true;
+  const result = await tab.session.send('Page.navigate', { url });
+  tab.failure = result.errorText || null;
+}
 
 const commands = {
-  async open({ url }) {
-    await page.goto(url, { waitUntil: 'load' });
+  async serve({ dir }) {
+    const root = path.resolve(dir);
+    const server = http.createServer(async (request, response) => {
+      const name = decodeURIComponent(new URL(request.url, 'http://test').pathname).replace(/^\/+/, '');
+      const file = path.resolve(root, name);
+      try {
+        if (!file.startsWith(root + path.sep)) throw new Error('outside the test pages');
+        const body = await readFile(file);
+        response.writeHead(200, { 'content-type': file.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+        response.end(body);
+      } catch {
+        response.writeHead(404);
+        response.end();
+      }
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return { base: `http://127.0.0.1:${server.address().port}/` };
+  },
+  async frame({ page }) {
+    const tab = tabOf(page);
+    const tree = await tab.session.send('Page.getFrameTree');
+    return { tree, startPage: !tab.started, loadFailure: tab.failure };
+  },
+  async cdp({ page, method, params }) {
+    return { result: await tabOf(page).session.send(method, params ?? {}) };
+  },
+  async navigate({ url }) {
+    await go(run, url);
     return {};
   },
-  async observe() {
-    let lastError;
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      try {
-        await page.waitForLoadState('load', { timeout: 2000 });
-        return { observation: await page.evaluate(readPage) };
-      } catch (error) {
-        lastError = error;
-        await page.waitForTimeout(100);
-      }
-    }
-    throw lastError;
+  async history({ delta }) {
+    const { currentIndex, entries } = await run.session.send('Page.getNavigationHistory');
+    const entry = entries[currentIndex + delta];
+    if (entry) await run.session.send('Page.navigateToHistoryEntry', { entryId: entry.id });
+    return {};
   },
-  async act({ actions }) {
-    const results = [];
-    for (const action of actions ?? []) {
-      try {
-        await perform(action);
-        results.push({ id: action.id, ok: true });
-      } catch (error) {
-        results.push({ id: action.id, ok: false, error: error.message });
-        break;
-      }
+  async key({ chord }) {
+    await run.page.keyboard.press(chord);
+    return {};
+  },
+  async openResearch({ urls }) {
+    await commands.closeResearch();
+    research = await Promise.all(urls.map(async (url) => {
+      const tab = await open();
+      await go(tab, url);
+      return tab;
+    }));
+    return {};
+  },
+  async closeResearch() {
+    await Promise.all(research.map((tab) => tab.page.close()));
+    research = [];
+    return {};
+  },
+  async fixture({ method, url, status, body, contentType }) {
+    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8' });
+    return {};
+  },
+  async served() {
+    return { served };
+  },
+  // A request of a session script with no page: answered from the fixtures alone.
+  async sessionFetch({ url, method, headers, body }) {
+    served.push({ method, url, headers: Object.fromEntries((headers || []).map(([name, value]) => [name.toLowerCase(), value])), body: body || '' });
+    const fixture = fixtureFor(method, url);
+    if (!fixture) return { status: 404, text: `no fixture for ${method} ${url}`, cut: false };
+    return { status: fixture.status, text: fixture.body, cut: false };
+  },
+  // A function of the harness's in a page of a site kept out of sight, in a world of its own, as the platforms run it.
+  async sitePage({ origin, path, function: source, argument, timeoutMs }) {
+    // One page for each address, as the platforms keep them: each account's own pages are a page of their own.
+    let tab = sitePages.get(origin + path);
+    if (!tab) {
+      tab = await open();
+      await go(tab, origin + path);
+      await tab.page.waitForLoadState('load');
+      sitePages.set(origin + path, tab);
     }
-    return { results };
+    const tree = await tab.session.send('Page.getFrameTree');
+    const world = await tab.session.send('Page.createIsolatedWorld', { frameId: tree.frameTree.frame.id, worldName: 'Sid Skill' });
+    const expression = `(${source})(${JSON.stringify(argument)})`;
+    const result = await tab.session.send('Runtime.evaluate', { expression, contextId: world.executionContextId, awaitPromise: true, returnByValue: true, timeout: timeoutMs });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+    return { value: result.result.value ?? null };
+  },
+  async takeChooser() {
+    const chooser = run.chooser;
+    run.chooser = null;
+    return { chooser };
   },
   async close() {
     await browser.close();
@@ -44,60 +172,8 @@ const commands = {
   },
 };
 
-function readPage() {
-  const nodes = [];
-  for (const element of document.querySelectorAll('h1, p, a, button, input')) {
-    const box = element.getBoundingClientRect();
-    if (box.width < 1 || box.height < 1) continue;
-    const role = { H1: 'heading', P: 'text', A: 'link', BUTTON: 'button', INPUT: 'textbox' }[element.tagName];
-    const label = element.labels?.[0]?.innerText ?? element.getAttribute('aria-label') ?? '';
-    const name = (element.tagName === 'INPUT' ? label : element.innerText).trim().replace(/\s+/g, ' ');
-    if (!name) continue;
-    nodes.push({
-      id: nodes.length + 1,
-      role,
-      name,
-      x: box.x + window.scrollX,
-      y: box.y + window.scrollY,
-      w: box.width,
-      h: box.height,
-      value: element.value ?? '',
-      kind: element.tagName === 'INPUT' ? element.type : '',
-      depth: 1,
-    });
-  }
-  return {
-    screenshot: '',
-    url: location.href,
-    title: document.title,
-    viewport: {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      scrollX: window.scrollX,
-      scrollY: window.scrollY,
-      pageWidth: document.documentElement.scrollWidth,
-      pageHeight: document.documentElement.scrollHeight,
-    },
-    page: { nodes },
-  };
-}
-
-async function perform(action) {
-  if (action.kind === 'click') {
-    await page.mouse.click(action.x, action.y);
-  } else if (action.kind === 'type') {
-    await page.keyboard.type(action.text ?? '');
-  } else if (action.kind === 'key') {
-    for (const key of (action.keys ?? '').split(/\s+/).filter(Boolean)) await page.keyboard.press(key);
-  } else if (action.kind === 'navigate') {
-    await page.goto(action.url, { waitUntil: 'load' });
-  } else if (action.kind === 'wait') {
-    await page.waitForTimeout(action.ms ?? 0);
-  } else {
-    throw new Error(`this small browser does not perform ${action.kind}`);
-  }
-}
-
+// The harness's side closing its pipe, or asking to close, ends the helper; Playwright ends its Chromium as the process
+// exits.
 const input = readline.createInterface({ input: process.stdin });
 for await (const line of input) {
   if (!line.trim()) continue;
@@ -110,3 +186,4 @@ for await (const line of input) {
     process.stdout.write(`${JSON.stringify({ id: request.id, ok: false, error: error.message })}\n`);
   }
 }
+process.exit(0);

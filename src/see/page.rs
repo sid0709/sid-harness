@@ -1,9 +1,9 @@
 //! The page map: what the browser knows of the page, as a list of lines the model can read
 //! without a picture. It is the material of DOM mode, the second way the harness sees a page.
 //!
-//! The browser builds the map from its own knowledge of the page (in Chromium, the
-//! accessibility tree joined with the DOM snapshot) and sends it with the observation. The
-//! harness neither knows nor cares how: a map is a flat, depth-first list of nodes, each with a
+//! The browser builds the map with the harness's page script (`SCRIPT`), which every platform
+//! runs in an isolated world of the page, and sends it with the observation: the script's
+//! snapshot is an `Observation` as it comes. A map is a flat, depth-first list of nodes, each with a
 //! role, a name, its live state, and its box in page coordinates (CSS pixels from the top left
 //! of the document, the frame's offset already added). Nodes are numbered from 1 in the order
 //! they are listed; in DOM mode the model names a node by that number, never by a point.
@@ -14,6 +14,16 @@
 //!
 //! In stage 1 the map is only built and written to the trace; the model still sees screenshots.
 
+/// The page script (docs/agent-core.md H3.1 in the app): one function of an operation and its arguments,
+/// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
+/// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
+/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
+/// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
+/// with the script-event input of `page_input.js` it calls, put together here as `page_script.mjs` puts them together
+/// for their tests (`node --test`).
+pub const SCRIPT: &str = concat!("((input) => ", include_str!("page.js"), ")(", include_str!("page_input.js"), ")");
+
+mod panes;
 mod presentation;
 
 use serde::{Deserialize, Serialize};
@@ -155,6 +165,36 @@ impl PageMap {
     pub fn reading_text(&self, budget: usize) -> String {
         let mut out = String::new();
         for node in self.nodes.iter().filter(|node| !node.name.is_empty() || !node.value.is_empty()) {
+            let line = node.plain_line();
+            if out.len() + line.len() + 1 > budget {
+                out.push_str("(the rest of the page did not fit)\n");
+                break;
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+        out
+    }
+
+    /// A page read out of sight as the history keeps it past a fold (`kept`): the lines of `reading_text` without the page's frame,
+    /// its header, navigation and footer (`CHROME_ROLES`) and all they hold, within `budget` bytes. A page with no frame is read whole.
+    pub fn content_text(&self, budget: usize) -> String {
+        let mut out = String::new();
+        let mut frame: Option<u32> = None;
+        for node in &self.nodes {
+            if let Some(depth) = frame {
+                if node.depth > depth {
+                    continue;
+                }
+                frame = None;
+            }
+            if CHROME_ROLES.contains(&node.role.as_str()) {
+                frame = Some(node.depth);
+                continue;
+            }
+            if node.name.is_empty() && node.value.is_empty() {
+                continue;
+            }
             let line = node.plain_line();
             if out.len() + line.len() + 1 > budget {
                 out.push_str("(the rest of the page did not fit)\n");
