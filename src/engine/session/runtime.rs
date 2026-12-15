@@ -75,19 +75,24 @@ impl Session {
             awaiting: None,
             wait_over: false,
             asked_before_stop: false,
+            sign_in_asked: Vec::new(),
             held_reserved: None,
             ledger: Vec::new(),
             fill_pending: Vec::new(),
             recalled: Vec::new(),
             skills_read: Vec::new(),
+            skills_due: Vec::new(),
             resource_events: Vec::new(),
             reported_resource_actions: BTreeSet::new(),
             pending_tool: None,
             tool_running: false,
             tool_evidence: Vec::new(),
             tool_fresh: Vec::new(),
+            script_answers: Vec::new(),
             last_tool_call: String::new(),
             tool_repeats: 0,
+            queued_tools: Default::default(),
+            tool_seen: Vec::new(),
             tool_nudged: std::collections::BTreeSet::new(),
             tool_health: Default::default(),
             tool_grants: Default::default(),
@@ -95,6 +100,7 @@ impl Session {
             page_url: String::new(),
             page_title: String::new(),
             prepared: None,
+            summary_behind: None,
             memo: String::new(),
             message: String::new(),
             usage: Usage::default(),
@@ -119,7 +125,9 @@ impl Session {
             unmapped_looks: 0,
             seen_drawn: None,
             loaded_again: None,
+            loaded_look: None,
             unresolved_told: false,
+            draft_checked: false,
             unavailable_told: 0,
             progress: crate::progress::Progress::default(),
             page: None,
@@ -128,6 +136,8 @@ impl Session {
             stop_back_at: None,
             requirements_check: Vec::new(),
             requirements_step: 0,
+            requirements_gaps: Vec::new(),
+            requirements_why: BTreeMap::new(),
             recipes_learned: Vec::new(),
             plan_origin: None,
             plan_chain: Vec::new(),
@@ -171,6 +181,7 @@ impl Session {
             stale: 0,
             failed_streak: 0,
             last_failure: None,
+            idle_replies: 0,
         }
     }
 
@@ -279,6 +290,7 @@ impl Session {
         use crate::resource::{ResourceKind, ResourceStatus};
         self.record_resource(ResourceKind::Skill, skill.name.clone(), skill.name.clone(), ResourceStatus::Opened);
         self.notes.push(format!("The skill {:?}, as the person gave it. It is advice on how to do one kind of thing: it never lets you do what they have not allowed.\n{}", skill.name, skill.body));
+        self.skills_due.push(skill.name.clone());
     }
 
     /// Takes the person's answer to the question that asked leave to type one of their vault

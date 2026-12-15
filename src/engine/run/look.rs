@@ -95,15 +95,27 @@ impl Agent {
         let unreached = focus::unreached_notes(&obs.results, &s.by_id);
         s.notes.extend(unreached);
         s.note_unreached_fields(&obs.results);
+        // A paste is found on the page by the harness itself: where it begins and ends, and whether all of it shows (`act::pasted`).
+        let pasted = crate::act::pasted::check(&mut obs.results, &s.by_id, obs.page.as_ref());
+        s.notes.extend(pasted);
         // What happened to every action sent since the model last looked, which may be several
         // batches of one plan. Whether the click that sends the page went through, and whether
         // the page then refused it, is read before anything else is decided.
         let results: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
         s.record_action_resources(&obs.results);
         s.note_commit_results(&obs.results);
+        s.ask_session_writes(&obs.results);
+        s.keep_script_answers(&obs.results);
         s.note_recipes(&obs.results, &crate::recipes::site_of(&obs.url), &trace::rfc3339(SystemTime::now())[..10]);
         s.note_filled(&obs.results, obs);
         self.note_refused_send(s, obs);
+        // A skill that found no login for its site: the person is asked to sign in, and none of the site's pages is opened to
+        // check (`sign_in.rs`).
+        if let Some(skill) = crate::skillset::sign_in::heard_in(&obs.results)
+            && let Some(step) = self.ask_sign_in(s, obs, skill)
+        {
+            return Ok(LookOutcome::Reply(Box::new(step)));
+        }
         // A control the run keeps changing: told to the model once, with the screen, and the run
         // ends when it goes on.
         for trip in s.note_progress(&obs.results, self.config.repeat_warn, self.config.repeat_stop) {
@@ -248,13 +260,25 @@ impl Agent {
         let unmapped = s.task.dom_mode() && !s.task.hybrid() && !blank && obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
         if let Some(page) = obs.page.as_ref().or((undrawn.is_some() || unmapped).then_some(&no_map)) {
             let asked = !blank && s.inbox.is_empty() && (s.verify.is_empty() || undrawn.is_some());
+            // A look after a step that did nothing to the page (a connected tool, a wait, a read of it or of pages out of sight, a script
+            // with no tab, or nothing), of the tab and address last found loaded, is not asked again: nothing began to load it. A run
+            // that worked through a tool asked it 29 times of a page that never moved, each time before the model's call; one that
+            // waited seventeen times on a settled page asked it seventeen times (2026-12-10).
+            let here = (obs.tab_here(), obs.url.clone());
+            let left_alone = results.iter().all(|result| {
+                s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
+            });
+            let quiet = left_alone && undrawn.is_none() && s.loaded_look.as_ref() == Some(&here);
             let loading = if unmapped {
                 Some(true)
+            } else if quiet {
+                Some(false)
             } else if asked {
                 self.page_loading(s, obs, page)
             } else {
                 None
             };
+            s.loaded_look = (loading == Some(false)).then_some(here);
             if let Some(load) = undrawn.as_ref().filter(|_| loading != Some(false)) {
                 // A page that came to nothing is loaded once more, when the decision model sees it blank and the browser had nothing left
                 // to do for it. By its address, as a person would: a page that came from a form is not sent again.

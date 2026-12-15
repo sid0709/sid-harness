@@ -26,6 +26,7 @@ impl Agent {
         } = step;
         let content = answer.content.clone();
         let mut reply = answer.reply;
+        super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
         // A step that is no plan leaves no plan to follow.
         s.plan_origin = None;
 
@@ -50,6 +51,8 @@ impl Agent {
         s.failed_streak = streak;
         s.last_failure = failure;
         s.carried.clear();
+        // The skills this look put in front of the model go with its turn; one read from here on goes with the next.
+        let shown_skills = std::mem::take(&mut s.skills_due);
         s.notes.clear();
         s.inbox.clear();
         let earlier_memo = s.memo.clone();
@@ -88,10 +91,13 @@ impl Agent {
                     s.notes.push(NO_QUESTION_IN_AUTO.to_string());
                 }
             } else if !text.is_empty() && !self.asked_before(s, &text, &about) {
+                // A detail's answers are the page's list, which may be long; a choice's are the run's own few.
+                let most = if about.is_empty() { super::MAX_CHOICES } else { MAX_QUESTION_OPTIONS };
                 questions.push(Question {
                     id: format!("q{}", s.questions.len() + 1),
                     text: model::clip_text(&text, MAX_MESSAGE_CHARS),
-                    options: asking.options.unwrap_or_default().iter().map(|option| option.trim()).filter(|option| !option.is_empty()).take(MAX_QUESTION_OPTIONS).map(str::to_string).collect(),
+                    options: super::offered(asking.options.unwrap_or_default(), most, !about.is_empty()),
+                    why: model::clip_text(asking.why.as_deref().unwrap_or("").trim(), super::MAX_WHY),
                     private: asking.private == Some(true) && !about.is_empty(),
                     page: if about.is_empty() { String::new() } else { observe::without_fragment(&obs.url).to_string() },
                     about,
@@ -113,6 +119,8 @@ impl Agent {
                 "read_pages" => capabilities.read_pages && s.task.dom_mode(),
                 "read_document" => capabilities.read_document,
                 "paste" => capabilities.paste && s.task.dom_mode(),
+                "forward" | "reload" | "stop" | "find" => capabilities.chrome,
+                "eval" => capabilities.session,
                 _ => true,
             };
             if !enabled {
@@ -147,6 +155,15 @@ impl Agent {
             _ => Box::new(model::NoResolver),
         };
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
+        // What of the plan cannot go out as written is told to the model at its next look, with why. Only the trace was told before,
+        // and a run went on counting on a key action of thirteen keys that never went out (2026-12-10). A step held back for a
+        // connected tool has a note of its own.
+        if reply.status == Status::Working {
+            let unsent: Vec<&str> = dropped.iter().chain(unavailable.iter().filter(|why| !why.contains(" held back: "))).map(String::as_str).collect();
+            if !unsent.is_empty() {
+                s.notes.push(unsent_note(&unsent));
+            }
+        }
         dropped.extend(unavailable);
         // How many actions of the plan could not be carried out: the click that sends the page
         // waits for them.
@@ -207,6 +224,8 @@ impl Agent {
         }
         // The gate: the one place the harness may stop, change, or question the plan.
         self.gate(s, obs, &mut reply, &mut planned, &mut dropped, number, lost);
+        // An eval may change things on its site only as far as the person allowed it there.
+        s.mark_session_writes(&mut planned);
         // A plan that commits something (sends, pays, posts...) waits for the check of the milestone the model just said was
         // done, at most 1.5 s: one the page does not show done sends the plan back, and the model looks again.
         if reply.status == Status::Working
@@ -234,19 +253,28 @@ impl Agent {
         // the batch that goes out first.
         let summary = memory::summary_line(number, &s.message, &planned);
 
+        // Whether the answer asked for a connected tool, made or not: an answer whose call was refused did not ask for nothing.
+        let asked_tool = reply.tool.is_some() || reply.tools.as_ref().is_some_and(|tools| !tools.is_empty());
         let mut waiting_for_tool = false;
-        if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty()
-            && let Some(choice) = reply.tool.take()
-            && let Some(question) = s.request_tool(choice)
-        {
-            questions.push(question);
-            waiting_for_tool = true;
+        if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty() {
+            // Calls asked for together are made one after another: the first now, the rest before the next look (`Agent::step`).
+            let mut choices: std::collections::VecDeque<_> =
+                reply.tool.take().into_iter().chain(reply.tools.take().unwrap_or_default()).take(crate::tools::MAX_TOOL_CALLS).collect();
+            while let Some(choice) = choices.pop_front() {
+                if let Some(question) = s.request_tool(choice) {
+                    questions.push(question);
+                    waiting_for_tool = true;
+                    s.queued_tools = choices;
+                    break;
+                }
+            }
         }
         if !waiting_for_tool {
             // A step that is not a tool call ends the run of the same call asked for again.
             s.last_tool_call.clear();
             s.tool_repeats = 0;
         }
+        let mut idle = false;
         let (actions, mut dropped) = if waiting_for_tool {
             s.forget_plan();
             (Vec::new(), dropped)
@@ -286,9 +314,10 @@ impl Agent {
             self.send_batch(s, plan, dropped)
         } else {
             if planned.is_empty() && !survey_asked && !recalled && !skill_read {
-                // A working run with nothing valid to do waits and looks again.
+                // A working run with nothing valid to do waits and looks again, and is told so (`idle_note`).
                 dropped.push("no usable action; waiting before the next look".to_string());
                 planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 1000 }));
+                idle = true;
             }
             // Where this plan came from: kept when it carries the page on, and counted against when a kept one does not hold.
             let site = crate::recipes::site_of(&obs.url);
@@ -300,8 +329,14 @@ impl Agent {
             };
             self.take_plan(s, planned, dropped)
         };
+        // Answers in a row that keep the run working with nothing to do are counted, and the model hears of each at its next look.
+        s.idle_replies = if idle { s.idle_replies + 1 } else { 0 };
+        if idle {
+            s.notes.push(idle_note(s.idle_replies, written > 0, asked_tool, &format!("s{number}a1")));
+        }
 
-        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person });
+        let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
+        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.
@@ -317,6 +352,10 @@ impl Agent {
         s.last_plan_read_only = waiting_for_tool
             || (!actions.is_empty()
                 && actions.iter().all(|a| matches!(a.kind, Kind::Read | Kind::Wait { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::MailCode { want: crate::action::Want::Code })));
+        // A plan that acts on a page may change what a tool reads: the calls made before it are no longer known to answer the same.
+        if !s.last_plan_read_only && !actions.is_empty() {
+            s.tool_seen.clear();
+        }
         s.last_plan_sent_back = std::mem::take(&mut s.sent_back);
         if reply.status != Status::Working
             && let Some(learned) = &reply.learned
@@ -374,4 +413,28 @@ impl Agent {
         step
     }
 
+}
+
+/// The note on what of the last plan did not go out, each with why.
+fn unsent_note(unsent: &[&str]) -> String {
+    format!("Not sent from your last plan, so not done: {}.", unsent.join("; "))
+}
+
+/// What the model is told at the look after an answer that kept the run working with nothing to do: the harness only waited and
+/// looked again. Told nothing, and shown that wait as done, a run answered so seventeen times in a row while its notes named the
+/// next step (2026-12-10).
+fn idle_note(times: u32, planned_some: bool, asked_tool: bool, wait: &str) -> String {
+    let opening = if times > 1 {
+        format!("Your last {times} answers in a row kept the run working with nothing done: each time")
+    } else {
+        "Your last answer kept the run working, but".to_string()
+    };
+    let why = if asked_tool {
+        "its tool call was not made (a note here says why)"
+    } else if planned_some {
+        "none of the actions it planned could be sent (the notes here say why)"
+    } else {
+        "it planned no action and called no tool"
+    };
+    format!("{opening} {why}, so the harness only waited ({wait}) and looked again. An answer with no action does nothing: plan now the actions that take the next step your notes name, call the tool it needs, or report done or stuck.")
 }

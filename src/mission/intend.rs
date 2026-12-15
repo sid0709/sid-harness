@@ -1,0 +1,227 @@
+//! What the person does in any view, turned into what the run is told: one rule for every view. It is the rule
+//! the app's agent panel followed (Sid 1.50, `sidebar/submit.rs`, `ask.rs`) with one change from its Full Agent:
+//! words typed in the composer never answer a private question that has no name in the vault, since the run would
+//! read them. The person enters such a value on the page and continues.
+
+use super::protocol::{
+    Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, MissionSnapshot, OfferId, OfferState, RunCommand,
+};
+
+/// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
+/// still says what the run is told.
+pub trait MissionVault {
+    /// Keeps the answer to a question for a detail: none when there is nothing to keep (the question stays
+    /// open), or why it cannot be kept.
+    fn answer_detail(&mut self, about: &str, question: &str, text: &str, private: bool)
+    -> Result<Option<KeptDetail>, String>;
+    /// Keeps the Yes or No to a question about the person.
+    fn answer_fact(&mut self, question: &str, yes: bool) -> KeptFact;
+    /// Keeps an answer a run offered.
+    fn keep_answer(&mut self, title: &str, text: &str);
+}
+
+/// What the vault made of the answer to a question for a detail.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptDetail {
+    /// What the question's card says of the answer.
+    pub card: String,
+    /// What the chat shows the person said.
+    pub said: String,
+    /// What the run that asked is told.
+    pub reply: DetailReply,
+    /// What a later run is told, when the one that asked has ended.
+    pub follow_up: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DetailReply {
+    Text { text: String },
+    /// Given privately: the run's browser types `value` by `key`, and the model never reads it.
+    Private { key: String, label: String, value: String },
+}
+
+/// What the vault made of a Yes or No: what it kept (empty when nothing), and what the run is told.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeptFact {
+    pub saved: String,
+    pub message: String,
+}
+
+/// What an intent comes to: the changes for the host to number and apply, and what the host does.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Effects {
+    pub changes: Vec<Change>,
+    /// What the run going on is told, in order.
+    pub commands: Vec<RunCommand>,
+    /// No run goes on: a new one begins in the mission on this request (then `Change::Begun`).
+    pub begin: Option<String>,
+    /// The run is to be stopped (then `Change::Stopped`, in the host's words).
+    pub stop: bool,
+    /// Why nothing was done, for the view to say.
+    pub refused: Option<Refusal>,
+    /// What the vault kept, for a view that shows it beside the answer.
+    pub note: Option<String>,
+}
+
+/// Why an intent was not carried out. Each view says it in its own words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Words typed in the composer do not answer a question that needs a decision: its buttons do.
+    UseDecision,
+    /// A private value with no name in the vault is entered on the page, and then the person continues.
+    EnterOnPage,
+    /// The question, the yes-or-no or the offer is no longer open, or does not take this kind of answer.
+    NotOpen,
+    /// A yes-or-no is answered while the run waits for the person, not while it works.
+    Busy,
+    /// The vault could not keep the answer, and says why.
+    Vault { note: String },
+}
+
+/// What `intent` comes to for `mission` as it is now.
+pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn MissionVault) -> Effects {
+    match intent {
+        Intent::Type { text } => typed(mission, text),
+        Intent::Answer { ask, answer } => give_answer(mission, &ask, answer, vault),
+        Intent::Skip { ask } => skip(mission, &ask),
+        Intent::Fact { question, yes } => fact(mission, question, yes, vault),
+        Intent::Keep { offer, keep } => keep_offer(mission, offer, keep, vault),
+        Intent::Continue if mission.run.is_running() => Effects {
+            changes: vec![Change::Resumed],
+            commands: vec![RunCommand::Continue],
+            ..Effects::default()
+        },
+        Intent::Stop if mission.run.is_running() => Effects { stop: true, ..Effects::default() },
+        Intent::Continue | Intent::Stop => Effects::default(),
+    }
+}
+
+fn refuse(why: Refusal) -> Effects {
+    Effects { refused: Some(why), ..Effects::default() }
+}
+
+/// Words typed in the composer. With no run going on they begin one. Otherwise they answer the first open
+/// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them.
+fn typed(mission: &MissionSnapshot, text: String) -> Effects {
+    if !mission.run.is_running() {
+        return Effects { begin: Some(text), ..Effects::default() };
+    }
+    let first = mission.asks.iter().find(|ask| {
+        ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail()
+    });
+    match first {
+        Some(ask) if ask.kind.is_decision() => refuse(Refusal::UseDecision),
+        Some(ask) if ask.kind == AskKind::Private => refuse(Refusal::EnterOnPage),
+        Some(ask) => told_answer(ask, text, None),
+        None => Effects {
+            changes: vec![Change::Said { text: text.clone() }],
+            commands: vec![RunCommand::Message { text }],
+            ..Effects::default()
+        },
+    }
+}
+
+/// The run is told the answer to its question under the question's id.
+fn told_answer(ask: &Ask, said: String, allow: Option<bool>) -> Effects {
+    Effects {
+        changes: vec![Change::Answered { ask: ask.id.clone(), said: said.clone(), card: said.clone() }],
+        commands: vec![RunCommand::Answer { id: ask.id.id.clone(), text: said, allow }],
+        ..Effects::default()
+    }
+}
+
+fn give_answer(mission: &MissionSnapshot, id: &AskId, answer: AskAnswer, vault: &mut dyn MissionVault) -> Effects {
+    let Some(ask) = mission.open_ask(id) else {
+        return refuse(Refusal::NotOpen);
+    };
+    match (answer, &ask.kind) {
+        (AskAnswer::Decision { allow, said }, kind) if kind.is_decision() => told_answer(ask, said, Some(allow)),
+        (AskAnswer::Text { text }, AskKind::Reply | AskKind::Private) => told_answer(ask, text, None),
+        (AskAnswer::Detail { text, private }, AskKind::Detail { about, .. }) => {
+            detail(mission, ask, about, &text, private, vault)
+        }
+        _ => refuse(Refusal::NotOpen),
+    }
+}
+
+/// The vault keeps the answer to a question for a detail first. The run that asked then hears it under the
+/// question's id, a later run hears it as news, and with no run going on the task goes on in a new one.
+fn detail(
+    mission: &MissionSnapshot,
+    ask: &Ask,
+    about: &str,
+    text: &str,
+    private: bool,
+    vault: &mut dyn MissionVault,
+) -> Effects {
+    if text.trim().is_empty() {
+        return Effects::default();
+    }
+    let kept = match vault.answer_detail(about, &ask.question.text, text, private) {
+        Ok(Some(kept)) => kept,
+        Ok(None) => return Effects::default(),
+        Err(note) => return refuse(Refusal::Vault { note }),
+    };
+    let KeptDetail { card, said, reply, follow_up } = kept;
+    let mut effects =
+        Effects { changes: vec![Change::Answered { ask: ask.id.clone(), said, card }], ..Effects::default() };
+    if !mission.run.is_running() {
+        effects.begin = Some(follow_up);
+        return effects;
+    }
+    let asked = ask.id.leg == mission.leg;
+    effects.commands.push(match reply {
+        DetailReply::Text { text } if asked => RunCommand::Answer { id: ask.id.id.clone(), text, allow: None },
+        DetailReply::Text { .. } => RunCommand::Message { text: follow_up },
+        DetailReply::Private { key, label, value } => {
+            RunCommand::Private { id: if asked { ask.id.id.clone() } else { String::new() }, key, label, value }
+        }
+    });
+    effects
+}
+
+/// A question for a detail left unanswered. The run that asked does without it.
+fn skip(mission: &MissionSnapshot, id: &AskId) -> Effects {
+    let Some(ask) = mission.open_ask(id).filter(|ask| ask.kind.is_detail()) else {
+        return refuse(Refusal::NotOpen);
+    };
+    let mut effects = Effects { changes: vec![Change::Skipped { ask: ask.id.clone() }], ..Effects::default() };
+    if mission.run.is_running() && ask.id.leg == mission.leg {
+        effects.commands.push(RunCommand::Skip { id: ask.id.id.clone() });
+    }
+    effects
+}
+
+/// The Yes or No of a question the run stopped on. The vault keeps it, and the task goes on with what it says.
+fn fact(mission: &MissionSnapshot, question: String, yes: bool, vault: &mut dyn MissionVault) -> Effects {
+    if mission.run.is_running() && !mission.run.is_waiting() {
+        return refuse(Refusal::Busy);
+    }
+    if !mission.facts.iter().any(|fact| fact.question == question && fact.answered.is_none()) {
+        return refuse(Refusal::NotOpen);
+    }
+    let KeptFact { saved, message } = vault.answer_fact(&question, yes);
+    let mut effects = Effects {
+        changes: vec![Change::FactAnswered { question, yes, saved: saved.clone() }],
+        note: (!saved.is_empty()).then_some(saved),
+        ..Effects::default()
+    };
+    if mission.run.is_running() {
+        effects.changes.push(Change::Said { text: message.clone() });
+        effects.commands.push(RunCommand::Message { text: message });
+    } else {
+        effects.begin = Some(message);
+    }
+    effects
+}
+
+/// An offered answer kept in the vault, or turned down.
+fn keep_offer(mission: &MissionSnapshot, id: OfferId, keep: bool, vault: &mut dyn MissionVault) -> Effects {
+    let Some(offer) = mission.offers.iter().find(|offer| offer.id == id && offer.state == OfferState::Open) else {
+        return refuse(Refusal::NotOpen);
+    };
+    if keep {
+        vault.keep_answer(&offer.proposal.title, &offer.proposal.text);
+    }
+    Effects { changes: vec![Change::Kept { offer: id, kept: keep }], ..Effects::default() }
+}

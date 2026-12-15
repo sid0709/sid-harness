@@ -2,6 +2,15 @@ use super::*;
 
 /// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
 /// point of the node the action targets, in place of any point the model wrote.
+/// Whether `kind` names an action the harness sends (`fill`): for an action the model asked for as a connected tool
+/// (`run::misfiled`).
+pub fn is_action_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "back" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+    )
+}
+
 pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
     let point = |input: &RawAction| -> Result<(f64, f64), String> {
         match aimed {
@@ -161,15 +170,19 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             let text = input.text.clone().unwrap_or_default();
             let table = input.table.clone().unwrap_or_default();
             let replace = input.replace.unwrap_or(false);
+            let find = input.find.as_deref().map(str::trim).unwrap_or("").to_string();
             let width = table.first().map_or(0, Vec::len);
-            if (text.trim().is_empty() && table.is_empty()) || (replace && aimed.is_none()) {
+            if find.is_empty() && ((text.trim().is_empty() && table.is_empty()) || (replace && aimed.is_none())) {
                 return Err("paste needs text or a table and replacing text needs an explicit target".into());
+            }
+            if !find.is_empty() && (replace || !table.is_empty() || find.len() > 4_000) {
+                return Err("a paste that finds words takes only \"text\" for them, with no \"table\" or \"replace\", and up to 4000 characters of them".into());
             }
             if text.len() > 48_000 || table.len() > 50 || (!table.is_empty() && width == 0) || width > 20
                 || table.iter().any(|row| row.len() != width) || table.iter().flatten().map(String::len).sum::<usize>() > 48_000 {
                 return Err("paste exceeds its content limits or has a table with unequal row lengths".into());
             }
-            Kind::Paste { text, table, replace }
+            Kind::Paste { text, table, replace, find }
         }
         "read_pages" => {
             let mut urls: Vec<String> = Vec::new();
@@ -209,6 +222,35 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             Kind::ReadDocument { url }
         }
         "back" => Kind::Back,
+        "forward" => Kind::Forward,
+        "reload" => Kind::Reload { hard: input.hard.unwrap_or(false) },
+        "stop" => Kind::Stop,
+        "find" => {
+            let text = input.text.clone().unwrap_or_default();
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                return Err("there is no text to find".to_string());
+            }
+            if text.chars().count() > MAX_LABEL_CHARS {
+                return Err(format!("the text to find is longer than {MAX_LABEL_CHARS} characters"));
+            }
+            Kind::Find { text, next: input.next.unwrap_or(false) }
+        }
+        "eval" => {
+            let source = input.source.clone().unwrap_or_default();
+            if source.trim().is_empty() {
+                return Err("eval needs a script".to_string());
+            }
+            // A script that only calls skills' functions needs no origin of its own.
+            let given = input.origin.as_deref().map(str::trim).unwrap_or("");
+            let origin = if given.is_empty() && !crate::skillset::used_in(&source).is_empty() {
+                String::new()
+            } else {
+                crate::repl::parse_origin(given).ok_or_else(|| "eval needs an origin that is https://host with no path, unless it only calls a skill's functions".to_string())?
+            };
+            // Leave to change things is the person's to give, never the model's; which skills the script is given is the harness's.
+            Kind::Eval { origin, source, write: false, skills: Vec::new(), allowed: Vec::new() }
+        }
         "switch_tab" => Kind::SwitchTab { tab: input.tab.ok_or_else(|| "switch_tab needs the number of a tab from the list of tabs".to_string())? },
         "new_tab" => {
             let url = input.url.as_deref().unwrap_or("").trim().to_string();

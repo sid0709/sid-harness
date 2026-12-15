@@ -156,8 +156,8 @@ pub struct Session {
     /// What the end check read of each requirement, the surest it ever was: a requirement confirmed once stays met, since the page that
     /// showed it is not always the one in view when the run ends (`gate::hold_done`).
     pub requirements_best: BTreeMap<String, f64>,
-    /// The fewest requirements the end check ever found unmet: only a check that finds fewer is a run that moves, and gives the "done"s
-    /// their passes back.
+    /// The fewest requirements the end check ever found unmet with something shown against them: only a check that finds fewer is a
+    /// run that moves, and gives the "done"s their passes back.
     pub best_unmet: Option<usize>,
     /// How many times a "done" was sent back for requirements not met, in all the run.
     pub done_sendbacks: u32,
@@ -222,6 +222,8 @@ pub struct Session {
     pub awaiting: Option<Awaiting>,
     pub wait_over: bool,
     pub asked_before_stop: bool,
+    /// The skills whose site the person was asked to sign in to in this run (`run/sign_in.rs`): each is asked once.
+    pub sign_in_asked: Vec<&'static str>,
     /// The kind of action the person reserved for themselves that the gate held on this page:
     /// when nothing else is left, the run ends ready for them.
     pub held_reserved: Option<Irreversible>,
@@ -233,6 +235,9 @@ pub struct Session {
     pub recalled: Vec<String>,
     /// The names of the skills the run read (`skill`): for the report, and for the most it may read (`skill::MAX_READ`).
     pub skills_read: Vec<String>,
+    /// The skills whose text the next look puts in front of the model (`read_skill`): the turn of that look keeps them, and a fold
+    /// keeps them past it (`kept`).
+    pub skills_due: Vec<String>,
     pub(crate) reported_resource_actions: BTreeSet<String>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,
@@ -244,10 +249,18 @@ pub struct Session {
     /// model says it saw at that look is read against it as against the page (`ask::start_audit`): a run that reads a site through its tools
     /// has a page with nothing on it, and what it reports is not on that page.
     pub(crate) tool_fresh: Vec<String>,
+    /// What the run's scripts returned (`Kind::Eval`), the newest `evidence::MAX_SEEN_PAGES` of them, each at the origin it ran at: an
+    /// answer's lines are looked up in them as in a page (`evidence::sources`), though they are no page the run shows at its end.
+    pub(crate) script_answers: Vec<crate::observe::ReadPage>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
     pub(crate) tool_repeats: u32,
+    /// The calls the model asked for together that are still to be made, in order (`Agent::step`).
+    pub(crate) queued_tools: std::collections::VecDeque<crate::tools::ToolChoice>,
+    /// The tool calls asked for since nothing changed (no tool that writes, no page acted on), with the step of each: the same
+    /// call again among them answers as it did, with steps between or not (`tools::request_tool`).
+    pub(crate) tool_seen: Vec<(String, u32)>,
     /// The sites a connected tool reaches that the run was told so of when it first went to a page of them, or whose tool failed: it
     /// is told once, and a page it asks for again is gone to (`run::reply`).
     pub(crate) tool_nudged: std::collections::BTreeSet<String>,
@@ -262,6 +275,8 @@ pub struct Session {
     pub page_title: String,
     /// The summary of the turns the next fold takes, being written ahead on a thread of its own.
     pub prepared: Option<Prepared>,
+    /// The summary of turns a fold already took as lines, being written behind it (`fold::Behind`).
+    pub summary_behind: Option<crate::fold::Behind>,
     /// The model's own notes to itself, carried from step to step and shown with each look.
     pub memo: String,
     /// The model's latest line for the person, shown again while its plan runs on without it.
@@ -324,8 +339,12 @@ pub struct Session {
     pub seen_drawn: Option<String>,
     /// The address last loaded again because it drew nothing: a page is loaded again once.
     pub loaded_again: Option<String>,
+    /// The tab and address the decision model last found loaded: a look of it after a step that did nothing to it is not asked again.
+    pub loaded_look: Option<(Option<u32>, String)>,
     /// Whether the model was told, at its first "done", of the picks that never took.
     pub unresolved_told: bool,
+    /// Whether the draft of a document the run pasted was read against the request before it was written (`gate::hold_draft`): once a run.
+    pub draft_checked: bool,
     /// Whether an "unavailable" stop was sent back, to do first what the site does offer
     /// (`gate::hold_stop`): once a run.
     pub unavailable_told: u32,
@@ -348,6 +367,10 @@ pub struct Session {
     /// look after it (`gate::requirements_text`).
     pub requirements_check: Vec<(String, f64)>,
     pub requirements_step: u32,
+    /// Of those not confirmed, the ones something shown spoke against at that check: the work a "done" was sent back for.
+    pub requirements_gaps: Vec<String>,
+    /// For each of those, what was shown against it, in words (`gate::hold_done`).
+    pub requirements_why: BTreeMap<String, String>,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.
@@ -433,4 +456,6 @@ pub struct Session {
     /// refused whole, step after step, is a loop the model cannot see out of.
     pub failed_streak: u32,
     pub(super) last_failure: Option<FailedAttempt>,
+    /// Model answers in a row that kept the run working with nothing to do: the harness only waited after each, and says so.
+    pub idle_replies: u32,
 }

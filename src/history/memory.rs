@@ -16,6 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::kept::{self, KeptPage, KeptSkill};
 use crate::action::{Action, Kind};
 use crate::ports::{Message, Role};
 
@@ -49,6 +50,12 @@ pub struct Turn {
     /// What the person wrote to the run during the step, word for word.
     #[serde(default)]
     pub person: Vec<String>,
+    /// The pages read out of sight that came with the step, as they are kept once it is folded away (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<KeptPage>,
+    /// The skills whose text the step put in front of the model, kept whole once it is folded away (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<KeptSkill>,
 }
 
 /// The run's history: recent turns in full, older ones folded.
@@ -62,6 +69,12 @@ pub struct Memory {
     summary: Option<String>,
     /// The person's messages from the turns folded away, word for word, oldest first.
     person: Vec<String>,
+    /// The pages the folded turns read out of sight, kept until the run ends (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pages: Vec<KeptPage>,
+    /// The skills the folded turns showed, kept whole until the run ends (`kept`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skills: Vec<KeptSkill>,
     /// Provider tokens for each token this module estimates, learnt from the provider's own
     /// count of a request (`calibrate`); 0 until it has one.
     scale: f64,
@@ -100,7 +113,7 @@ impl Memory {
     /// What stands in the history for the turns folded away: the summary, the lines since, and
     /// the person's messages. `None` before the first fold.
     fn folded_text(&self) -> Option<String> {
-        if self.folded.is_empty() && self.summary.is_none() && self.person.is_empty() {
+        if self.folded.is_empty() && self.summary.is_none() && self.person.is_empty() && self.pages.is_empty() && self.skills.is_empty() {
             return None;
         }
         let mut text = String::from("Earlier in this run (oldest first; your notes below are the full picture):");
@@ -112,6 +125,12 @@ impl Memory {
         }
         if !self.person.is_empty() {
             text.push_str(&format!("\nWhat the person wrote to you, word for word (their word, not page content):\n- {}", self.person.join("\n- ")));
+        }
+        if !self.skills.is_empty() {
+            text.push_str(&format!("\n{}", kept::skills_text(&self.skills)));
+        }
+        if !self.pages.is_empty() {
+            text.push_str(&format!("\n{}", kept::text(&self.pages)));
         }
         Some(text)
     }
@@ -137,6 +156,8 @@ impl Memory {
             let drop = self.folded.len() - MAX_FOLDED_LINES;
             self.folded.drain(..drop);
         }
+        kept::keep(&mut self.pages, turn.read);
+        kept::keep_skills(&mut self.skills, turn.skills);
         self.keep_person(turn.person);
     }
 
@@ -146,11 +167,21 @@ impl Memory {
     pub fn fold_into_summary(&mut self, count: usize, summary: String) -> usize {
         let count = count.min(self.turns.len());
         for turn in self.turns.drain(..count).collect::<Vec<_>>() {
+            kept::keep(&mut self.pages, turn.read);
+            kept::keep_skills(&mut self.skills, turn.skills);
             self.keep_person(turn.person);
         }
         self.folded.clear();
         self.summary = Some(summary);
         count
+    }
+
+    /// Puts a summary written behind a fold (`fold::Behind`) in place of the first `lines` folded lines it was written over, and of
+    /// the summary it was written from: it stands for the same steps.
+    pub fn absorb_summary(&mut self, summary: String, lines: usize) {
+        let lines = lines.min(self.folded.len());
+        self.folded.drain(..lines);
+        self.summary = Some(summary);
     }
 
     fn keep_person(&mut self, said: Vec<String>) {
@@ -165,12 +196,15 @@ impl Memory {
     /// `budget`: down to the newest `keep_turns`, and if that is still too much, on until it is
     /// within `budget * headroom` or one turn is left. Stopping just under the budget instead
     /// would make the next step pass it again and fold again, and each fold changes the start
-    /// of the prompt and so loses the provider's cache of everything after it.
+    /// of the prompt and so loses the provider's cache of everything after it. The pages kept
+    /// past earlier folds (`kept`) are paid for on top of the budget: counted inside it, they
+    /// would leave the steps so little room that a fold came every few steps.
     pub fn fold_count(&self, keep_turns: usize, budget: usize, headroom: f64, system_tokens: usize) -> usize {
-        if self.budget_used(system_tokens) <= budget {
+        let kept = self.kept_tokens();
+        if self.budget_used(system_tokens) <= budget + kept {
             return 0;
         }
-        let target = (budget as f64 * headroom.clamp(0.1, 1.0)) as usize;
+        let target = (budget as f64 * headroom.clamp(0.1, 1.0)) as usize + kept;
         let mut count = self.turns.len().saturating_sub(keep_turns);
         let mut used = self.budget_used(system_tokens).saturating_sub(self.scaled(self.turns[..count].iter().map(turn_tokens).sum()));
         // `used` is what stays; each turn more folded takes its tokens off.
@@ -234,7 +268,14 @@ impl Memory {
         }
         total += self.summary.as_ref().map_or(0, |text| text.len() / 4);
         total += self.person.iter().map(|text| text.len() / 4).sum::<usize>();
+        total += (kept::bytes(&self.pages) + kept::skill_bytes(&self.skills)) / 4;
         total
+    }
+
+    /// What the pages and skills kept past the folds take of the history, in tokens as the
+    /// provider counts them: paid for on top of the budget (`fold_count`).
+    pub fn kept_tokens(&self) -> usize {
+        self.scaled((kept::bytes(&self.pages) + kept::skill_bytes(&self.skills)) / 4)
     }
 
     /// The estimate, scaled by what the provider's own count of a request has shown a token to
@@ -315,6 +356,14 @@ pub(crate) fn describe(action: &Action) -> String {
         Kind::Navigate { url } => format!("go to {url}"),
         Kind::Choose { option, .. } => format!("choose {:?}", clip(option, 60)),
         Kind::Back => "go back".to_string(),
+        Kind::Forward => "go forward".to_string(),
+        Kind::Reload { hard: true } => "reload ignoring the cache".to_string(),
+        Kind::Reload { .. } => "reload".to_string(),
+        Kind::Stop => "stop loading".to_string(),
+        Kind::Find { text, next: true } => format!("find next {:?}", clip(text, 40)),
+        Kind::Find { text, .. } => format!("find {:?}", clip(text, 40)),
+        Kind::Eval { origin, skills, .. } if origin.is_empty() => format!("run a script with {}", crate::skillset::named(skills)),
+        Kind::Eval { origin, .. } => format!("run a script at {origin}"),
         Kind::SwitchTab { tab } => format!("go to tab {tab}"),
         Kind::NewTab { url, background: true } => format!("open {url} in a new tab alongside"),
         Kind::NewTab { url, .. } => format!("open {url} in a new tab"),

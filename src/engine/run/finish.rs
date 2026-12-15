@@ -80,6 +80,10 @@ impl Agent {
     /// for them (or there is no checker to ask). The first look of a wait is the screen handed over; a page the checker
     /// still sees waiting becomes the screen the wait compares with.
     pub(super) fn hand_done(&self, s: &mut Session, obs: &Observation, sig: &[u8], waiting: &mut Awaiting) -> bool {
+        // A wait the harness opened the page for (`sign_in.rs`) takes that page's address at its first look.
+        if waiting.url.is_empty() {
+            waiting.url = observe::without_fragment(&obs.url).to_string();
+        }
         let Some(base) = waiting.base.clone() else {
             waiting.base = Some(sig.to_vec());
             waiting.last = Some(sig.to_vec());

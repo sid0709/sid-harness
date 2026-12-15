@@ -1,7 +1,7 @@
 ---
 name: browser-tabs
-description: Read this when a task needs several tabs (compare pages, keep one open while reading another, a link that opens a tab), or asks about bookmarks, history or downloads.
-keywords: tabs, new tab, switch tab, compare pages, windows, bookmarks, history, downloads
+description: Read this when a task needs several tabs (compare pages, a link that opens a tab), the person's browsing history or bookmarks, or asks about downloads and windows.
+keywords: tabs, new tab, switch tab, compare pages, windows, bookmarks, history, downloads, chrome, visited, 방문 기록, 북마크
 ---
 Tabs
 - new_tab opens a tab of your own; with background true it loads while you stay where you are. switch_tab goes to one by its number in the TABS list. close_tab only when the task says so, or for a tab you opened and the job no longer needs. park_tab when the new tab replaces the one you came from and you will not go back.
@@ -11,7 +11,8 @@ Tabs
 Comparing pages
 - Open each candidate in its own tab in the background, read each, then answer from the pages and say which page each fact came from. Open no more than you will read.
 
-Bookmarks, history and downloads
-- They are Sid's own screens (the Library and the bookmarks bar), not web pages. You cannot read or change them. Tell the person where to look; do not hunt for them on a site.
-- To find a page the person visited before, ask for its name, or search the web for it.
+Bookmarks and history (the browser's own tools, no page)
+- "Browser · history": the pages the person visited, newest first, with when; search it by words of the title or address ("the page I saw yesterday", "that recipe"). Use it before you search the web for a page they already found.
+- "Browser · bookmarks": their bookmarks by words of the title, address or folder. "Browser · add a bookmark" bookmarks a page: only when the task asks.
+- Downloads, windows, tab groups, the most visited sites and the ad blocker's site exceptions are Sid's own screens (the Library, the tab strip, Settings), not reachable from a run: tell the person where they are; do not hunt for them on a site.
 - Do not read or describe the person's other open tabs unless the task is about them.

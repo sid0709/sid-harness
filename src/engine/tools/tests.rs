@@ -346,8 +346,9 @@ fn a_run_of_tool_calls_is_not_ended_for_a_page_that_did_not_change() {
     assert_eq!(done.status, Status::Done);
 }
 
-/// The same call asked for again gets the same answer: it is told at the third time, and the run ends at the fifth, so that a
-/// tool is no way round the limit on a page that did not change. A different call in between starts the count again.
+/// The same call asked for again gets the same answer: it is told from the second time, and the run ends at the fifth in a
+/// row, so that a tool is no way round the limit on a page that did not change. A different call in between starts the count
+/// of the end again, but the same call made again with nothing changed since is still told.
 #[test]
 fn the_same_tool_call_over_and_over_is_told_and_then_ends_the_run() {
     let same = call(1);
@@ -359,9 +360,9 @@ fn the_same_tool_call_over_and_over_is_told_and_then_ends_the_run() {
         assert!(step.waiting_for_tool, "call {n}: {:?}", step.status);
         assert!(agent.resolve_approved_read(&id, &step.questions[0].id, &Reads("nothing"), |_| {}).unwrap());
     }
-    // The model was told at the third call, once it had asked; and not before.
+    // The model was told at the second call, once it had asked; and not before.
     let told: Vec<bool> = seen.lock().unwrap().iter().map(|text| text.contains("these same arguments")).collect();
-    assert_eq!(told, [false, false, false, true, true], "{told:?}");
+    assert_eq!(told, [false, false, true, true, true], "{told:?}");
     let ended = agent.step(&id, look(false, &[])).unwrap();
     assert_eq!(ended.status, Status::Stuck);
     assert_eq!(ended.stop.unwrap().reason, StopReason::NoProgress);
@@ -378,7 +379,8 @@ fn the_same_tool_call_over_and_over_is_told_and_then_ends_the_run() {
         agent.resolve_approved_read(&id, &step.questions[0].id, &Reads("x"), |_| {}).unwrap();
     }
     assert_eq!(agent.step(&id, look(false, &[])).unwrap().status, Status::Done);
-    assert!(seen.lock().unwrap().iter().all(|text| !text.contains("these same arguments")));
+    let told: Vec<bool> = seen.lock().unwrap().iter().map(|text| text.contains("these same arguments at step")).collect();
+    assert_eq!(told, [false, false, true, false, true, true, true, true, true], "the same call again is told, steps between or not: {told:?}");
 }
 
 /// What a tool returned is evidence of what it did, as a page is: the checker of a "done" is shown it, and told that a

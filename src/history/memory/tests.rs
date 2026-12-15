@@ -8,6 +8,8 @@ fn turn(n: u32, img: bool) -> Turn {
         answer: format!("{{\"n\":{n}}}"),
         summary: format!("step {n}: did a thing"),
         person: Vec::new(),
+        read: Vec::new(),
+        skills: Vec::new(),
     }
 }
 

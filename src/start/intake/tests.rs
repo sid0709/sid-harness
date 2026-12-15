@@ -390,3 +390,40 @@ fn the_sheet_says_whether_the_request_writes_with_the_tools() {
     assert!(!sheet(reply("")).writes, "a sheet that says nothing of it does not write");
     assert!(schema(false).to_string().contains("writes_with_tools"));
 }
+
+/// Writes a sheet that starts at the address it holds, and keeps the prompt it was given.
+struct Starting(&'static str, std::sync::Mutex<String>);
+
+impl Model for Starting {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        *self.1.lock().unwrap() = request.messages[0].text.clone();
+        Ok(ModelResponse { content: format!(r#"{{"start_url":"{}","done_when":"the notes are read","summary":"Read the notes"}}"#, self.0), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "starting"
+    }
+}
+
+#[test]
+fn the_sheet_is_told_the_page_in_view_without_its_query_and_stays_on_it_when_it_starts_there() {
+    let page = Some(("https://app.example/p/Notes-12ab?token=secret#top", "Notes | Example"));
+    let read = |start: &'static str| {
+        let model = Starting(start, Default::default());
+        let sheet = understand_in_view(&model, "read my notes page", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &[], page).unwrap();
+        let prompt = model.1.lock().unwrap().clone();
+        (sheet, prompt)
+    };
+    let (sheet, prompt) = read("https://app.example/p/Notes-12ab");
+    assert!(prompt.contains("# The page the browser shows\n\nTitle: Notes | Example\nAddress: https://app.example/p/Notes-12ab\n\n"), "{prompt}");
+    assert!(!prompt.contains("secret") && !prompt.contains("#top"), "what follows a ? or a # is not told");
+    assert!(sheet.stays && sheet.start_url.as_deref() == Some("https://app.example/p/Notes-12ab"));
+    // The address given back with a closing slash or in capitals is the same page.
+    assert!(read("https://APP.example/p/Notes-12ab/").0.stays);
+    // Another page of the site, or another site, is opened as before.
+    assert!(!read("https://app.example/p/Other-34cd").0.stays);
+    assert!(!read("https://www.example.com").0.stays);
+    // With no page in view, nothing of one is told and the sheet does not stay.
+    let model = Starting("https://app.example/p/Notes-12ab", Default::default());
+    let sheet = understand_with_tools(&model, "read my notes page", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &[]).unwrap();
+    assert!(!sheet.stays && !model.1.lock().unwrap().contains("The page the browser shows"));
+}

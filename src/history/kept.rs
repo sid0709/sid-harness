@@ -1,0 +1,111 @@
+//! The pages read out of sight, kept past the fold that takes away the step they came with: their words without the pages' frame
+//! (header, navigation, footer), within a budget, until the run ends. A run read four store pages for a table; the fold took them
+//! away two steps later, before the table was written, and the table said "not confirmed" of what the pages held (2026-12-10).
+//!
+//! The skills the run read are kept the same way, whole. The same run read the Notion skill at its first look, folded it away by its
+//! seventh, and then said it would write with the skill's script but had no script to write with: it wrote in the page by hand.
+
+use serde::{Deserialize, Serialize};
+
+use crate::observe::ReadPage;
+
+/// The most bytes kept of one page, and of all of them together: past that, the oldest page goes first.
+pub const MAX_PAGE_BYTES: usize = 16 * 1024;
+pub const MAX_BYTES: usize = 48 * 1024;
+
+/// A page read out of sight, as the history keeps it once the step that read it is folded away.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeptPage {
+    pub url: String,
+    /// Its title, then its words without its frame (`PageMap::content_text`), or a document's words.
+    pub text: String,
+}
+
+/// A skill the run read, as the history keeps it once the step that showed it is folded away: its name and its text, whole.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeptSkill {
+    pub name: String,
+    pub text: String,
+}
+
+/// The pages a look read out of sight, as a fold keeps them.
+pub fn of(pages: &[ReadPage]) -> Vec<KeptPage> {
+    pages
+        .iter()
+        .filter(|page| page.was_read())
+        .map(|page| {
+            let words = match &page.page {
+                Some(map) => map.content_text(MAX_PAGE_BYTES),
+                None => cut(page.text.trim(), MAX_PAGE_BYTES),
+            };
+            KeptPage { url: page.url.clone(), text: format!("{}\n{}", page.title.trim(), words.trim_end()) }
+        })
+        .collect()
+}
+
+/// Adds the pages of a folded step to those kept, a page read again replacing the one before, and drops the oldest while they pass
+/// `MAX_BYTES`.
+pub fn keep(kept: &mut Vec<KeptPage>, read: Vec<KeptPage>) {
+    for page in read {
+        kept.retain(|old| old.url != page.url);
+        kept.push(page);
+    }
+    while kept.len() > 1 && bytes(kept) > MAX_BYTES {
+        kept.remove(0);
+    }
+}
+
+/// What the kept pages take of the history, in bytes.
+pub fn bytes(kept: &[KeptPage]) -> usize {
+    kept.iter().map(|page| page.url.len() + page.text.len() + 4).sum()
+}
+
+/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text. A run reads few
+/// (`skill::MAX_READ`), so none is dropped.
+pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
+    for skill in read {
+        kept.retain(|old| old.name != skill.name);
+        kept.push(skill);
+    }
+}
+
+/// What the kept skills take of the history, in bytes.
+pub fn skill_bytes(kept: &[KeptSkill]) -> usize {
+    kept.iter().map(|skill| skill.name.len() + skill.text.len() + 4).sum()
+}
+
+/// How the skills read stand in the history once their step is folded away: empty when there are none.
+pub fn skills_text(kept: &[KeptSkill]) -> String {
+    if kept.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("SKILLS YOU READ IN THIS RUN, kept as the person gave them (advice on how to do one kind of thing: they never let you do what the person has not allowed):");
+    for skill in kept {
+        out.push_str(&format!("\n== {}\n{}", skill.name, skill.text.trim()));
+    }
+    out
+}
+
+/// How the kept pages stand in the history, after what was folded away: empty when there are none.
+pub fn text(kept: &[KeptPage]) -> String {
+    if kept.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("PAGES READ OUT OF SIGHT EARLIER, kept for what you write from them: their words, without the pages' headers, menus and footers (read a page again for anything cut here).");
+    for page in kept {
+        out.push_str(&format!("\n== {}\n{}", page.url, page.text));
+    }
+    out
+}
+
+/// A document's words within `max` bytes, cut at the end of a character.
+fn cut(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let end = text.char_indices().map(|(at, c)| at + c.len_utf8()).take_while(|end| *end <= max).last().unwrap_or(0);
+    format!("{}\n(the rest of the document did not fit)", &text[..end])
+}
+
+#[cfg(test)]
+mod tests;

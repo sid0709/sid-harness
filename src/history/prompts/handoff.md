@@ -9,6 +9,7 @@ Include:
 - What failed and why, so it is not tried again the same way.
 - What remains to be done, and the next steps, clearly.
 - Any other data the next steps need (an answer read from a page, an address, a number).
+- Every fact read from a page that the task will write or answer with (each name, figure, price, date and specification), word for word and all of them, not a selection: the page it was read from may not be shown again.
 
 Leave out: numbers of nodes of a page map (they mean nothing past their step), the look of pages, and anything the newest steps will show again. Write plain sentences and short lists. Be concise, structured and faithful: state nothing the steps do not show, and mark a guess as one. Aim for at most 1800 characters, longer only when many values must be kept.
 

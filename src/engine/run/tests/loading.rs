@@ -225,3 +225,75 @@ fn a_click_named_by_words_is_never_sent_without_a_map_to_find_its_control_on() {
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2, "the model is asked");
     assert!(second.actions.iter().all(|action| !matches!(action.kind, Kind::Click { x, y, .. } if x == 0.0 && y == 0.0)), "{:?}", second.actions);
 }
+
+/// A look after a step that did nothing to the page (a connected tool, a wait, or nothing), of the page last found loaded, is not
+/// asked whether it is still loading: nothing began to load it. A look after a step that acted on the page is asked again
+/// (`a_page_found_loaded_is_not_asked_again_after_a_wait_and_is_after_a_click`).
+#[test]
+fn a_page_found_loaded_is_not_asked_about_again_after_a_step_that_did_nothing_to_it() {
+    use crate::page::{PageMap, PageNode};
+    let (decider, questions) = crate::testing::Asked::of(&[]);
+    let model = Box::new(Fixed(r#"{"status":"working","message":"Thinking.","actions":[]}"#));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(decider);
+    let mut task = Task::new("go");
+    task.mode = crate::task::Mode::Dom;
+    let id = agent.start(task, Profile::default());
+    let page = |done: &[&str]| {
+        let mut obs = look();
+        obs.url = "https://example.test/".to_string();
+        obs.page = Some(PageMap { nodes: vec![PageNode { id: 1, role: "button".into(), name: "Go".into(), x: 10.0, y: 10.0, w: 20.0, h: 10.0, ..Default::default() }] });
+        obs.results = done.iter().map(|id| ActionResult { id: id.to_string(), ok: true, ..Default::default() }).collect();
+        obs
+    };
+    let loading = crate::verify::loading_question().instructions;
+    let asked = || questions.lock().unwrap().iter().filter(|question| **question == loading).count();
+    for _ in 0..3 {
+        agent.step(&id, page(&[])).unwrap();
+    }
+    assert_eq!(asked(), 1, "asked at the first look only");
+    agent.step(&id, page(&["s3a1"])).unwrap();
+    assert_eq!(asked(), 1, "nor after the wait the harness put in for an answer with no action");
+}
+
+/// A run waited seventeen times on a page found loaded, and the page was asked about at each look (2026-12-10). A page found loaded
+/// is not asked about again after a step that did nothing to it (a wait), and is again after one that may have (a click).
+#[test]
+fn a_page_found_loaded_is_not_asked_again_after_a_wait_and_is_after_a_click() {
+    use crate::page::{PageMap, PageNode};
+    let wait = r#"{"status":"working","message":"Waiting.","actions":[{"kind":"wait","ms":100}]}"#;
+    let click = r#"{"status":"working","message":"Opening.","actions":[{"kind":"click","x":15,"y":15,"label":"Sign In"}]}"#;
+    let (model, _) = crate::testing::Sequenced::new(&[wait, wait, wait, click, wait]);
+    let loading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(0usize));
+    struct Counted(LoadingWhile, std::sync::Arc<std::sync::Mutex<usize>>);
+    impl crate::ports::Decider for Counted {
+        fn decide(&self, decision: crate::ports::Decision) -> Result<crate::ports::Verdicts, Error> {
+            if decision.questions.contains_key(crate::verify::ASK_LOADING) {
+                *self.1.lock().unwrap() += 1;
+            }
+            self.0.decide(decision)
+        }
+        fn name(&self) -> &str {
+            "counted"
+        }
+    }
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(Box::new(Counted(LoadingWhile(loading), asked.clone())));
+    let mut task = Task::new("go");
+    task.mode = crate::task::Mode::Dom;
+    let id = agent.start(task, Profile::default());
+    let node = |id: u32, role: &str, name: &str| PageNode { id, role: role.into(), name: name.into(), depth: 1, x: 10.0, y: 10.0, w: 20.0, h: 10.0, ..Default::default() };
+    let page = |done: &[&str]| {
+        let mut obs = crate::testing::look(false, done);
+        obs.url = "https://example.test/".to_string();
+        obs.page = Some(PageMap { nodes: vec![node(1, "heading", "Welcome"), node(2, "button", "Sign In")] });
+        obs
+    };
+    agent.step(&id, page(&[])).unwrap();
+    assert_eq!(*asked.lock().unwrap(), 1, "the first look is asked about");
+    agent.step(&id, page(&["s1a1"])).unwrap();
+    agent.step(&id, page(&["s2a1"])).unwrap();
+    agent.step(&id, page(&["s3a1"])).unwrap();
+    assert_eq!(*asked.lock().unwrap(), 1, "the looks after waits are not");
+    agent.step(&id, page(&["s4a1"])).unwrap();
+    assert_eq!(*asked.lock().unwrap(), 2, "the look after a click is");
+}

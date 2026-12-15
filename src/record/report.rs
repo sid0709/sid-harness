@@ -148,7 +148,9 @@ mod tests {
         assert_eq!(report.status, Status::Done);
         assert_eq!(report.message, "Ordered.");
         assert_eq!(report.steps, 1);
-        assert_eq!(report.assumed, vec!["Chose standard delivery", "Left the gift note empty"]);
+        // With no decision model wired in, every line is kept, trimmed: which lines say the same thing is the decision model's to
+        // say, never a comparison of their words (`a_choice_worded_anew_takes_the_place_of_the_line_it_repeats_as_the_decision_model_says`).
+        assert_eq!(report.assumed, vec!["Chose standard delivery", "Chose standard delivery", "Left the gift note empty"]);
         assert_eq!(report.questions.len(), 1);
         assert_eq!(report.learned, vec!["The checkout asks for a gift note last"]);
         assert_eq!(agent.report(&id).unwrap(), report);

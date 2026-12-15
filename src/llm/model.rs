@@ -5,6 +5,7 @@ mod checks;
 mod actions;
 mod schema;
 pub(crate) use schema::reply_schema_with_browser;
+pub use actions::is_action_kind;
 pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
 use actions::{commit_of, fill, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};
@@ -105,18 +106,23 @@ pub struct Reply {
     pub actions: Vec<RawAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<crate::tools::ToolChoice>,
+    /// Calls whose answers do not depend on each other, asked for together (`tools::MAX_TOOL_CALLS`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<crate::tools::ToolChoice>>,
 }
 
 /// A question for the person, as the model writes it (`Reply::question`). For a detail of theirs that a
 /// form needs and that must not be made up (a number to reach them by, an identity or licence number):
 /// what their details call it, which is the name the answer is kept under for later runs; the answers
 /// the page offers, when it offers a list; and whether it is kept private, so that the model never reads
-/// it. A question written as a sentence alone is read too: it is a choice the run goes on without.
+/// it. For a choice the run goes on without: the few answers worth offering, one of them recommended, and
+/// why. A question written as a sentence alone is read too, and answers written as plain strings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Asking {
     pub text: String,
+    pub why: Option<String>,
     pub about: Option<String>,
-    pub options: Option<Vec<String>>,
+    pub options: Option<Vec<crate::run::Choice>>,
     pub private: Option<bool>,
 }
 
@@ -130,16 +136,18 @@ impl<'de> Deserialize<'de> for Asking {
                 #[serde(default)]
                 text: String,
                 #[serde(default)]
+                why: Option<String>,
+                #[serde(default)]
                 about: Option<String>,
                 #[serde(default)]
-                options: Option<Vec<String>>,
+                options: Option<Vec<crate::run::Choice>>,
                 #[serde(default)]
                 private: Option<bool>,
             },
         }
         Ok(match Written::deserialize(deserializer)? {
             Written::Sentence(text) => Asking { text, ..Default::default() },
-            Written::Whole { text, about, options, private } => Asking { text, about, options, private },
+            Written::Whole { text, why, about, options, private } => Asking { text, why, about, options, private },
         })
     }
 }
@@ -272,6 +280,21 @@ pub struct RawAction {
     pub table: Option<Vec<Vec<String>>>,
     #[serde(default)]
     pub replace: Option<bool>,
+    /// For a paste: the words now on the page that its text takes the place of.
+    #[serde(default)]
+    pub find: Option<String>,
+    /// For a reload: true skips the cache.
+    #[serde(default)]
+    pub hard: Option<bool>,
+    /// For a find: true moves to the next match.
+    #[serde(default)]
+    pub next: Option<bool>,
+    /// For an eval: the https origin whose login the script uses.
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// For an eval: the script.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// A point of a drag's path as the model writes it.

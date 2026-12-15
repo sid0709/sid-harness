@@ -41,11 +41,13 @@
 
 mod commit;
 mod completion;
+mod draft;
 mod form;
 mod stop;
 
 use commit::{hold_commits_lost, hold_for_list, hold_refused_send, or_none, quoted};
 use completion::{ANSWER_PASS_MESSAGE, hold_unresolved};
+pub use draft::DRAFT_PASS_MESSAGE;
 use form::{REQUIRED_PASS_MESSAGE, hold_for_required, hold_upload, hold_vault};
 pub(crate) use form::FILE_KEY;
 pub use form::MAX_REQUIRED_HOLDS;
@@ -76,6 +78,10 @@ pub const UNRESOLVED_PASS_MESSAGE: &str = "Some choices did not take; going back
 pub const PASS_WAIT_MS: u64 = 300;
 /// The start of the key of the question whether a requirement of the request is met: `r1`, `r2`, ...
 const ASK_REQUIREMENT_PREFIX: &str = "r";
+/// The start of the key of the question whether what is shown speaks against a requirement the check could not confirm: `g1`, ...
+const ASK_GAP_PREFIX: &str = "g";
+/// How sure the checker must be that what is shown speaks against a requirement for a "done" to be sent back for it.
+const GAP_AT: f64 = 0.5;
 /// The key of the question whether the screen shows a check the person must pass.
 const ASK_HUMAN_CHECK: &str = "human_check";
 /// The start of the key of the question about a numbered empty field: `f1`, `f2`, ...
@@ -221,6 +227,12 @@ impl Agent {
         let held = if reply.status == Status::Working { self.hold_irreversible(s, &obs.url, planned, dropped) } else { None };
         if reply.status == Status::Working {
             hold_refused_send(s, planned, dropped);
+        }
+        if reply.status == Status::Working
+            && let Some(note) = self.hold_draft(s, planned)
+        {
+            self.log_event(s, "sent_back", serde_json::json!({"kind": "draft", "note": crate::ask::clip(&note, 300)}));
+            send_back(s, reply, planned, number, DRAFT_PASS_MESSAGE, note);
         }
         // The click the person reserved for themselves was all that was left: the run ends
         // ready for them, and no confirmation of "done" is asked of the screen.
@@ -416,3 +428,7 @@ impl Agent {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
+mod completion_tests;

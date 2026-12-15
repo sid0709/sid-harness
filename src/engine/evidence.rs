@@ -27,6 +27,8 @@ pub enum Pages<'a> {
     Map(&'a PageMap),
     /// The words of a page read as a document (`ReadPage::text`).
     Words(&'a str),
+    /// What a script of the run returned (`Session::script_answers`): no page, and so none the run shows at its end.
+    Answer(&'a str),
 }
 
 /// A page of the run and where it is.
@@ -46,6 +48,8 @@ pub struct Located {
     /// The line, with the lines beside it on the page.
     pub line: String,
     pub here: bool,
+    /// Whether it is in what a script returned rather than on a page.
+    pub script: bool,
     /// The share of the quote's words the line holds.
     pub share: f64,
 }
@@ -81,7 +85,7 @@ fn share_of(wanted: &BTreeSet<String>, have: &BTreeSet<String>) -> f64 {
 }
 
 /// The pages of the run a quote is looked for in, the one in view first, then the ledger of pages looked at, the pages read out
-/// of sight (the newest first) and the maps of the other tabs.
+/// of sight (the newest first) and the maps of the other tabs; then what the run's scripts returned (the newest first).
 pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> Vec<Seen<'a>> {
     let here_url = without_fragment(&obs.url).to_string();
     let mut out = vec![Seen { url: here_url.clone(), pages: Pages::Map(page), here: true }];
@@ -107,7 +111,47 @@ pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> V
             kept(read, &mut out);
         }
     }
+    for read in s.script_answers.iter().rev() {
+        out.push(Seen { url: read.url.clone(), pages: Pages::Answer(&read.text), here: false });
+    }
     out
+}
+
+/// A quote as the page says it: a line copied whole from the map loses what the map adds to the page's words, the role and
+/// number before them (`heading[61]`) and the place and size after them (`#1 @151,1104 150x31`). A quote of 2026-12-08 kept
+/// them, held too few of the page's words to be found, and its "done" was sent back for a source the page holds.
+pub fn unmarked(quote: &str) -> String {
+    let mut words: Vec<&str> = quote.split_whitespace().collect();
+    let n = words.len();
+    if n >= 2 && is_place(words[n - 2]) && is_size(words[n - 1]) {
+        words.truncate(n - 2);
+        if words.last().is_some_and(|last| last.strip_prefix('#').is_some_and(is_number)) {
+            words.pop();
+        }
+    }
+    let numbered_role = |word: &str| {
+        word.strip_suffix(']').and_then(|rest| rest.split_once('[')).is_some_and(|(role, id)| {
+            !role.is_empty() && role.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'_') && is_number(id)
+        })
+    };
+    if words.first().is_some_and(|first| numbered_role(first)) {
+        words.remove(0);
+    }
+    words.join(" ")
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The map's place of a line, `@151,1104`.
+fn is_place(word: &str) -> bool {
+    word.strip_prefix('@').and_then(|rest| rest.split_once(',')).is_some_and(|(x, y)| is_number(x) && is_number(y))
+}
+
+/// The map's size of a line, `150x31`.
+fn is_size(word: &str) -> bool {
+    word.split_once('x').is_some_and(|(width, height)| is_number(width) && is_number(height))
 }
 
 /// The lines of the pages that may be the quote: the nodes (or lines of a document) that hold at least `MIN_SHARE` of its words,
@@ -131,10 +175,10 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near: Vec<String> = (at.saturating_sub(1)..=(at + 1).min(page.nodes.len() - 1)).map(|k| page.nodes[k].plain_line()).collect();
-                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, share });
+                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, script: false, share });
                 }
             }
-            Pages::Words(text) => {
+            Pages::Words(text) | Pages::Answer(text) => {
                 let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
                 for (at, line) in lines.iter().enumerate() {
                     let share = share_of(&wanted, &words_of(line));
@@ -142,7 +186,7 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near = lines[at.saturating_sub(1)..=(at + 1).min(lines.len() - 1)].join(" | ");
-                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, share });
+                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, script: matches!(source.pages, Pages::Answer(_)), share });
                 }
             }
         }
@@ -196,6 +240,14 @@ mod tests {
         assert_eq!(found[0].node, Some(3));
         // A quote that shares no word with any line finds nothing.
         assert!(locate("Shipping and returns policy", &seen).is_empty());
+        // A line copied whole from the map, with its role and number before it and its place and size after it: two words of
+        // the page among six of the map's are too few to find it by, and the page's words alone find it.
+        assert!(locate("heading[4] \"Ratings\" @151,1104 150x31", &seen).is_empty());
+        let found = locate(&unmarked("heading[4] \"Ratings\" @151,1104 150x31"), &seen);
+        assert_eq!(found[0].node, Some(4));
+        assert_eq!(unmarked("link \"4.7\" in \"Ratings\" #1 @783,773 344x269"), "link \"4.7\" in \"Ratings\"");
+        // What the page itself says stays, a size among its words too.
+        assert_eq!(unmarked("A 2560x1600 screen, 16 GB"), "A 2560x1600 screen, 16 GB");
     }
 
     #[test]
