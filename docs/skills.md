@@ -28,6 +28,15 @@ opens no tab for it.
   before its first step. The rule names no site: the pages are each skill's own to declare, and a test fails when a skill's
   host is named in the agent's logic (`no_skill_site_in_the_agents_logic`). A request names a skill in the plural too
   ("gmails", "docs"), so the skill's text comes with the first look.
+- **No login is the person's to fix, and the run asks at once.** Each skill says where the person signs in to its site
+  (`SiteSkill::sign_in`). A function that finds the site showing no login says so in words the run hears
+  (`skillset/sign_in.rs`, `[signed out: <name>]`; a page script answers `{signedOut}`, a prelude calls
+  `<global>.__signedOut`). The run then asks no model what to do. With someone there, it opens that sign-in page in a
+  tab of its own and waits on it for their hand, as for any sign-in, then goes on in the same session once the page moved
+  on or they wrote (`engine/run/sign_in.rs`). With no one there it ends asking for the sign-in. Each skill is asked
+  once in a run; one still signed out after that is the model's to report. A run of 2026-12-15 lost two Notion pages
+  and a minute checking what the skill had already said. On the same grounds a request about a site a skill reads gets
+  the skill's way in alone: the sheet's page steps and stages are left out, as on the tool route.
 - **Reading goes at once; changing waits for the person.** A function that changes something calls `Ctx::change()`
   first. Without the person's leave for that skill in this task, the script is held there (`repl::skill_held`) and the
   person is asked once ("Sid will post, reply, … on X as you, through the X (Twitter) skill and without opening the site.
@@ -108,7 +117,9 @@ that need it then say to use the site's own pages.
   fixed since: the run began on Gmail before its first step (now `SiteSkill::pages`), Google answered the list of accounts
   HTTP 400 (it was a GET; it is now Chromium's POST), and Gmail's list came back empty from the page out of sight (its rows
   are now found by their thread links too, uid 1 has a page of its own, and an unread list is an error with counts). The
-  next runs on the Mac are the check; a function that fails says why and points to the site's pages.
+  next runs on the Mac are the check; a function that fails says why and points to the site's pages. On 2026-12-15
+  (1.64.1) Gmail was read with no tab: no start page, one script of 14 s, done in three steps. A Notion run found no
+  Notion login in Sid; the run now asks for the sign-in at once.
 
 ## 5. Tests
 

@@ -14,6 +14,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "notion",
     sites: &["https://app.notion.com", "https://www.notion.so"],
     pages: &["www.notion.so", "notion.so", "app.notion.com"],
+    sign_in: "https://www.notion.so/login",
     changes: Some("write to your Notion pages (add blocks, make pages, rename them)"),
     functions: &[Function { name: "__call", run: call }],
     prelude: include_str!("notion_client.js"),

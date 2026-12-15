@@ -29,6 +29,12 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
             };
             object.function(native, JsString::from(function.name), 0);
         }
+        // A prelude's way to say the site showed it no login, in the words the run hears (`sign_in.rs`).
+        let signed_out = NativeFunction::from_copy_closure(move |_this, args, context| {
+            let detail = args.first().map(|arg| arg.to_string(context).map(|text| text.to_std_string_escaped())).transpose()?.unwrap_or_default();
+            Err(js::error(format!("{}: {}", SKILLS[at].global, super::sign_in::words(SKILLS[at], &detail))))
+        });
+        object.function(signed_out, js_string!("__signedOut"), 1);
         let object = object.build();
         context.register_global_property(JsString::from(skill.global), object, Attribute::all()).map_err(shown)?;
     }

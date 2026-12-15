@@ -18,7 +18,7 @@ async (argument) => {
 
   // The session is Gmail's, for this account, or there is nothing to read.
   if (location.hostname !== 'mail.google.com') {
-    return { failed: `Gmail is not signed in for uid ${uid} in Sid (the page went to ${location.hostname}). Ask the person to sign in to Gmail, or try another uid (googleAccounts.list).` };
+    return { signedOut: `Gmail sent its page for uid ${uid} to ${location.hostname}, as it does with no Google login` };
   }
   if (!location.pathname.startsWith(`/mail/u/${uid}/`)) {
     return { failed: `No Google account is signed in at uid ${uid} (Gmail opened ${location.pathname}). Use a uid googleAccounts.list gives.` };

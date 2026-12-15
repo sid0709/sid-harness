@@ -14,6 +14,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "slack",
     sites: &["https://app.slack.com"],
     pages: &["app.slack.com", "*.slack.com"],
+    sign_in: "https://slack.com/signin",
     changes: Some("post, edit and delete messages, react, and join or change channels in your Slack workspaces"),
     functions: &[Function { name: "listWorkspaces", run: list_workspaces }, Function { name: "__call", run: call }],
     prelude: include_str!("slack_client.js"),

@@ -98,6 +98,12 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
+    /// What a function says when the site answered as to someone signed out (`sign_in.rs`): the run asks the person to sign
+    /// in, and opens none of the site's pages to check.
+    pub fn signed_out(&self, detail: &str) -> String {
+        super::sign_in::words(self.skill, detail)
+    }
+
     /// A GET with no page, with the profile's cookies.
     pub fn get(&mut self, url: &str) -> Result<Reply, String> {
         self.request("GET", url, &[], String::new())
@@ -128,7 +134,11 @@ impl<'a> Ctx<'a> {
         self.check_site(origin)?;
         let call = SitePage { origin: origin.to_string(), path: path.to_string(), function: function.to_string(), argument, timeout_ms };
         let answer = self.port.site_page(&call)?;
-        // A function says what went wrong in the page as `{failed: …}`: the page's words, which are the skill's to pass on.
+        // A function says what went wrong in the page as `{failed: …}`: the page's words, which are the skill's to pass on; and
+        // that the site showed it no login as `{signedOut: …}`, which the run hears (`sign_in.rs`).
+        if let Some(detail) = answer.get("signedOut").and_then(Value::as_str) {
+            return Err(self.signed_out(detail));
+        }
         match answer.get("failed").and_then(Value::as_str) {
             Some(failed) => Err(failed.to_string()),
             None => Ok(answer),

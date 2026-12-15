@@ -11,6 +11,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "googleDocs",
     sites: &["https://docs.google.com"],
     pages: &["docs.google.com/document"],
+    sign_in: "https://accounts.google.com/ServiceLogin?service=writely",
     changes: None,
     functions: &[
         Function { name: "parseUrl", run: parse_url },

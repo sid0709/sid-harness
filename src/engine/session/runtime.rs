@@ -75,6 +75,7 @@ impl Session {
             awaiting: None,
             wait_over: false,
             asked_before_stop: false,
+            sign_in_asked: Vec::new(),
             held_reserved: None,
             ledger: Vec::new(),
             fill_pending: Vec::new(),

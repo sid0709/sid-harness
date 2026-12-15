@@ -4,7 +4,7 @@
 // cookie is read here and hashed here, and only who the addresses belong to leaves the page.
 async (argument) => {
   if (location.hostname !== 'photos.google.com') {
-    return { failed: `Google's page went to ${location.hostname}: ask the person to sign in to Google in Sid.` };
+    return { signedOut: `Google sent its page to ${location.hostname}, as it does with no login` };
   }
   const cookies = {};
   for (const part of document.cookie.split(/;\s*/)) {
@@ -12,7 +12,7 @@ async (argument) => {
     if (at > 0) cookies[part.slice(0, at)] = part.slice(at + 1);
   }
   const sapisid = cookies.SAPISID || cookies['__Secure-3PAPISID'];
-  if (!sapisid) return { failed: 'Google is not signed in in Sid: ask the person to sign in to Google in Sid.' };
+  if (!sapisid) return { signedOut: 'Google keeps no login in Sid' };
   const hash = async (secret) => {
     const now = Math.floor(Date.now() / 1000);
     const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${now} ${secret} ${location.origin}`));

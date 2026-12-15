@@ -31,4 +31,5 @@ mod loading;
 mod recovery;
 mod provenance;
 mod reading;
+mod sign_in;
 mod vault;

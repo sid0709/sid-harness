@@ -109,6 +109,13 @@ impl Agent {
         s.note_recipes(&obs.results, &crate::recipes::site_of(&obs.url), &trace::rfc3339(SystemTime::now())[..10]);
         s.note_filled(&obs.results, obs);
         self.note_refused_send(s, obs);
+        // A skill that found no login for its site: the person is asked to sign in, and none of the site's pages is opened to
+        // check (`sign_in.rs`).
+        if let Some(skill) = crate::skillset::sign_in::heard_in(&obs.results)
+            && let Some(step) = self.ask_sign_in(s, obs, skill)
+        {
+            return Ok(LookOutcome::Reply(Box::new(step)));
+        }
         // A control the run keeps changing: told to the model once, with the screen, and the run
         // ends when it goes on.
         for trip in s.note_progress(&obs.results, self.config.repeat_warn, self.config.repeat_stop) {

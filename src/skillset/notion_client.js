@@ -30,7 +30,7 @@
       origin = at;
       return JSON.parse(r.text);
     }
-    throw new Error("Notion is not signed in in Sid (no login at app.notion.com or www.notion.so): ask the person to sign in to Notion in Sid.");
+    notion.__signedOut("Notion answered as to no login at app.notion.com and at www.notion.so");
   };
 
   notion.listAccounts = async () => Object.entries(spaces()).map(([userId, data]) => {

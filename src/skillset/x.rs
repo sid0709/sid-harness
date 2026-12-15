@@ -17,6 +17,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "twitter",
     sites: &["https://x.com", "https://abs.twimg.com"],
     pages: &["x.com", "twitter.com", "mobile.twitter.com"],
+    sign_in: "https://x.com/i/flow/login",
     changes: Some("post, reply, delete posts, like, repost, bookmark, follow, block, mute and send direct messages on X as you"),
     functions: &[
         Function { name: "getMe", run: get_me },

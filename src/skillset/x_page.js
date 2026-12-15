@@ -4,10 +4,10 @@
 // only X's answer leaves the page.
 async (argument) => {
   if (location.hostname !== 'x.com') {
-    return { failed: `X's page went to ${location.hostname}: ask the person to sign in to X (x.com) in Sid.` };
+    return { signedOut: `X sent its page to ${location.hostname}, as it does with no login` };
   }
   const found = /(?:^|;\s*)ct0=([^;]+)/.exec(document.cookie);
-  if (!found) return { failed: 'X is not signed in in Sid (no session): ask the person to sign in to X (x.com) in Sid.' };
+  if (!found) return { signedOut: 'X keeps no session in Sid' };
   const token = decodeURIComponent(found[1]);
   const headers = {
     authorization: `Bearer ${argument.bearer}`,

@@ -13,6 +13,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "googlePeople",
     sites: &["https://photos.google.com", "https://people-pa.clients6.google.com"],
     pages: &["contacts.google.com"],
+    sign_in: "https://accounts.google.com/",
     changes: None,
     functions: &[Function { name: "lookup", run: lookup }, Function { name: "lookupAll", run: lookup_all }],
     prelude: "",

@@ -10,6 +10,7 @@ mod model_step;
 mod observation;
 mod question;
 mod reply;
+mod sign_in;
 
 use observation::*;
 pub use question::{Question, is_yes_no};

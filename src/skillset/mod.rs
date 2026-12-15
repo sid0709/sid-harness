@@ -14,6 +14,7 @@
 pub(crate) mod bind;
 mod ctx;
 mod scan;
+pub mod sign_in;
 pub(crate) mod text;
 mod wire;
 
@@ -51,6 +52,8 @@ pub struct SiteSkill {
     /// reaches a site does (`Tool::reaches`). The pages a skill stands in for are its own to say; the agent's logic names
     /// none of them (`tests.rs`, `no_skill_site_in_the_agents_logic`).
     pub pages: &'static [&'static str],
+    /// Where the person signs in to its site, when Sid holds no login there (`sign_in.rs`): empty for a skill that needs none.
+    pub sign_in: &'static str,
     /// What its changes are, in words that follow "Sid will", for the person's leave: none for a skill that only reads.
     pub changes: Option<&'static str>,
     /// Its functions, each the harness's code.

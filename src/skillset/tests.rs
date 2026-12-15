@@ -142,3 +142,19 @@ fn a_skill_stands_in_for_its_own_pages_by_host_and_path() {
     assert!(stands_for(slack, "https://acme.slack.com/") && stands_for(slack, "https://slack.com/") && !stands_for(slack, "https://slack.com.example/"));
     assert!(standing_for(["gmail", "slack", "nothing"], "https://app.slack.com/client/T1").iter().map(|skill| skill.name).eq(["slack"]));
 }
+
+/// A site that shows no login is said in the words the run hears (`sign_in.rs`), from a page's answer and from a prelude
+/// alike, so that the run asks the person to sign in rather than opening the site to check.
+#[test]
+fn a_site_with_no_login_is_said_in_the_words_the_run_hears() {
+    let mut site = FakeSite::new().page("https://mail.google.com", |_| Ok(json!({"signedOut": "Gmail sent its page for uid 0 to accounts.google.com"})));
+    let error = run_script(&script("return await gmail.getInbox(0);", &["gmail"]), &mut site).unwrap_err();
+    assert_eq!(sign_in::heard(&error).map(|skill| skill.name), Some("gmail"), "{error}");
+    assert!(error.contains("accounts.google.com"), "what showed it is kept: {error}");
+    let mut site = FakeSite::new()
+        .on("POST", "https://app.notion.com/api/v3/getSpaces", 401, "{}")
+        .on("POST", "https://www.notion.so/api/v3/getSpaces", 401, "{}");
+    let error = run_script(&script("return await notion.listAccounts();", &["notion"]), &mut site).unwrap_err();
+    assert_eq!(sign_in::heard(&error).map(|skill| skill.name), Some("notion"), "{error}");
+    assert_eq!(site.sent().len(), 2, "both addresses were asked before saying so");
+}

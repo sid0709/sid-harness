@@ -13,6 +13,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     global: "gmail",
     sites: &["https://mail.google.com"],
     pages: &["mail.google.com", "gmail.com", "www.gmail.com"],
+    sign_in: "https://accounts.google.com/ServiceLogin?service=mail&continue=https://mail.google.com/mail/",
     changes: None,
     functions: &[
         Function { name: "search", run: search },

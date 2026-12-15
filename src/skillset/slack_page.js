@@ -4,7 +4,7 @@
 // workspaces' names and the API's answers leave the page, with anything shaped like a token taken out of them.
 async (argument) => {
   if (location.hostname !== 'app.slack.com') {
-    return { failed: `Slack's page went to ${location.hostname}: ask the person to sign in to Slack (app.slack.com) in Sid.` };
+    return { signedOut: `Slack sent its page to ${location.hostname}, as it does with no login` };
   }
   let config = null;
   try {
@@ -14,7 +14,7 @@ async (argument) => {
   }
   const teams = config && config.teams ? Object.values(config.teams) : [];
   if (!teams.length) {
-    return { failed: 'Slack is not signed in in Sid (it keeps no workspace): ask the person to sign in to Slack (app.slack.com) in Sid.' };
+    return { signedOut: 'Slack keeps no workspace in Sid' };
   }
   const scrub = (text) => String(text).replace(/xox[a-z]-[A-Za-z0-9%-]+/g, '[token]');
   const last = config.lastActiveTeamId || null;

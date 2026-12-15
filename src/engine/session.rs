@@ -222,6 +222,8 @@ pub struct Session {
     pub awaiting: Option<Awaiting>,
     pub wait_over: bool,
     pub asked_before_stop: bool,
+    /// The skills whose site the person was asked to sign in to in this run (`run/sign_in.rs`): each is asked once.
+    pub sign_in_asked: Vec<&'static str>,
     /// The kind of action the person reserved for themselves that the gate held on this page:
     /// when nothing else is left, the run ends ready for them.
     pub held_reserved: Option<Irreversible>,
