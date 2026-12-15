@@ -36,7 +36,7 @@ impl MissionSnapshot {
                 self.resources.extend(events.iter().cloned());
             }
             Change::Plan { plan } => self.plan = Some(plan.clone()),
-            Change::Asked { question } => self.asked(question),
+            Change::Asked { question } => self.asked(question, event.at_ms),
             Change::Awaiting { ask } => {
                 self.run = RunState::Awaiting { ask: ask.clone() };
                 for waited in self.asks.iter_mut().filter(|waited| waited.id == *ask) {
@@ -62,7 +62,7 @@ impl MissionSnapshot {
                     open.state = if *kept { OfferState::Kept } else { OfferState::Declined };
                 }
             }
-            Change::Fact { question } => self.fact(question),
+            Change::Fact { question } => self.fact(question, event.at_ms),
             Change::FactAnswered { question, yes, saved } => {
                 if let Some(fact) = self.facts.iter_mut().rev().find(|fact| fact.question == *question && fact.answered.is_none()) {
                     fact.answered = Some(*yes);
@@ -111,13 +111,20 @@ impl MissionSnapshot {
         }
     }
 
-    fn asked(&mut self, question: &Question) {
+    fn asked(&mut self, question: &Question, at_ms: u64) {
         let id = AskId { leg: self.leg, id: question.id.clone() };
         if self.asks.iter().any(|ask| ask.id == id) {
             return;
         }
         let kind = AskKind::of(question);
-        self.asks.push(Ask { id: id.clone(), question: question.clone(), kind, state: AskState::Open, waited: false });
+        self.asks.push(Ask {
+            id: id.clone(),
+            question: question.clone(),
+            kind,
+            state: AskState::Open,
+            waited: false,
+            asked_ms: at_ms,
+        });
         self.lines.push(Line::Ask { ask: id });
     }
 
@@ -147,7 +154,7 @@ impl MissionSnapshot {
     }
 
     /// The yes-or-no card takes the place of the plain question of the run that asked the same.
-    fn fact(&mut self, question: &str) {
+    fn fact(&mut self, question: &str, at_ms: u64) {
         let leg = self.leg;
         let replaced = self.asks.iter_mut().filter(|ask| {
             ask.id.leg == leg
@@ -159,7 +166,7 @@ impl MissionSnapshot {
         for ask in replaced {
             ask.state = AskState::Closed;
         }
-        self.facts.push(Fact { question: question.to_owned(), answered: None, saved: String::new() });
+        self.facts.push(Fact { question: question.to_owned(), answered: None, saved: String::new(), asked_ms: at_ms });
         self.lines.push(Line::Fact { question: question.to_owned() });
     }
 

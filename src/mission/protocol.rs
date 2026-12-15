@@ -185,6 +185,9 @@ pub struct Ask {
     pub state: AskState,
     /// The run waited for this answer, with nothing else left to do.
     pub waited: bool,
+    /// When it was asked, in milliseconds since 1970; zero in a mission kept before it was told.
+    #[serde(default)]
+    pub asked_ms: u64,
 }
 
 /// What a question asks for, which says how it is answered in every view.
@@ -264,6 +267,9 @@ pub struct Fact {
     pub answered: Option<bool>,
     /// What the vault kept of the answer.
     pub saved: String,
+    /// When the run asked it, in milliseconds since 1970; zero in a mission kept before it was told.
+    #[serde(default)]
+    pub asked_ms: u64,
 }
 
 /// The answer a web search drafted, and how checking it on its page went.

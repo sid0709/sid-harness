@@ -4,6 +4,7 @@
 //! `intend` turns into what the run is told. The desktop's panel and Full Agent and the phone's simple and full views
 //! are views of the same missions (docs/agent-core.md in the app).
 
+pub mod agenda;
 mod guard;
 mod host;
 mod intend;

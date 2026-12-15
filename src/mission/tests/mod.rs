@@ -1,6 +1,7 @@
 //! Tests of the mission: the changes applied to a snapshot (`reduce.rs`) and what the person's intents come to
 //! (`intend.rs`), with a scripted mission and a vault that keeps nothing for real.
 
+mod agenda;
 mod host;
 mod intend;
 mod reduce;
