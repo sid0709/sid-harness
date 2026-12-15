@@ -283,6 +283,8 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     // The tools that reach the site the request is about: the run's way in to it, so that it does not begin on the site.
     let way_in = tools_first(&tools_reaching(task, sheet.start_url.as_deref()));
     let skills_way_in = skills::skills_first(task, sheet.start_url.as_deref());
+    // Such a site is read through the skill: the sheet's steps and stages are its pages', so the run gets the way in alone, as on the tool route (`apply_checks`).
+    let by_skill = skills_way_in.is_some();
     if task.start_url.is_none() {
         // A site a connected tool reaches is not where a run begins: the tool finds, reads and writes what its pages hold, and
         // opening a page first is the slow way to the same end (`Tool::reaches`). The run may still go there for what no tool does.
@@ -296,7 +298,7 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
         task.requirements = sheet.requirements.clone();
     }
     if task.approach.is_empty() {
-        task.approach = sheet.approach.clone();
+        task.approach = if by_skill { Vec::new() } else { sheet.approach.clone() };
         // The way in is told first, whatever the sheet's own lines lay out: a line the model reads first is the one it follows.
         for line in [way_in, skills_way_in].into_iter().flatten() {
             task.approach.insert(0, line);
@@ -305,7 +307,7 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     if task.watch_out.is_empty() {
         task.watch_out = sheet.watch_out.clone();
     }
-    if task.milestones.is_empty() {
+    if task.milestones.is_empty() && !by_skill {
         task.milestones = sheet.milestones.clone();
     }
     for (kind, allowance) in &sheet.allowances {

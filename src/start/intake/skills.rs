@@ -22,7 +22,7 @@ pub(super) fn skills_first(task: &Task, start: Option<&str>) -> Option<String> {
     }
     let host = url::Url::parse(start).ok()?.host_str()?.to_string();
     Some(format!(
-        "Use the {} skill's functions for what {host} holds: they read it with the person's own login and no tab (read the skill, then call them in an eval). Open none of its pages for what they give; go to a page of it only for what the functions cannot do, or when a function fails and its answer says to.",
+        "Use the {} skill's functions for what {host} holds: they read it with the person's own login and no tab (read the skill, then call them in an eval). Open none of its pages for what they give, nor to check what a function answered; go to a page of it only for what the functions cannot do. When Sid has no login for the site, the run asks the person to sign in.",
         names.join(" and ")
     ))
 }
@@ -49,5 +49,31 @@ mod tests {
         let line = skills_first(&on, Some("https://mail.google.com/")).unwrap();
         assert!(line.starts_with("Use the gmail skill's functions for what mail.google.com holds"), "{line}");
         assert_eq!(skills_first(&on, Some("https://www.example.com/")), None);
+    }
+
+    /// A run of 2026-12-15 was given the sheet's "Open the person's Notion workspace" under the skill's line, and opened it.
+    #[test]
+    fn a_site_a_skill_reads_gets_the_skills_way_in_alone_and_keeps_what_the_end_is_checked_against() {
+        let sheet = super::super::Sheet {
+            start_url: Some("https://www.notion.so/".into()),
+            done_when: "The answer says whether the page is there".into(),
+            requirements: vec!["the page's title".into()],
+            approach: vec!["Open the person's Notion workspace and search the sidebar.".into()],
+            watch_out: vec!["A page may be in a shared workspace.".into()],
+            milestones: vec![crate::task::Milestone { title: "Open Notion".into(), done_when: "the workspace shows".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let mut read = task(&["notion"]);
+        super::super::apply(&sheet, &mut read);
+        assert_eq!(read.start_url, None);
+        assert_eq!(read.approach.len(), 1, "{:?}", read.approach);
+        assert!(read.approach[0].starts_with("Use the notion skill's functions for what www.notion.so holds"), "{:?}", read.approach);
+        assert!(read.milestones.is_empty(), "the stages are the pages'");
+        assert_eq!((read.done_when.as_str(), read.requirements.len(), read.watch_out.len()), ("The answer says whether the page is there", 1, 1));
+        // With the skill off the sheet stands as it was written.
+        let mut off = task(&[]);
+        super::super::apply(&sheet, &mut off);
+        assert_eq!((off.start_url.as_deref(), off.approach.len(), off.milestones.len()), (Some("https://www.notion.so/"), 1, 1));
+        assert!(off.approach[0].starts_with("Open the person's Notion workspace"));
     }
 }
