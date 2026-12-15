@@ -185,8 +185,16 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
             "question",
             or_null(object(vec![
                 ("text", string.clone()),
+                ("why", null_string.clone()),
                 ("about", null_string.clone()),
-                ("options", or_null(json!({"type": "array", "items": {"type": "string"}}))),
+                (
+                    "options",
+                    or_null(json!({"type": "array", "items": object(vec![
+                        ("label", string.clone()),
+                        ("detail", null_string.clone()),
+                        ("recommended", or_null(json!({"type": "boolean"}))),
+                    ])})),
+                ),
                 ("private", or_null(json!({"type": "boolean"}))),
             ])),
         ),

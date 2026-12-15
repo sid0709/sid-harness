@@ -8,7 +8,7 @@ mod store;
 mod told;
 
 use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};
-use crate::run::Question;
+use crate::run::{Choice, Question};
 
 /// An empty folder of the test's own under the system's temporary folder.
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -58,6 +58,20 @@ fn plain(id: &str, text: &str) -> Question {
 
 fn detail(id: &str, about: &str, private: bool) -> Question {
     Question { id: id.into(), text: format!("What is your {about}?"), about: about.into(), private, ..Question::default() }
+}
+
+/// A choice the run goes on without, with its answers and the one it recommends.
+fn choice(id: &str) -> Question {
+    Question {
+        id: id.into(),
+        text: "Which slot should I book?".into(),
+        options: vec![
+            Choice { label: "Tue 9:30".into(), detail: "The first morning slot".into(), recommended: true },
+            Choice::new("Thu 10:00"),
+        ],
+        why: "Tuesday is the earliest morning slot.".into(),
+        ..Question::default()
+    }
 }
 
 /// A question for leave to type a vault detail: it needs a decision.

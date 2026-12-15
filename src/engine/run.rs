@@ -13,7 +13,7 @@ mod reply;
 mod sign_in;
 
 use observation::*;
-pub use question::{Question, is_yes_no};
+pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;

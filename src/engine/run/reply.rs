@@ -91,10 +91,13 @@ impl Agent {
                     s.notes.push(NO_QUESTION_IN_AUTO.to_string());
                 }
             } else if !text.is_empty() && !self.asked_before(s, &text, &about) {
+                // A detail's answers are the page's list, which may be long; a choice's are the run's own few.
+                let most = if about.is_empty() { super::MAX_CHOICES } else { MAX_QUESTION_OPTIONS };
                 questions.push(Question {
                     id: format!("q{}", s.questions.len() + 1),
                     text: model::clip_text(&text, MAX_MESSAGE_CHARS),
-                    options: asking.options.unwrap_or_default().iter().map(|option| option.trim()).filter(|option| !option.is_empty()).take(MAX_QUESTION_OPTIONS).map(str::to_string).collect(),
+                    options: super::offered(asking.options.unwrap_or_default(), most, !about.is_empty()),
+                    why: model::clip_text(asking.why.as_deref().unwrap_or("").trim(), super::MAX_WHY),
                     private: asking.private == Some(true) && !about.is_empty(),
                     page: if about.is_empty() { String::new() } else { observe::without_fragment(&obs.url).to_string() },
                     about,

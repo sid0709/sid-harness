@@ -1,6 +1,6 @@
 //! What the person's intents come to: one rule for every view.
 
-use super::{FakeVault, Script, decision, detail, plain, private, tool_call};
+use super::{FakeVault, Script, choice, decision, detail, plain, private, tool_call};
 use crate::learn::Proposal;
 use crate::mission::{
     AskAnswer, AskId, AskState, Change, Effects, Intent, OfferId, Refusal, RunCommand, RunState, intend,
@@ -53,6 +53,24 @@ fn typed_words_never_answer_a_decision_or_a_private_question() {
     let mut script = Script::new();
     script.begun("Pay").asked(private("q1"));
     assert_eq!(typed(&script, "123"), refused(Refusal::EnterOnPage));
+}
+
+/// The card system of every view (docs/full-agent-harness.md §11): a choice is answered by picking one of its answers or
+/// in the person's own words, on its card's field or in the composer, and all three come to the same command.
+#[test]
+fn a_choice_is_answered_by_one_of_its_answers_or_by_the_person_s_own_words_alike() {
+    let mut script = Script::new();
+    script.begun("Book the dentist").asked(choice("q1"));
+    let answer = |text: &str| Intent::Answer { ask: ask(1, "q1"), answer: AskAnswer::Text { text: text.into() } };
+    let told = |text: &str| vec![RunCommand::Answer { id: "q1".into(), text: text.into(), allow: None }];
+    let recommended = script.mission.asks[0].question.recommended().unwrap().label.clone();
+    let picked = intend(&script.mission, answer(&recommended), &mut FakeVault::default());
+    assert_eq!(picked.commands, told("Tue 9:30"));
+    let other = intend(&script.mission, answer("Friday afternoon"), &mut FakeVault::default());
+    assert_eq!(other.commands, told("Friday afternoon"));
+    assert_eq!(typed(&script, "Friday afternoon").commands, other.commands);
+    script.changes(picked.changes);
+    assert_eq!(script.mission.asks[0].state, AskState::Answered { card: "Tue 9:30".into() });
 }
 
 #[test]

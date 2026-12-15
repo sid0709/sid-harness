@@ -115,12 +115,14 @@ pub struct Reply {
 /// form needs and that must not be made up (a number to reach them by, an identity or licence number):
 /// what their details call it, which is the name the answer is kept under for later runs; the answers
 /// the page offers, when it offers a list; and whether it is kept private, so that the model never reads
-/// it. A question written as a sentence alone is read too: it is a choice the run goes on without.
+/// it. For a choice the run goes on without: the few answers worth offering, one of them recommended, and
+/// why. A question written as a sentence alone is read too, and answers written as plain strings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Asking {
     pub text: String,
+    pub why: Option<String>,
     pub about: Option<String>,
-    pub options: Option<Vec<String>>,
+    pub options: Option<Vec<crate::run::Choice>>,
     pub private: Option<bool>,
 }
 
@@ -134,16 +136,18 @@ impl<'de> Deserialize<'de> for Asking {
                 #[serde(default)]
                 text: String,
                 #[serde(default)]
+                why: Option<String>,
+                #[serde(default)]
                 about: Option<String>,
                 #[serde(default)]
-                options: Option<Vec<String>>,
+                options: Option<Vec<crate::run::Choice>>,
                 #[serde(default)]
                 private: Option<bool>,
             },
         }
         Ok(match Written::deserialize(deserializer)? {
             Written::Sentence(text) => Asking { text, ..Default::default() },
-            Written::Whole { text, about, options, private } => Asking { text, about, options, private },
+            Written::Whole { text, why, about, options, private } => Asking { text, why, about, options, private },
         })
     }
 }

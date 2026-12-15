@@ -1,7 +1,8 @@
 //! The changes of a mission applied to its snapshot, as the app's agent panel showed a run.
 
-use super::{Script, decision, detail, plain};
+use super::{Script, choice, decision, detail, plain};
 use crate::learn::Proposal;
+use crate::run::Choice;
 use crate::mission::{
     AskId, AskKind, AskState, Change, DraftNote, DraftState, Ending, How, Line, MissionEvent, MissionSnapshot,
     OfferId, OfferState, RunState, Source,
@@ -202,4 +203,25 @@ fn a_snapshot_and_its_changes_come_back_the_same_from_json() {
     let json = serde_json::to_string(&event).expect("a change is written");
     assert!(json.contains("\"kind\":\"awaiting\""));
     assert_eq!(serde_json::from_str::<MissionEvent>(&json).expect("and read back"), event);
+}
+
+/// A question's answers, the one recommended and why are kept with the mission; one kept before 2026-12-15, with its
+/// answers as plain strings, still reads.
+#[test]
+fn a_question_s_answers_are_kept_and_an_older_mission_s_plain_answers_still_read() {
+    let mut script = Script::new();
+    script.begun("Book the dentist").asked(choice("q1"));
+    let json = serde_json::to_string(&script.mission).unwrap();
+    let kept: MissionSnapshot = serde_json::from_str(&json).unwrap();
+    assert_eq!(kept, script.mission);
+    let question = &kept.asks[0].question;
+    assert_eq!(question.recommended().map(|choice| choice.label.as_str()), Some("Tue 9:30"));
+    assert_eq!(question.options[0].detail, "The first morning slot");
+    assert_eq!(question.why, "Tuesday is the earliest morning slot.");
+    assert_eq!(kept.asks[0].kind, AskKind::Reply);
+    let older = r#"{"seq":2,"atMs":5,"change":{"kind":"asked","question":{"id":"q1","text":"Which colour?","options":["Blue","Red"]}}}"#;
+    let event: MissionEvent = serde_json::from_str(older).unwrap();
+    let Change::Asked { question } = event.change else { panic!("an ask") };
+    assert_eq!(question.options, vec![Choice::new("Blue"), Choice::new("Red")]);
+    assert!(question.recommended().is_none() && question.why.is_empty());
 }
