@@ -79,3 +79,13 @@ fn csv_and_a1_are_read_as_sheets_write_them() {
     assert_eq!((a1("A1").unwrap(), a1("$C$10").unwrap(), a1("aa2").unwrap()), ((0, 0), (9, 2), (1, 26)));
     assert!(a1("10").is_err() && a1("B0").is_err());
 }
+
+/// With no Google login, Sheets' refusal is the person's sign-in to make, which the run asks for (`sign_in.rs`).
+#[test]
+fn a_refusal_with_no_google_login_asks_for_the_sign_in() {
+    let mut site = FakeSite::new()
+        .get("https://docs.google.com/spreadsheets/d/", 403, "")
+        .on("POST", "https://accounts.google.com/ListAccounts", 200, "");
+    let error = call(&SKILL, "getSpreadsheetInfo", &[json!(ID)], &mut site).unwrap_err();
+    assert_eq!(crate::skillset::sign_in::heard(&error).map(|skill| skill.name), Some("google-sheets"), "{error}");
+}

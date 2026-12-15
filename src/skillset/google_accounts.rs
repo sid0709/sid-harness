@@ -48,6 +48,24 @@ fn list(ctx: &mut Ctx<'_>, _args: &[Value]) -> Result<Value, String> {
     Ok(Value::Array(entries(listed(&reply.text)?)))
 }
 
+/// Whether Google shows Sid signed out for the account `uid` (the default one when none), when one of Google's apps refused
+/// what was asked of it as that account: none of the profile's accounts is signed in, or that one wants its sign-in again.
+/// What showed it, for the words the run hears (`sign_in.rs`). None when Google lists the account signed in, or the list
+/// could not be read: then the refusal is another account's document, or one not shared, and stands as it was.
+pub(super) fn signed_out(ctx: &mut Ctx<'_>, uid: Option<u64>) -> Option<String> {
+    let reply = ctx.request("POST", LIST, HEADERS, " ".into()).ok()?;
+    if !reply.ok() {
+        return None;
+    }
+    let accounts = entries(listed(&reply.text).ok()?);
+    let uid = uid.unwrap_or(0);
+    match accounts.get(usize::try_from(uid).ok()?) {
+        None if accounts.is_empty() => Some("Google lists no account signed in to Sid".to_string()),
+        Some(account) if account.get("needsSignIn") == Some(&json!(true)) => Some(format!("Google wants account uid {uid} signed in again")),
+        _ => None,
+    }
+}
+
 /// One account as Google lists it.
 #[derive(Default)]
 struct Listed {

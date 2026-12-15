@@ -9,7 +9,7 @@ use super::{Ctx, Function, SiteSkill};
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-docs",
     global: "googleDocs",
-    sites: &["https://docs.google.com"],
+    sites: &["https://docs.google.com", "https://accounts.google.com"],
     pages: &["docs.google.com/document"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=writely",
     changes: None,
@@ -77,6 +77,9 @@ fn export(ctx: &mut Ctx<'_>, target: Option<&Value>, format: &str) -> Result<Str
     let reply = ctx.get(&address("document", &doc, &format!("export?format={format}")))?;
     let account = doc.uid.map_or_else(|| "the default account".to_string(), |uid| format!("uid {uid}"));
     if matches!(reply.status, 401 | 403 | 404) || (reply.ok() && refused(&reply.text)) || (format == "txt" && reply.text.trim_start().starts_with("<!DOCTYPE")) {
+        if let Some(signed_out) = super::google_accounts::signed_out(ctx, doc.uid) {
+            return Err(ctx.signed_out(&format!("Google Docs did not give document {}: {signed_out}", doc.id)));
+        }
         return Err(format!(
             "Google Docs did not give document {} to {account} (HTTP {}): it may be another account's (pass {{docId, uid}} with another uid from googleAccounts.list), or not shared with them.",
             doc.id, reply.status
@@ -142,5 +145,30 @@ mod tests {
         assert!(error.contains("another uid") && error.contains("the default account"), "{error}");
         let mut site = FakeSite::new().get("https://docs.google.com/document/u/2/", 404, "Not found");
         assert!(call(&SKILL, "getDocumentHTML", &[json!({"docId": ID, "uid": 2})], &mut site).unwrap_err().contains("uid 2 (HTTP 404)"));
+    }
+
+    const SIGN_IN_PAGE: &str = "<!DOCTYPE html><html><head><title>Google Docs: Sign-in</title>";
+    const LIST: &str = "https://accounts.google.com/ListAccounts";
+
+    /// Google's refusal is read against its list of accounts: no account signed in is the person's sign-in to make, which the
+    /// run asks for; with a login it is another account's document, or one not shared.
+    #[test]
+    fn a_refusal_with_no_google_login_asks_for_the_sign_in_and_one_with_a_login_says_to_try_another_account() {
+        let heard = |error: &str| crate::skillset::sign_in::heard(error).map(|skill| skill.name);
+        let mut site = FakeSite::new().get("https://docs.google.com/document/d/", 200, SIGN_IN_PAGE).on("POST", LIST, 200, "");
+        let error = call(&SKILL, "getDocumentText", &[json!(ID)], &mut site).unwrap_err();
+        assert_eq!(heard(&error), Some("google-docs"), "{error}");
+        assert!(error.contains("Google lists no account signed in"), "{error}");
+        let one = r#"["gaia.l.a.r",[["gaia.l.a",1,"Ana","ana@example.com","",1,1,0,null,1,"111",null,null,null,0,1]]]"#;
+        let mut site = FakeSite::new().get("https://docs.google.com/document/d/", 200, SIGN_IN_PAGE).on("POST", LIST, 200, one);
+        let error = call(&SKILL, "getDocumentText", &[json!(ID)], &mut site).unwrap_err();
+        assert!(heard(&error).is_none() && error.contains("another uid"), "{error}");
+        let tired = r#"["gaia.l.a.r",[["gaia.l.a",1,"Ana","ana@example.com","",1,1,0,null,1,"111",null,null,null,0,1],["gaia.l.a",1,"Work","ana@work.example","",1,1,0,null,0,"222",null,null,null,0,1]]]"#;
+        let mut site = FakeSite::new().get("https://docs.google.com/document/u/1/", 403, "").on("POST", LIST, 200, tired);
+        let error = call(&SKILL, "getDocumentText", &[json!({"docId": ID, "uid": 1})], &mut site).unwrap_err();
+        assert!(heard(&error).is_some() && error.contains("uid 1 signed in again"), "{error}");
+        let mut site = FakeSite::new().get("https://docs.google.com/document/d/", 403, "").on("POST", LIST, 400, "Error 400");
+        let error = call(&SKILL, "getDocumentText", &[json!(ID)], &mut site).unwrap_err();
+        assert!(heard(&error).is_none() && error.contains("another uid"), "a list Google would not give leaves the refusal as it was: {error}");
     }
 }

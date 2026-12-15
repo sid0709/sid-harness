@@ -13,7 +13,7 @@ use super::{Ctx, Function, SiteSkill};
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-sheets",
     global: "googleSheets",
-    sites: &["https://docs.google.com"],
+    sites: &["https://docs.google.com", "https://accounts.google.com"],
     pages: &["docs.google.com/spreadsheets"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise",
     changes: None,
@@ -50,6 +50,9 @@ fn account(doc: &Doc) -> String {
 fn fetch(ctx: &mut Ctx<'_>, doc: &Doc, rest: &str) -> Result<String, String> {
     let reply = ctx.get(&address(KIND, doc, rest))?;
     if matches!(reply.status, 401 | 403 | 404) || (reply.ok() && refused(&reply.text)) {
+        if let Some(signed_out) = super::google_accounts::signed_out(ctx, doc.uid) {
+            return Err(ctx.signed_out(&format!("Google Sheets did not give spreadsheet {}: {signed_out}", doc.id)));
+        }
         return Err(format!(
             "Google Sheets did not give spreadsheet {} to {} (HTTP {}): it may be another account's (pass {{spreadsheetId, uid}} with another uid from googleAccounts.list), or not shared with them.",
             doc.id,
