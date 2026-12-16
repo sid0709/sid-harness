@@ -130,3 +130,93 @@ fn a_repeat_does_not_paste_twice_and_conflicts_are_held() {
     assert_eq!(site.sent().len(),2);
     assert!(site.pages_run().is_empty());
 }
+
+#[test]
+fn a_misordered_research_table_is_rejected_before_creating_a_file() {
+    let headers=json!(["회사명","설립연도","창업자","제품 설명","공식 웹사이트","제품 카테고리"]);
+    for row in [
+        json!(["Co","2023","Person","https://example.org","Data tools","Tech"]),
+        json!(["Co","W2023","Person","Data tools","https://example.org","Tech"]),
+    ] {
+        let mut site=FakeSite::new();
+        let result=call(&SKILL,"create",&[json!("List"),json!([headers,row])],&mut site);
+        assert!(result.is_err() && site.pages_run().is_empty() && site.sent().is_empty());
+    }
+}
+
+#[test]
+fn matching_account_creates_with_data_in_one_call_then_checks_the_server() {
+    use crate::browse::{SheetRequest as S, SkillRequest};
+    use crate::repl::{FetchCall,FetchReply,SessionPort};
+    #[derive(Default)]
+    struct Site {creates:usize,reads:usize,updates:usize,events:Vec<Value>,lost:bool}
+    impl SessionPort for Site {
+        fn site_page(&mut self,_:&crate::browse::SitePage)->Result<Value,String>{panic!("no editor")}
+        fn fetch(&mut self, call:&FetchCall)->Result<FetchReply,String>{
+            assert!(call.url.contains("ListAccounts"));
+            Ok(FetchReply{status:200,text:json!([null,[[0,0,"Name","test@example.org","",0,0,0,0,1,"id"]]]).to_string(),cut:false})
+        }
+        fn native(&mut self, call:&SkillRequest)->Result<Value,String>{
+            match call {
+                SkillRequest::Diagnostic(event)=>{self.events.push(event.clone()); Ok(Value::Null)}
+                SkillRequest::Sheets(S::Available)=>Ok(json!(true)),
+                SkillRequest::Sheets(S::Linked{email})=>Ok(json!(email=="test@example.org")),
+                SkillRequest::Sheets(S::Create{body,email})=>{
+                    self.creates+=1;
+                    assert_eq!(email,"test@example.org");
+                    assert_eq!(body["sheets"][0]["data"][0]["rowData"][0]["values"][0]["userEnteredValue"]["stringValue"],"셀 내용");
+                    if self.lost {return Err("timeout".into());}
+                    Ok(json!({"spreadsheetId":ID}))
+                }
+                SkillRequest::Sheets(S::Update{body,..})=>{
+                    self.updates+=1;
+                    assert_eq!(body["valueInputOption"],"RAW");
+                    assert_eq!(body["data"][0]["dataFilter"]["gridRange"]["startRowIndex"],1);
+                    Err("lost acknowledgment".into())
+                }
+                SkillRequest::Sheets(S::Read{body,id,..})=>{
+                    self.reads+=1;
+                    assert_eq!(id,ID);
+                    let start=&body["dataFilters"][0]["gridRange"]["startRowIndex"];
+                    let data=if start==1 && self.updates==0 {json!([["old"]])} else {json!([["셀 내용"]])};
+                    Ok(json!({"valueRanges":[{"valueRange":{"range":"Sheet1!A1","values":data}}]}))
+                }
+            }
+        }
+    }
+    let mut site=Site::default();
+    let args=[json!("title"),json!([["셀 내용"]])];
+    for (allowed,read_only) in [(false,false),(true,true)] {
+        assert!(write::create(&mut Ctx::new(&mut site,&SKILL,allowed,read_only),&args).is_err());
+        assert_eq!(site.creates,0);
+    }
+    let output=write::create(&mut Ctx::new(&mut site,&SKILL,true,false),&args).unwrap();
+    assert_eq!(output["verified"],true);
+    assert_eq!((site.creates,site.reads),(1,1));
+    let mut range=[json!(ID),json!("B2"),args[1].clone(),json!(false)];
+    assert!(write::write_range(&mut Ctx::new(&mut site,&SKILL,true,false),&range).unwrap_err().contains("B2"));
+    assert_eq!(site.updates,0);
+    range[3]=json!(true);
+    assert_eq!(write::write_range(&mut Ctx::new(&mut site,&SKILL,true,false),&range).unwrap()["verified"],true);
+    assert_eq!(site.updates,1);
+    site.lost=true;
+    assert!(write::create(&mut Ctx::new(&mut site,&SKILL,true,false),&args).unwrap_err().contains("recent files"));
+    assert_eq!(site.creates,2);
+    let trace=json!(site.events).to_string();
+    assert!(!trace.contains("test@example.org") && !trace.contains("셀 내용") && !trace.contains(ID));
+}
+
+#[test]
+fn malformed_selectors_do_not_default_to_the_first_account_or_sheet() {
+    for destination in [
+        json!(format!("https://example.org/spreadsheets/d/{ID}/edit")),
+        json!(format!("https://docs.google.com/spreadsheets/u/bad/d/{ID}/edit")),
+        json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=oops")),
+        json!({"spreadsheetId":ID,"uid":-1}),
+        json!({"spreadsheetId":ID,"gid":"bad"}),
+    ] {
+        let mut site=FakeSite::new();
+        assert!(call(&SKILL,"writeRange",&[destination,json!("A1"),json!([["value"]])],&mut site).is_err());
+        assert!(site.pages_run().is_empty() && site.sent().is_empty());
+    }
+}

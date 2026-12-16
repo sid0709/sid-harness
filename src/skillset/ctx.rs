@@ -76,6 +76,14 @@ impl<'a> Ctx<'a> {
         Ctx { port, skill, allowed, read_only, held: false, said: Vec::new() }
     }
 
+    pub(super) fn native(&mut self, call: crate::browse::SkillRequest) -> Result<Value, String> {
+        self.port.native(&call)
+    }
+
+    pub(super) fn diagnostic(&mut self, data: Value) {
+        let _ = self.native(crate::browse::SkillRequest::Diagnostic(data));
+    }
+
     pub fn skill(&self) -> &'static SiteSkill {
         self.skill
     }
@@ -133,7 +141,16 @@ impl<'a> Ctx<'a> {
     pub fn in_page_for(&mut self, origin: &str, path: &str, function: &str, argument: Value, timeout_ms: u64) -> Result<Value, String> {
         self.check_site(origin)?;
         let call = SitePage { origin: origin.to_string(), path: path.to_string(), function: function.to_string(), argument, timeout_ms };
-        let answer = self.port.site_page(&call)?;
+        let started = std::time::Instant::now();
+        if self.skill.name == super::google_sheets::SKILL.name {
+            self.diagnostic(serde_json::json!({"phase":"sheets.editor.start","create":call.argument["create"]==true,
+                "timeoutMs":timeout_ms}));
+        }
+        let outcome = self.port.site_page(&call);
+        if self.skill.name == super::google_sheets::SKILL.name {
+            super::google_sheets::record_editor(self, &outcome, started.elapsed().as_millis(), call.argument["create"] == true);
+        }
+        let answer = outcome?;
         // A function says what went wrong in the page as `{failed: …}`: the page's words, which are the skill's to pass on; and
         // that the site showed it no login as `{signedOut: …}`, which the run hears (`sign_in.rs`).
         if let Some(detail) = answer.get("signedOut").and_then(Value::as_str) {

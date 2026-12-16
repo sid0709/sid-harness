@@ -270,6 +270,11 @@ impl Kind {
         matches!(self, Kind::ReadPages { .. } | Kind::Eval { .. } | Kind::Search { .. } | Kind::ReadDocument { .. })
     }
 
+    /// Progress comes from the result. A Wait still expects a visible change.
+    pub(crate) fn screen_independent(&self) -> bool {
+        self.out_of_sight() || matches!(self, Kind::Read | Kind::MailCode { want: super::Want::Code })
+    }
+
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the
     /// actions before it in the batch, and a plan ends at it.
     pub fn is_mail(&self) -> bool {

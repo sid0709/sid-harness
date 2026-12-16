@@ -352,3 +352,30 @@ fn parallel_readers_feed_the_same_tabs_workspace_in_source_order() {
     assert_eq!(data[1][0],json!(["url","title"]));
     for (i,url) in urls.iter().enumerate() { assert_eq!(data[1][i+1],json!([url,"A page"])); }
 }
+
+#[test]
+fn diagnostics_reach_disk_before_a_step_finishes_without_table_or_script_contents() {
+    use crate::{run::{Agent,Config},task::Task,profile::Profile};
+    let (model,_)=crate::testing::Sequenced::new(&["{}"]);
+    let root=std::env::temp_dir().join(format!("sid-diagnostic-test-{}-{}",std::process::id(),time::OffsetDateTime::now_utc().unix_timestamp_nanos()));
+    let agent=Agent::new(Config::default(),model).with_trace_dir(&root);
+    let id=agent.start(Task::new("exercise logging"),Profile::default());
+    let (page,_)=Scripted::new(true);
+    let mut tab=tab_on(page).with_view("full");
+    agent.connect_diagnostics(&id,&mut tab);
+    tab.observe(false).unwrap();
+    let results=act(&mut tab,vec![Kind::Eval{
+        origin:String::new(),source:"return googleSheets.create('private title', [['private cell']])".into(),write:false,
+        skills:vec!["google-sheets".into()],allowed:vec![]
+    }]);
+    assert!(!results[0].ok);
+    let log=std::fs::read_to_string(root.join(&id).join("diagnostics.jsonl")).unwrap();
+    let _=std::fs::remove_dir_all(&root);
+    assert!(!log.contains("private title") && !log.contains("private cell"));
+    let events:Vec<Value>=log.lines().map(|line|serde_json::from_str(line).unwrap()).collect();
+    assert!(events.iter().all(|e|e["id"]==id && e["step"].is_number() && e["schema"]==1));
+    assert_eq!(events[0]["view"],"full");
+    assert!(events.iter().any(|e|e["phase"]=="observe.attempt"));
+    assert!(events.iter().any(|e|e["phase"]=="sheets.validate"),"{log}");
+    assert!(!events.iter().any(|e|e["phase"]=="sheets.editor.start"));
+}

@@ -332,6 +332,7 @@ impl Agent {
                 "frame": obs.frame,
                 "sameAsPrev": s.step > 0 && change::unchanged(&sig, s.last_signature.as_deref().unwrap_or(&[])),
                 "actionsBetween": obs.results.len(),
+                "screenIndependent": s.last_plan_read_only, "staleBefore": s.stale,
             }),
         );
         let mut stale = 0;
@@ -389,6 +390,15 @@ impl Agent {
                 s.returns = 0;
                 s.returns_told = false;
             }
+        }
+        let repetitions = s.track_evals(&obs.results);
+        if self.config.repeat_stop > 0 && repetitions >= self.config.repeat_stop {
+            return Ok(LookOutcome::Reply(Box::new(self.end_run(s, obs, stale, Status::Stuck,
+                format!("The same script returned the same result {repetitions} times."), StopInfo {
+                    reason: StopReason::NoProgress,
+                    problem: "Repeated scripts returned identical results.".into(),
+                    action: "Inspect the script result before retrying.".into(),
+                }))));
         }
         // The same tool call asked for again and again gets the same answer each time: a loop the model cannot see out of.
         if self.config.repeat_stop > 0 && s.tool_repeats >= self.config.repeat_stop {

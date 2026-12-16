@@ -271,6 +271,9 @@ impl PageNode {
         if !self.name.is_empty() {
             parts.push(format!("\"{}\"", self.name));
         }
+        if let Some(destination) = self.destination() {
+            parts.push(format!("href={destination}"));
+        }
         if !self.value.is_empty() {
             parts.push(format!("value=\"{}\"", self.value));
         }
@@ -281,6 +284,17 @@ impl PageNode {
         format!("{}{}", indent(self.depth), parts.join(" "))
     }
 
+    // Keep link targets in both the interactive map and the readers' plain text.
+    fn destination(&self) -> Option<url::Url> {
+        if self.href.is_empty() || self.href == self.name { return None; }
+        let url = url::Url::parse(&self.href).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty()
+            || url.password().is_some() || url.fragment().is_some_and(|s| s.contains('='))
+            || url.query_pairs().any(|(k,_)| ["token","auth","signature","credential","password","session","code","key","secret"]
+                .iter().any(|s| k.to_ascii_lowercase().contains(s))) { return None; }
+        Some(url)
+    }
+
     /// The line the model reads. Text has no number, since it is not acted on.
     fn line(&self) -> String {
         if self.is_text() {
@@ -289,6 +303,9 @@ impl PageNode {
         let mut parts = vec![format!("{}[{}]", self.role, self.id)];
         if !self.name.is_empty() {
             parts.push(format!("\"{}\"", self.name));
+        }
+        if let Some(destination) = self.destination() {
+            parts.push(format!("href={destination}"));
         }
         if !self.scope.is_empty() {
             parts.push(self.scope.clone());

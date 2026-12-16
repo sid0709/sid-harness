@@ -171,6 +171,8 @@ pub struct Session {
     /// Whether the last actions sent only read the page (`read`), which leaves it as it was:
     /// the look after them is not a page that failed to change.
     pub last_plan_read_only: bool,
+    pub(crate) research_status: std::collections::BTreeMap<String, (bool, bool)>,
+    pub(crate) repeat_eval: Option<(u64, u32)>,
     /// Whether the gate sent the model's reply back on this step (a stop, a done, an answer held),
     /// with a pause in place of its plan; and whether the last plan sent was such a pause. The look
     /// after it is the harness's, not a step of the run's: it neither adds to the count of a page

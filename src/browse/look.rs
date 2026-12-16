@@ -50,6 +50,8 @@ impl From<String> for ObservationError {
 
 /// What the run knows of its page from its last look.
 pub struct Look {
+    pub(super) diagnostics: Option<super::Diagnostics>,
+    phase: &'static str,
     /// Whether the page script is ready on the run's tab's document: made afresh at each look.
     ready: bool,
     last_cursor: Option<(f64, f64)>,
@@ -73,6 +75,8 @@ impl Look {
     /// The look of a run that starts now.
     pub fn new() -> Self {
         Self {
+            diagnostics: None,
+            phase: "start",
             ready: false,
             last_cursor: None,
             observation: None,
@@ -212,6 +216,7 @@ impl Look {
     }
 
     fn observe_once(&mut self, page: &dyn Page, pace: &Pace, survey: bool, settle: bool) -> Result<Observation, ObservationError> {
+        self.phase = "frame";
         self.hide_cursor(page);
         let frame = page.frame(PageId::Run)?;
         if let Some(reason) = &frame.load_failure {
@@ -246,9 +251,11 @@ impl Look {
             });
         }
         let loader = frame.document;
+        self.phase = "ready";
         page.ready(PageId::Run)?;
         self.ready = true;
         let result: Result<Observation, String> = (|| {
+            self.phase = "snapshot";
             let snapshot = page.script(PageId::Run, "snapshot", Value::Null)?;
             self.layout_revision = snapshot["revision"].as_u64().unwrap_or_default();
             let mut observation: Observation = serde_json::from_value(snapshot).map_err(|err| err.to_string())?;
@@ -271,6 +278,7 @@ impl Look {
             if !viewport.has_size() {
                 return Err(t("The browser reported an empty viewport.").into());
             }
+            self.phase = "capture";
             let capture = Instant::now();
             let shot = self.capture(page, viewport);
             if let Some(frame) = &mut observation.frame && frame.is_object() {
@@ -285,6 +293,7 @@ impl Look {
             } else {
                 observation.notes.push("The browser could only provide the page map for this look.".into());
             }
+            self.phase = "measure";
             let after = page.script(PageId::Run, "measure", Value::Null)?;
             if after["url"].as_str() != Some(observation.url.as_str())
                 || after["viewport"]["width"].as_u64() != Some(u64::from(viewport.width))
@@ -312,8 +321,19 @@ impl Look {
     pub fn observe(&mut self, page: &dyn Page, pace: &Pace, survey: bool, tabs: bool, tell: &dyn Fn(Told)) -> Result<Observation, Error> {
         let started = Instant::now();
         let mut announced = false;
+        let mut attempt=0;
         loop {
-            match self.observe_once(page, pace, survey, started.elapsed() < Duration::from_millis(1250)) {
+            attempt+=1;
+            let start=Instant::now();
+            let result=self.observe_once(page, pace, survey, started.elapsed() < Duration::from_millis(1250));
+            if let Some(log)=&self.diagnostics {
+                let failure=result.as_ref().err().map(|err| match err {
+                    ObservationError::LoadFailed(reason) | ObservationError::Retry(reason) => crate::conduct::diagnostics::reason(reason),
+                });
+                log(json!({"phase":"observe.attempt","at":self.phase,"attempt":attempt,
+                    "elapsedMs":start.elapsed().as_millis(),"failure":failure,"ok":result.is_ok()}));
+            }
+            match result {
                 Ok(mut observation) => {
                     // The person's own clock beside UTC: a run that writes a time for them read it from a clock tool,
                     // a step of its own, twice in one run.

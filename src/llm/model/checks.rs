@@ -12,6 +12,9 @@ use super::*;
 /// number is easily one off); when it names none, the number stands. No action is refused for its label, and no plan
 /// with it.
 pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions: usize, screens: &[f64], page: Option<&PageMap>, resolver: &dyn LabelResolver) -> (Vec<Action>, Vec<String>) {
+    let max_actions = if raw.iter().all(|a| a.kind == "read") {
+        max_actions.max(crate::model::MAX_READ_PAGES)
+    } else { max_actions };
     let mut valid = Vec::new();
     let mut dropped = Vec::new();
     // The action that went to another tab, or let one go: what the model planned after it was made for the page it left.

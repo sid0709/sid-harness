@@ -6,6 +6,7 @@
 //! `RunHost`, `RunBrowser` and `RunTools`.
 
 mod browser_run;
+pub(crate) mod diagnostics;
 #[cfg(test)]
 mod end_to_end;
 pub mod execution;

@@ -9,6 +9,7 @@ type Command = (Script, Vec<Value>, Sender<Request>);
 pub(crate) struct Runtime(Sender<Command>);
 
 enum Request {
+    Native(crate::browse::SkillRequest, Sender<Result<Value, String>>),
     Fetch(FetchCall, Sender<Reply>),
     Batch(Vec<FetchCall>, Sender<Vec<Reply>>),
     Page(SitePage, Sender<Result<Value, String>>),
@@ -21,22 +22,23 @@ struct Bridge(Sender<Request>);
 impl SessionPort for Bridge {
     fn fetch(&mut self, call: &FetchCall) -> Reply {
         let (tx, rx) = channel();
-        self.0
-            .send(Request::Fetch(call.clone(), tx))
-            .map_err(|_| STOPPED)?;
+        self.0.send(Request::Fetch(call.clone(), tx)).map_err(|_| STOPPED)?;
         rx.recv().map_err(|_| STOPPED)?
     }
     fn fetch_all(&mut self, calls: &[FetchCall]) -> Vec<Reply> {
         let (tx, rx) = channel();
         let _ = self.0.send(Request::Batch(calls.to_owned(), tx));
-        rx.recv()
-            .unwrap_or_else(|_| vec![Err(STOPPED.into()); calls.len()])
+        rx.recv().unwrap_or_else(|_| vec![Err(STOPPED.into()); calls.len()])
     }
+    fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
+        let (tx, rx) = channel();
+        self.0.send(Request::Native(call.clone(), tx)).map_err(|_| STOPPED)?;
+        rx.recv().map_err(|_| STOPPED)?
+    }
+
     fn site_page(&mut self, call: &SitePage) -> Result<Value, String> {
         let (tx, rx) = channel();
-        self.0
-            .send(Request::Page(call.clone(), tx))
-            .map_err(|_| STOPPED)?;
+        self.0.send(Request::Page(call.clone(), tx)).map_err(|_| STOPPED)?;
         rx.recv().map_err(|_| STOPPED)?
     }
 }
@@ -59,16 +61,9 @@ impl Runtime {
         Ok(Self(tx))
     }
 
-    pub(crate) fn run(
-        &self,
-        script: &Script,
-        port: &mut dyn SessionPort,
-        research: Vec<Value>,
-    ) -> Answer {
+    pub(crate) fn run(&self, script: &Script, port: &mut dyn SessionPort, research: Vec<Value>) -> Answer {
         let (tx, rx) = channel();
-        self.0
-            .send((checked(script)?, research, tx))
-            .map_err(|_| STOPPED)?;
+        self.0.send((checked(script)?, research, tx)).map_err(|_| STOPPED)?;
         for request in rx {
             match request {
                 Request::Fetch(call, tx) => {
@@ -76,6 +71,9 @@ impl Runtime {
                 }
                 Request::Batch(calls, tx) => {
                     let _ = tx.send(port.fetch_all(&calls));
+                }
+                Request::Native(call, tx) => {
+                    let _ = tx.send(port.native(&call));
                 }
                 Request::Page(call, tx) => {
                     let _ = tx.send(port.site_page(&call));
@@ -106,9 +104,7 @@ mod tests {
         let mut script = Script {
             origin: Some("https://example.com".into()),
             write: true,
-            source:
-                "sid.double = n => n*2; sid.x=21; sid.f = sessionFetch; return sid.double(sid.x)"
-                    .into(),
+            source: "sid.double = n => n*2; sid.x=21; sid.f = sessionFetch; return sid.double(sid.x)".into(),
             ..Default::default()
         };
         assert_eq!(rt.run(&script, &mut port, vec![]).unwrap(), "42");
@@ -117,32 +113,19 @@ mod tests {
         assert_eq!(rt.run(&script, &mut port, vec![]).unwrap(), "43");
         script.source = "return typeof sid.x".into();
         assert_eq!(
-            Runtime::start()
-                .unwrap()
-                .run(&script, &mut port, vec![])
-                .unwrap(),
+            Runtime::start().unwrap().run(&script, &mut port, vec![]).unwrap(),
             "undefined"
         );
         script.origin = Some("https://example.com".into());
         script.write = false;
         script.source = "sid.f('https://example.com/x',{method:'POST'})".into();
-        assert_eq!(
-            rt.run(&script, &mut port, vec![]).unwrap_err(),
-            crate::repl::NEEDS_LEAVE
-        );
-        script.source =
-            "return sessionFetchAll(['https://example.com/a','https://other.org/b'])".into();
-        assert!(
-            rt.run(&script, &mut port, vec![])
-                .unwrap_err()
-                .contains("origin")
-        );
+        assert_eq!(rt.run(&script, &mut port, vec![]).unwrap_err(), crate::repl::NEEDS_LEAVE);
+        script.source = "return sessionFetchAll(['https://example.com/a','https://other.org/b'])".into();
+        assert!(rt.run(&script, &mut port, vec![]).unwrap_err().contains("origin"));
         script.source = "return sid.table()".into();
-        let batch =
-            json!({"columns":["country"],"pages":[{"url":"https://a","values":["France"]}]});
+        let batch = json!({"columns":["country"],"pages":[{"url":"https://a","values":["France"]}]});
         assert_eq!(
-            rt.run(&script, &mut port, vec![batch.clone(), batch])
-                .unwrap(),
+            rt.run(&script, &mut port, vec![batch.clone(), batch]).unwrap(),
             r#"[["country"],["France"]]"#
         );
         assert_eq!(count, 0);
@@ -181,4 +164,35 @@ mod tests {
             r#"[40,"offline","https://example.com/39"]"#
         );
     }
+}
+
+#[test]
+fn prepared_table_survives_approval_and_is_grouped_in_output_order() {
+    use serde_json::json;
+    let rt = Runtime::start().unwrap();
+    let mut send = |_: &FetchCall| panic!("no network expected");
+    let mut port = super::FetchOnly(&mut send);
+    let batch = json!({"columns":["company","site","product","~category"],"pages":[
+        {"url":"a","values":["A","one","tools","B"]},
+        {"url":"b","values":["B","two","games","A"]},
+        {"url":"c","asked":"c","error":"not_found"}
+    ]});
+    let mut script = Script {
+        skills: vec!["google-sheets".into()],
+        source: r#"
+        const t = sid.prepare({"기업":"company","설명":"product","URL":"site","분류":"category"},
+            {count:2,groupBy:"분류",uniqueBy:"기업"});
+        return googleSheets.create("Title",t)
+    "#
+        .into(),
+        ..Default::default()
+    };
+    assert!(rt.run(&script, &mut port, vec![batch]).is_err());
+    script.source = "return [sid.finalTable[1],sid.check().failed]".into();
+    assert_eq!(
+        rt.run(&script, &mut port, vec![]).unwrap(),
+        r#"[["B","games","two","A"],["c"]]"#
+    );
+    script.source = "return sid.prepare({name:'company'},{count:3})".into();
+    assert!(rt.run(&script, &mut port, vec![]).unwrap_err().contains("got 2"));
 }

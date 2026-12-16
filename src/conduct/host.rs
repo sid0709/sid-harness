@@ -59,6 +59,9 @@ pub trait RunHost: Send {
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
 pub trait RunBrowser: Browser {
+    /// Deliver progress as it happens, even if the browser never returns from a call.
+    fn set_diagnostics(&mut self, _log: crate::browse::Diagnostics) {}
+
     /// Deliver a batch to the task-local JS workspace without asking the model to transcribe it.
     fn stage_research(&mut self, _batch: serde_json::Value) -> bool { false }
 

@@ -110,3 +110,25 @@ fn cut(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests;
+
+// The live memo is already present on every look. Keep its full value there and
+// in the trace. Repeating an entire submitted table in each turn obscures results.
+pub(crate) fn without_repeated_data(answer:String, memo:&str, actions:&[crate::action::Action])->String {
+    if memo.is_empty() && !actions.iter().any(|a|matches!(a.kind,crate::action::Kind::Eval{..})){return answer;}
+    let Ok(mut value)=serde_json::from_str::<serde_json::Value>(&answer) else {return answer};
+    let mut changed=false;
+    if !memo.is_empty() && value["memo"].as_str()==Some(memo) && let Some(obj)=value.as_object_mut(){
+        obj.remove("memo");
+        changed=true;
+    }
+    for action in value["actions"].as_array_mut().into_iter().flatten() {
+        if action["kind"]!="eval" {continue;}
+        if let Some(script)=action["source"].as_str()
+            && script.len()>4096 && crate::skillset::stages_table(script)
+            && actions.iter().any(|a|matches!(&a.kind,crate::action::Kind::Eval{source,..} if source == script)) {
+            action["source"]=serde_json::json!("Inspect the write result, sid.finalTable and sid.lastSheet before retrying.");
+            changed=true;
+        }
+    }
+    if changed {value.to_string()} else {answer}
+}

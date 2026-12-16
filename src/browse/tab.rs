@@ -63,6 +63,9 @@ pub struct Tab {
     pages_read: Vec<ReadPage>,
     runtime: Option<crate::repl::Runtime>,
     research: Vec<Value>,
+    sheets: Option<super::SheetProvider>,
+    diagnostics: Option<super::Diagnostics>,
+    view: &'static str,
     /// What the run was handed of the person's vault: the files it may upload.
     vault: RunVault,
     /// The words of the private notes the run was handed, typed by key.
@@ -92,6 +95,9 @@ impl Tab {
             pages_read: Vec::new(),
             runtime: None,
             research: Vec::new(),
+            sheets: None,
+            diagnostics: None,
+            view: "unspecified",
             vault: RunVault::default(),
             secrets: Secrets::default(),
             holding: false,
@@ -100,6 +106,20 @@ impl Tab {
             previews: None,
             taken_at_look: 0,
         }
+    }
+
+    pub fn with_view(mut self, view: &'static str) -> Self {
+        self.view = view;
+        self
+    }
+
+    pub fn with_sheets(mut self, provider: super::SheetProvider) -> Self {
+        self.sheets = Some(provider);
+        self
+    }
+
+    fn diagnostic(&self, data: Value) {
+        if let Some(log) = &self.diagnostics { log(data); }
     }
 
     pub fn with_tabs(mut self, tabs: bool) -> Self {
@@ -218,6 +238,12 @@ fn script_input(input: &Input) -> Value {
 }
 
 impl RunBrowser for Tab {
+    fn set_diagnostics(&mut self, log: super::Diagnostics) {
+        self.look.diagnostics = Some(log.clone());
+        self.diagnostics = Some(log);
+        self.diagnostic(json!({"phase":"browser.start","view":self.view,"readOnly":self.read_only,"tabs":self.tabs}));
+    }
+
     fn stage_research(&mut self, batch: Value) -> bool {
         self.research.push(batch);
         true

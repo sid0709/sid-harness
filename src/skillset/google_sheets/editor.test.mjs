@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const script = await readFile(new URL('./editor.js', import.meta.url), 'utf8');
-function fixture() {
+function fixture({box={value:"A1"},grid=true,frame=false,ready="complete",activeId}={}) {
     const events = [];
     const cell = {isConnected:true, focus() {}, dispatchEvent(e) {events.push(e);}};
     const location = new URL("https://docs.google.com/spreadsheets/d/test-id/edit#gid=17");
@@ -15,8 +15,10 @@ function fixture() {
         DataTransfer:class { setData(kind, data) {this[kind] = data;} },
         ClipboardEvent:class { constructor(type, fields) {Object.assign(this,fields,{type});} },
         document:{
-            readyState:'complete',
-            querySelector:selector=>selector.includes('#t-name-box') ? {value:'A1'} : cell,
+            readyState:ready,
+            querySelector:selector=>selector.includes('sheet-tab') ? {id:activeId} :
+                selector.includes('#t-name-box') ? box : (grid ? cell : null),
+            querySelectorAll:()=>frame ? [{contentDocument:{querySelector:()=>cell}}] : [],
             createElement:()=>({insertRow:()=>({insertCell:()=>({style:{},setAttribute(){}})}),outerHTML:'<table/>'})
         }
     });
@@ -43,4 +45,53 @@ test('an unexpected sheet, selection or sign-in page gets no paste', async () =>
     location.hostname = 'accounts.google.com';
     assert.ok((await editor(target)).signedOut);
     assert.deepEqual(events,[]);
+});
+
+test("a mounted editor in the event frame works before all resources finish loading", async () => {
+    const {editor,events}=fixture({box:{textContent:" $A$1 "},grid:false,frame:true,ready:"interactive"});
+    const result=await editor({id:"test-id",gid:"17",first:"A1",rows:[["내용"]]});
+    assert.equal(result.diagnostics.target,"iframe");
+    assert.equal(result.diagnostics.complete,false);
+    assert.equal(result.diagnostics.reason,"dispatched");
+    assert.equal(events.length,1);
+});
+
+test("missing name, wrong selection and editor timeouts report separate reasons without contents", async () => {
+    for (const [opts,reason] of [[{box:null},"name_box_missing"],[{box:{value:"private"}},"selection_mismatch"],[{grid:false},"editor_missing"]]) {
+        const {editor,events}=fixture(opts);
+        const result=await editor({id:"test-id",gid:"17",first:"A1",rows:[["secret"]]});
+        assert.equal(result.diagnostics.reason,reason);
+        assert.equal(events.length,0);
+        assert.doesNotMatch(JSON.stringify(result.diagnostics),/private|secret/);
+    }
+});
+
+test("lost acknowledgement keeps the staged data and prevents a duplicate create",async()=>{
+    const prelude=await readFile(new URL("./stage.js",import.meta.url),"utf8");
+    let calls=0;
+    const page="https://docs.google.com/spreadsheets/u/1/d/some-test-id/edit#gid=17&range=A1";
+    const sandbox={sid:{},googleSheets:{
+        create(){calls++;throw new Error(page+" save unverified");},
+        writeRange(url){return {url,verified:true};}
+    }};
+    vm.runInNewContext(prelude,sandbox);
+    const table=[["a","b"]];
+    assert.throws(()=>sandbox.googleSheets.create("title",table,1),/unverified/);
+    table[0][0]="changed";
+    assert.equal(sandbox.sid.finalTable[0][0],"a");
+    assert.equal(sandbox.sid.lastSheet,page);
+    assert.throws(()=>sandbox.googleSheets.create("title",sandbox.sid.finalTable,1),/existing file/);
+    assert.equal(calls,1);
+    sandbox.googleSheets.writeRange(page,"A1",sandbox.sid.finalTable);
+    assert.equal(sandbox.sid.pendingSheet,null);
+});
+
+test("a matching URL cannot override a different active worksheet",async()=>{
+    const {editor,events}=fixture({activeId:"sheet-button-23"});
+    const result=await editor({id:"test-id",gid:"17",first:"A1",rows:[["value"]]});
+    assert.equal(result.diagnostics.activeTabKnown,true);
+    assert.equal(result.diagnostics.reason,"gid_mismatch");
+    assert.equal(result.diagnostics.frames,0);
+    assert.ok(result.diagnostics.maxFrameGapMs>=16000);
+    assert.equal(events.length,0);
 });

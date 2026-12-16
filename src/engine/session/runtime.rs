@@ -53,6 +53,8 @@ impl Session {
             time_told_last: false,
             source_pages: Vec::new(),
             last_plan_read_only: false,
+            research_status: Default::default(),
+            repeat_eval: None,
             sent_back: false,
             last_plan_sent_back: false,
             picture_due: None,
@@ -337,4 +339,28 @@ fn new_id() -> String {
     let a = RandomState::new().build_hasher().finish();
     let b = RandomState::new().build_hasher().finish();
     format!("{a:016x}{b:016x}")
+}
+
+impl Session {
+    pub(crate) fn track_evals(&mut self, results: &[crate::observe::ActionResult]) -> u32 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        let only_eval = !results.is_empty() && results.iter().all(|result| {
+            let Some(crate::action::Kind::Eval { origin, source, .. }) =
+                self.by_id.get(&result.id).map(|action| &action.kind) else { return false };
+            (origin, source, result.ok, &result.detail, &result.error).hash(&mut hash);
+            true
+        });
+        if !only_eval {
+            self.repeat_eval = None;
+            return 0;
+        }
+        let signature = hash.finish();
+        let count = match self.repeat_eval {
+            Some((last, n)) if last == signature => n.saturating_add(1),
+            _ => 1,
+        };
+        self.repeat_eval = Some((signature, count));
+        count
+    }
 }

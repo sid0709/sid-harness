@@ -28,7 +28,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "readCell", run: read_cell },
         Function { name: "editUrl", run: edit_url },
     ],
-    prelude: "",
+    prelude: include_str!("google_sheets/stage.js"),
 };
 
 const KIND: &str = "spreadsheets";
@@ -134,3 +134,29 @@ fn edit_url(_ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests;
+
+/// The page is untrusted. Never copy its free text or objects to diagnostics.
+pub(super) fn record_editor(ctx:&mut Ctx<'_>, response:&Result<Value,String>, ms:u128, create:bool) {
+    let mut event = json!({"phase":"sheets.editor","create":create,"elapsedMs":ms,"transportOk":response.is_ok()});
+    if let Ok(value)=response {
+        let stats=&value["diagnostics"];
+        for field in ["sent","cancelled","nameBox","cellPresent","selected","focused","interactive",
+            "complete","hidden","hasId","gidMatch","activeTabKnown"] {
+            if let Some(flag)=stats[field].as_bool(){event[field]=json!(flag);}
+        }
+        event["polls"]=json!(stats["polls"].as_u64());
+        event["editorMs"]=json!(stats["elapsedMs"].as_u64());
+        for key in ["frameWaitMs","worldMs","contextRestarts","frameProbes","frames","firstFrameMs","maxFrameGapMs","width","height"] {
+            if let Some(n)=stats[key].as_u64() { event[key]=json!(n); }
+        }
+        if let Some(target @ ("iframe"|"grid"|"none"))=stats["target"].as_str(){event["target"]=json!(target);}
+        if let Some(reason @ ("signed_out"|"origin"|"created"|"id_mismatch"|"document_missing"|
+            "gid_mismatch"|"loading"|"name_box_missing"|"selection_mismatch"|"editor_missing"|
+            "selection_changed"|"dispatched"|"dispatch_error"))=stats["reason"].as_str(){
+            event["reason"]=json!(reason);
+        }
+    } else if let Err(error)=response {
+        event["failure"]=json!(crate::conduct::diagnostics::reason(error));
+    }
+    ctx.diagnostic(event);
+}

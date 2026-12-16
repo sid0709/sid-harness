@@ -86,6 +86,10 @@ impl SessionPort for Through {
         self.0.fetch(call)
     }
 
+    fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
+        self.0.native(call)
+    }
+
     fn site_page(&mut self, call: &SitePage) -> Result<Value, String> {
         self.0.site_page(call)
     }

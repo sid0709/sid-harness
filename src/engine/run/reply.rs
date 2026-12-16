@@ -336,7 +336,8 @@ impl Agent {
         }
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
-        s.memory.record(Turn { number, text: kept_view, images, answer: answer.content, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
+        let remembered = crate::history::kept::without_repeated_data(answer.content, &s.memo, &actions);
+        s.memory.record(Turn { number, text: kept_view, images, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.
@@ -349,11 +350,10 @@ impl Agent {
         let survey = reply.status == Status::Working && self.survey_next(s, survey_asked);
         // A step that calls a tool does nothing to the page, and is no stall: the answer it brings is the progress. The same call
         // asked for again and again is what ends such a run (`tool_repeats`, `run::look`).
-        s.last_plan_read_only = waiting_for_tool
-            || (!actions.is_empty()
-                && actions.iter().all(|a| matches!(a.kind, Kind::Read | Kind::Wait { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::MailCode { want: crate::action::Want::Code })));
-        // A plan that acts on a page may change what a tool reads: the calls made before it are no longer known to answer the same.
-        if !s.last_plan_read_only && !actions.is_empty() {
+        s.last_plan_read_only = waiting_for_tool || (actions.is_empty() && (skill_read || recalled))
+            || (!actions.is_empty() && actions.iter().all(|a| a.kind.screen_independent()));
+        // Background scripts can mutate remote state without changing the visible page.
+        if !actions.is_empty() && (!s.last_plan_read_only || actions.iter().any(|a| matches!(a.kind, Kind::Eval { .. }))) {
             s.tool_seen.clear();
         }
         s.last_plan_sent_back = std::mem::take(&mut s.sent_back);

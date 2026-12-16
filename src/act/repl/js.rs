@@ -66,12 +66,17 @@ pub(crate) struct Port {
     data: *mut (),
     fetch: fn(*mut (), &FetchCall) -> Result<FetchReply, String>,
     batch: fn(*mut (), &[FetchCall]) -> Vec<Result<FetchReply, String>>,
+    native: fn(*mut (), &crate::browse::SkillRequest) -> Result<Value, String>,
     page: fn(*mut (), &SitePage) -> Result<Value, String>,
 }
 
 impl Port {
     pub(crate) fn fetch(&self, call: &FetchCall) -> Result<FetchReply, String> {
         (self.fetch)(self.data, call)
+    }
+
+    pub(crate) fn native(&self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
+        (self.native)(self.data, call)
     }
 
     pub(crate) fn site_page(&self, call: &SitePage) -> Result<Value, String> {
@@ -93,6 +98,12 @@ fn batch_dyn(data: *mut (), calls: &[FetchCall]) -> Vec<Result<FetchReply, Strin
     // SAFETY: as fetch_dyn, only the synchronous call borrows the port.
     let port = unsafe { &mut *(data as *mut DynPort<'_>) };
     port.inner.fetch_all(calls)
+}
+
+fn native_dyn(data: *mut (), call: &crate::browse::SkillRequest) -> Result<Value, String> {
+    // SAFETY: as in fetch_dyn, this adapter lives for the current execution.
+    let port = unsafe { &mut *(data as *mut DynPort<'_>) };
+    port.inner.native(call)
 }
 
 fn page_dyn(data: *mut (), call: &SitePage) -> Result<Value, String> {
@@ -120,7 +131,7 @@ pub(super) fn execute(script: &Script, port: &mut dyn SessionPort, context: &mut
             printed: Vec::new(),
             held: None,
             late: false,
-            port: Port { data: &mut adapter as *mut DynPort<'_> as *mut (), fetch: fetch_dyn, batch: batch_dyn, page: page_dyn },
+            port: Port { data: &mut adapter as *mut DynPort<'_> as *mut (), fetch: fetch_dyn, batch: batch_dyn, native: native_dyn, page: page_dyn },
             skills: script.skills.clone(),
             allowed: script.allowed.clone(),
             read_only: script.read_only,

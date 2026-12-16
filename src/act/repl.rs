@@ -80,6 +80,10 @@ pub trait SessionPort {
     }
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String>;
     fn site_page(&mut self, call: &SitePage) -> Result<Value, String>;
+
+    fn native(&mut self, _call: &crate::browse::SkillRequest) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
 }
 
 /// A port of requests only: a script's `sessionFetch` with no page of a site to run in.

@@ -276,10 +276,15 @@ impl Agent {
         let Some(decider) = self.decider_for(s) else { return };
         let Some(stage) = s.milestones.items.iter().find(|item| item.id == id) else { return };
         let mut questions = BTreeMap::new();
+        let background = if s.research_status.is_empty() { String::new() } else {
+            let rows = s.research_status.values().filter(|(ok,_)| *ok).count();
+            let complete = s.research_status.values().filter(|(_,full)| *full).count();
+            format!(" Background research evidence across this run: {} distinct requested sources, {rows} extracted, {complete} with all requested fields present. Count this for research stages only. It does not establish a successful save or the accuracy of classifications.", s.research_status.len())
+        };
         questions.insert(
             ASK_STAGE.to_string(),
             Question::yes_no(format!(
-                "A helper doing a task in stages says it has finished this stage: {:?}, which is done when: {:?}. Its words: {:?}. Does the page show that stage done, or the step after it under way (a site that moved on to its next step has confirmed the one before)? Answer no when the page shows the stage still open, refused, or not reached.",
+                "A helper doing a task in stages says it has finished this stage: {:?}, which is done when: {:?}. Its words: {:?}. {background} Does the available evidence show that stage done, or the step after it under way (a site that moved on to its next step has confirmed the one before)? Answer no when the page shows the stage still open, refused, or not reached.",
                 stage.title, stage.done_when, stage.result
             )),
         );

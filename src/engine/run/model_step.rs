@@ -203,7 +203,7 @@ impl Agent {
         );
         let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         // What the history keeps of this step once it is answered: the same, without its map.
-        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
+        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
         // What the person wrote since the last answer is kept word for word past any fold.
         let person = s.inbox.clone();
         // A survey's screens go to the model with their numbers written on them; DOM mode sends
@@ -303,7 +303,7 @@ impl Agent {
                     shrunk += 1;
                     let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
                     continue;
                 }
                 // Still too long, with pages read out of sight in it: they are told whole, and it is the provider that says they do not fit, so
@@ -314,7 +314,7 @@ impl Agent {
                     read_less += 1;
                     let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
                     continue;
                 }
                 Err(recover::AskError::Model { error, calls: made }) if stands_in => {

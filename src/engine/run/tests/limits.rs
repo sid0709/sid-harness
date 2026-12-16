@@ -369,3 +369,42 @@ fn a_configured_escalation_model_can_replan_before_repeated_failure_ends_the_run
     }
     assert!(matches!(&step.actions[0].kind, Kind::Navigate { .. }));
 }
+
+#[test]
+fn background_eval_progress_is_independent_of_pixels_but_an_identical_loop_stops() {
+    let reply = r#"{"status":"working","message":"Computing.","actions":[{"kind":"eval","origin":null,"source":"return sid.rows.length"}]}"#;
+    let agent = Agent::new(Config{max_stale:2, repeat_stop:3,..Default::default()},Box::new(Fixed(reply)));
+    let mut task = Task::new("check collected data");
+    task.browser.session=true;
+    let id=agent.start(task,Profile::default());
+    let mut step=agent.step(&id,look()).unwrap();
+    for n in [1,2,3,4,5,6,7,7,7] {
+        assert_eq!(step.status,Status::Working,"{}",step.message);
+        assert!(matches!(step.actions[0].kind,Kind::Eval{..}),"{:?}",step.actions);
+        let mut obs=look();
+        obs.results.push(crate::observe::ActionResult{id:step.actions[0].id.clone(),ok:true,detail:n.to_string(),..Default::default()});
+        step=agent.step(&id,obs).unwrap();
+    }
+    assert_eq!(step.status,Status::Stuck,"{}",step.message);
+}
+
+#[test]
+fn forty_link_destinations_survive_an_unchecked_step() {
+    use crate::page::{PageMap,PageNode};
+    let actions:Vec<_>=(1..=40).map(|id|serde_json::json!({"kind":"read","target":id})).collect();
+    let reply=serde_json::json!({"status":"working","message":"Reading.","actions":actions}).to_string();
+    let (model,_)=crate::testing::Sequenced::new(&[&reply]);
+    let agent=Agent::new(Config{unchecked_actions:6,..Default::default()},model);
+    let mut task=Task::new("read these links");
+    task.mode=crate::task::Mode::Dom;
+    let id=agent.start(task,Profile::default());
+    let mut obs=look();
+    let page=PageMap{nodes:(1..=40).map(|id|PageNode{id,role:"link".into(),name:format!("Item {id}"),
+        href:format!("https://example.org/listing/{id}"),x:1.,y:2.,w:22.,h:10.,..Default::default()}).collect()};
+    assert!(page.text(&obs.viewport).contains("href=https://example.org/listing/40"));
+    let secret=PageNode{role:"link".into(),href:"https://example.org/?access_token=private".into(),..Default::default()};
+    assert!(!secret.plain_line().contains("private"));
+    obs.page=Some(page);
+    let step=agent.step(&id,obs).unwrap();
+    assert_eq!(step.actions.len(),40,"{:?}",step.dropped);
+}

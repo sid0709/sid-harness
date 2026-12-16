@@ -40,7 +40,7 @@ const LIST: &str = "https://accounts.google.com/ListAccounts?gpsia=1&source=Chro
 const HEADERS: &[(&str, &str)] = &[("Content-Type", "application/x-www-form-urlencoded"), ("Origin", "https://www.google.com")];
 
 /// `googleAccounts.list()`: `[{accountId, name, email, profileImageUrl}]`, the default account first.
-fn list(ctx: &mut Ctx<'_>, _args: &[Value]) -> Result<Value, String> {
+pub(super) fn list(ctx: &mut Ctx<'_>, _args: &[Value]) -> Result<Value, String> {
     let reply = ctx
         .request("POST", LIST, HEADERS, " ".into())?
         .expect_ok("Google's list of accounts")

@@ -25,6 +25,11 @@ impl Agent {
         if actions.is_empty() {
             return (actions, dropped);
         }
+        if actions.len() <= crate::model::MAX_READ_PAGES && actions.iter().all(|a|
+            matches!(a.kind, Kind::Read) && a.check.is_empty() && a.commit == Commit::None) {
+            s.plan_fresh = true;
+            return self.send_batch(s, vec![Batch { actions, ..Default::default() }], dropped);
+        }
         if !self.checks_on(s) {
             let limit = self.config.unchecked_actions;
             // A click that commits something does not go out behind actions nobody checks: with no
@@ -351,7 +356,7 @@ impl Agent {
                     return None;
                 }
                 let survey = self.survey_next(s, false);
-                s.last_plan_read_only = !actions.is_empty() && actions.iter().all(|a| matches!(a.kind, Kind::Read));
+                s.last_plan_read_only = !actions.is_empty() && actions.iter().all(|a| a.kind.screen_independent());
                 Some(Step { status: Status::Working, message: s.message.clone(), actions, number: s.step, usage: s.usage, dropped, survey, ..Default::default() })
             }
             Outcome::Continue => None,

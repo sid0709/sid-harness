@@ -35,6 +35,21 @@ impl SessionPort for Signed<'_> {
         self.0.session_fetch(call)
     }
 
+    fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
+        use crate::browse::SkillRequest;
+        match call {
+            SkillRequest::Diagnostic(data) => {
+                self.0.diagnostic(data.clone());
+                Ok(Value::Null)
+            }
+            SkillRequest::Sheets(request) => {
+                self.0.check()?;
+                if self.0.read_only || self.0.judge.is_some() { return Ok(Value::Null); }
+                self.0.sheets.as_ref().map_or(Ok(Value::Null), |provider| provider(request))
+            }
+        }
+    }
+
     fn site_page(&mut self, call: &SitePage) -> Result<Value, String> {
         self.0.page.site_page(call.clone()).map_err(String::from)
     }

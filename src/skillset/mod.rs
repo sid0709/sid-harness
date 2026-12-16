@@ -159,3 +159,8 @@ pub fn answered_note(name: &str, yes: bool) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// A staged copy survives in the REPL. The original call remains in the run trace.
+pub(crate) fn stages_table(script: &str) -> bool {
+    script.contains("googleSheets.create(") || script.contains("googleSheets.writeRange(")
+}

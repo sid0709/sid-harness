@@ -126,6 +126,23 @@ impl Browser for Tab {
                     },
                 ));
                 let started = Instant::now();
+                if self.diagnostics.is_some() {
+                    let mut event = serde_json::json!({"phase":"action.start","action":action.id,
+                        "screenIndependent":action.kind.screen_independent()});
+                    match &action.kind {
+                        Kind::Eval {source,skills,..} => {
+                            event["kind"]=serde_json::json!("eval");
+                            event["scriptBytes"]=serde_json::json!(source.len());
+                            event["skills"]=serde_json::json!(skills);
+                        }
+                        Kind::ReadPages {urls,..} => {
+                            event["kind"]=serde_json::json!("read_pages");
+                            event["requested"]=serde_json::json!(urls.len());
+                        }
+                        _ => {}
+                    }
+                    self.diagnostic(event);
+                }
                 match self.act_one(action) {
                     Ok(detail) => {
                         result.ok = true;

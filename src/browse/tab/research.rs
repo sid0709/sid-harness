@@ -35,7 +35,14 @@ impl Tab {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.page.open_research(addresses.clone())?;
+        let batch = Instant::now();
+        let opened = self.page.open_research(addresses.clone());
+        self.diagnostic(serde_json::json!({"phase":"research.open","requested":addresses.len(),
+            "elapsedMs":batch.elapsed().as_millis(),"ok":opened.is_ok()}));
+        if let Err(error) = opened {
+            self.page.close_research();
+            return Err(error.into());
+        }
         let pages = thread::scope(|scope| {
             let browser = &*self;
             let reads: Vec<_> = addresses
@@ -58,6 +65,8 @@ impl Tab {
         self.page.close_research();
         self.check()?;
         let count = pages.iter().filter(|page| page.was_read()).count();
+        self.diagnostic(serde_json::json!({"phase":"research.browser","elapsedMs":batch.elapsed().as_millis(),
+            "requested":addresses.len(),"read":count}));
         self.pages_read.extend(pages);
         if count == 0 {
             Err("None of the requested pages could be read in the background.".into())
@@ -73,7 +82,10 @@ impl Tab {
         let started = Instant::now();
         let page = PageId::Research(index);
         let inspect = || -> Result<ReadPage, String> {
-            self.page.frame(page)?;
+            let frame = self.page.frame(page)?;
+            if let Some(failure) = frame.load_failure {
+                return Ok(ReadPage { asked: address.to_owned(), note: failure, ..Default::default() });
+            }
             self.page.ready(page)?;
             let value = self.page.script(page, "snapshot", Value::Null)?;
             let snapshot: Observation =
@@ -102,14 +114,16 @@ impl Tab {
                 ..Default::default()
             })
         };
-        loop {
+        let mut attempts = 0;
+        let result = loop {
+            attempts += 1;
             match inspect() {
-                Ok(page) => return page,
+                Ok(page) => break page,
                 Err(error)
                     if started.elapsed() >= READ_TIMEOUT
                         || self.wait(Duration::from_millis(220)).is_err() =>
                 {
-                    return ReadPage {
+                    break ReadPage {
                         asked: address.to_owned(),
                         note: error,
                         ..Default::default()
@@ -117,6 +131,10 @@ impl Tab {
                 }
                 Err(_) => {}
             }
-        }
+        };
+        self.diagnostic(serde_json::json!({"phase":"research.page","index":index,"attempts":attempts,
+            "elapsedMs":started.elapsed().as_millis(),"ok":result.was_read(),
+            "failure":(!result.was_read()).then(||crate::conduct::diagnostics::reason(&result.note))}));
+        result
     }
 }

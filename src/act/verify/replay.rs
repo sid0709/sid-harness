@@ -241,7 +241,7 @@ impl Agent {
         if actions.is_empty() {
             return None;
         }
-        s.last_plan_read_only = false;
+        s.last_plan_read_only = actions.iter().all(|a| a.kind.screen_independent());
         Some(Step { status: Status::Working, message: s.message.clone(), actions, number: s.step, usage: s.usage, dropped, ..Default::default() })
     }
 }

@@ -393,7 +393,13 @@ impl Block<'_> {
                     if !node.states.is_empty() {
                         first.push_str(&format!(" {}", node.states.join(" ")));
                     }
+                    if let Some(href)=node.destination() {
+                        first.push_str(&format!(" href={href}"));
+                    }
                     parts.push(first);
+                } else if let Some(href)=node.destination() {
+                    // A folded block may contain several adjacent detail links.
+                    parts.push(format!("{}[{}] \"{}\" href={href}",node.role,node.id,node.name));
                 }
             }
         }

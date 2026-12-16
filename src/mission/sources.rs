@@ -98,6 +98,10 @@ impl Browser for NotingBrowser {
 }
 
 impl RunBrowser for NotingBrowser {
+    fn set_diagnostics(&mut self, log: crate::browse::Diagnostics) {
+        self.browser.set_diagnostics(log);
+    }
+
     fn stage_research(&mut self, batch: serde_json::Value) -> bool {
         self.browser.stage_research(batch)
     }

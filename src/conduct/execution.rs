@@ -1,7 +1,7 @@
 use std::{
     collections::HashSet,
     sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError},
-    time::Duration,
+    time::{Duration,Instant},
 };
 
 use crate::{
@@ -49,6 +49,7 @@ pub fn run(
     let mut plan = None;
     let mut spent = 0;
     let mut retried = false;
+    agent.connect_diagnostics(id,browser);
     loop {
         browser.check()?;
         while let Ok(command) = commands.try_recv() {
@@ -59,9 +60,16 @@ pub fn run(
             browser.tell(Told::Question(offer));
         }
         browser.focus_survey(focus.clone());
-        let mut observation = match browser.observe(survey) {
+        let started = Instant::now();
+        agent.diagnostic(id, serde_json::json!({"phase":"observe.start","retry":retried}));
+        let observed = browser.observe(survey);
+        agent.diagnostic(id, serde_json::json!({"phase":"observe","elapsedMs":started.elapsed().as_millis(),
+            "ok":observed.is_ok(),"retry":retried,"survey":survey,
+            "failure":observed.as_ref().err().map(|e| super::diagnostics::reason(&e.message))}));
+        let mut observation = match observed {
             Ok(observation) => { retried = false; observation }
-            Err(error) if !retried && error.kind == crate::ports::ErrorKind::Transport => {
+            Err(error) if !retried && error.kind == crate::ports::ErrorKind::Transport
+                && super::diagnostics::reason(&error.message) != "offline" => {
                 browser.check()?;
                 retried = true;
                 browser.tell(Told::Progress(t("Waiting for the page to load").into()));
@@ -72,8 +80,11 @@ pub fn run(
                 browser.release_pickers();
                 browser.hide_cursor();
                 journey.waiting = Some(error.message.clone());
+                let waiting = Instant::now();
                 browser.tell(Told::Paused(error.message));
                 let command = commands.recv().map_err(|_| "Stopped.".to_owned())?;
+                agent.timed(id, "observe.paused", waiting, None);
+                retried = false;
                 journey.waiting = None;
                 browser.tell(Told::Resumed);
                 apply(agent, id, command, &mut asked, tools, browser, journey)?;
@@ -97,9 +108,12 @@ pub fn run(
                 journey.checked_draft = true;
                 step
             }
-            None => agent
-                .step(id, observation)
-                .map_err(|error| run_failure(&error))?,
+            None => {
+                let started = Instant::now();
+                let step = agent.step(id, observation).map_err(|error| run_failure(&error));
+                agent.timed(id, "plan", started, step.as_ref().err().map(String::as_str));
+                step?
+            }
         };
         browser.check()?;
         // A scheduled run has a number of tokens to use, summed over its steps.
@@ -168,7 +182,18 @@ pub fn run(
                 Err(TryRecvError::Disconnected) => return Err("Stopped.".into()),
                 Err(TryRecvError::Empty) => {}
             }
-            results = browser.act(&step.actions).map_err(|error| error.message)?;
+            let started = Instant::now();
+            agent.diagnostic(id, serde_json::json!({"phase":"actions.start","requested":step.actions.len(),
+                "dropped":step.dropped.len()}));
+            let acted = browser.act(&step.actions);
+            let elapsed = started.elapsed().as_millis();
+            agent.diagnostic(id, serde_json::json!({"phase":"actions","elapsedMs":elapsed,
+                "requested":step.actions.len(),"dropped":step.dropped.len(),
+                "failure":acted.as_ref().err().map(|e| super::diagnostics::reason(&e.message)),
+                "results":acted.as_ref().ok().map(|results| results.iter().map(|r|
+                    serde_json::json!({"action":r.id,"ok":r.ok,"elapsedMs":r.ms,"skipped":r.skipped,"resultBytes":r.detail.len(),
+                        "failure":super::diagnostics::reason(&r.error)})).collect::<Vec<_>>())}));
+            results = acted.map_err(|error| error.message)?;
         }
         if let Some(question) = &step.awaiting {
             // Nothing else is left to do: nothing happens on the page until something comes
