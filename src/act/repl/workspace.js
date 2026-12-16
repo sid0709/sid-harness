@@ -1,11 +1,16 @@
 // Owned by one browser task. Research is untrusted data, never code.
 Object.defineProperty(globalThis, "sid", {value: {
-    pages: [], rows: [], columns: [],
+    pages: [], rows: [], columns: [], datasets: [],
     ingest(batches) {
         for (const batch of batches) {
             if (batch.columns.length && JSON.stringify(this.columns) !== JSON.stringify(batch.columns)) {
-                this.columns = batch.columns;
-                this.rows = [];
+                let data = this.datasets.find(d => JSON.stringify(d.columns) === JSON.stringify(batch.columns));
+                if (!data) {
+                    data = {columns: batch.columns, rows: []};
+                    this.datasets.push(data);
+                }
+                this.columns = data.columns;
+                this.rows = data.rows;
             }
             for (const page of batch.pages) {
                 const url = page.url || page.asked;
@@ -15,11 +20,17 @@ Object.defineProperty(globalThis, "sid", {value: {
                 else if (!page.error || this.pages[existing].error || this.pages[existing].asked === page.asked) this.pages[existing] = page;
                 if (!batch.columns.length) continue;
                 const index = this.rows.findIndex(p => p.url === url || (p.asked && p.asked === page.asked));
-                if (!page.values || page.error) {
-                    if (index >= 0 && page.error && page.asked === this.rows[index].asked) this.rows.splice(index,1);
-                    continue;
+                // A timeout, redirect, or less complete retry cannot erase a good row.
+                if (!page.values || page.error) continue;
+                const prior = this.rows[index];
+                const values = page.values.map((v,i) => v == null || String(v).trim() === ""
+                    ? (prior && prior.url === url ? prior.values[i] : "") : v);
+                const missing = this.columns.filter((_,i) => values[i] == null || values[i] === "");
+                const row = {url, asked: page.asked, inactive: !!page.inactive, values, missing};
+                if (existing >= 0) {
+                    this.pages[existing].values = values.slice();
+                    this.pages[existing].missing = missing.slice();
                 }
-                const row = {url, asked: page.asked, inactive: !!page.inactive, values: page.values.slice(), missing: page.missing || []};
                 if (index < 0) this.rows.push(row);
                 else this.rows[index] = row;
             }
@@ -41,6 +52,8 @@ Object.defineProperty(globalThis, "sid", {value: {
             if (index < 0 || index !== keys.lastIndexOf(name)) throw new Error("Unknown or ambiguous source column: "+name);
             return index;
         });
+        if ((options.required || []).some(k => !headers.includes(k)))
+            throw new Error("Required column not selected.");
         const data = [];
         const unique = new Set(), sources = new Set();
         const key = options.uniqueBy && headers.indexOf(options.uniqueBy);
@@ -52,7 +65,11 @@ Object.defineProperty(globalThis, "sid", {value: {
             sources.add(row.url);
             const output = fields.map((i,j) => {
                 const value = row.values[i];
-                if (value == null || String(value).trim()==="") throw new Error("Missing "+headers[j]+" at "+row.url);
+                if (value == null || String(value).trim()==="") {
+                    if (options.strict || j === key || (options.required || []).includes(headers[j]))
+                        throw new Error("Missing "+headers[j]+" at "+row.url);
+                    return "";
+                }
                 return value;
             });
             if (options.uniqueBy) {
@@ -62,11 +79,17 @@ Object.defineProperty(globalThis, "sid", {value: {
             }
             data.push(output);
         }
-        if (!data.length || (options.count != null && data.length !== options.count))
+        if (!data.length || (options.count != null && (data.length > options.count ||
+            (options.strict && data.length !== options.count))))
             throw new Error("Expected "+(options.count ?? "one or more")+" rows, got "+data.length);
         if (options.groupBy) data.sort((a,b) => String(a[group]) < String(b[group]) ? -1 : String(a[group]) > String(b[group]) ? 1 : 0);
         this.finalTable = [headers, ...data];
         return this.finalTable;
+    },
+    report(options = {}) {
+        const mapping = Object.fromEntries(this.columns.map(c => [c.replace(/^~/, ""), c]));
+        if (Object.keys(mapping).length !== this.columns.length) throw new Error("Ambiguous output columns.");
+        return this.prepare(mapping, options);
     },
     check(rows = this.rows) {
         return { count: rows.length, unique: new Set(rows.map(r => r.url)).size,

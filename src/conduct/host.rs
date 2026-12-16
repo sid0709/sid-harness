@@ -59,6 +59,8 @@ pub trait RunHost: Send {
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
 pub trait RunBrowser: Browser {
+    fn take_research_write(&mut self) -> Option<crate::browse::ResearchWrite> { None }
+
     /// Deliver progress as it happens, even if the browser never returns from a call.
     fn set_diagnostics(&mut self, _log: crate::browse::Diagnostics) {}
 

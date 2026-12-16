@@ -158,6 +158,7 @@ fn matching_account_creates_with_data_in_one_call_then_checks_the_server() {
         }
         fn native(&mut self, call:&SkillRequest)->Result<Value,String>{
             match call {
+                SkillRequest::Research(_)=>Ok(Value::Null),
                 SkillRequest::Diagnostic(event)=>{self.events.push(event.clone()); Ok(Value::Null)}
                 SkillRequest::Sheets(S::Available)=>Ok(json!(true)),
                 SkillRequest::Sheets(S::Linked{email})=>Ok(json!(email=="test@example.org")),

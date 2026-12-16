@@ -234,6 +234,21 @@ impl Agent {
             self.log_event(s, "sent_back", serde_json::json!({"kind": "draft", "note": crate::ask::clip(&note, 300)}));
             send_back(s, reply, planned, number, DRAFT_PASS_MESSAGE, note);
         }
+        // A request to supply one of the already disclosed blank cells is
+        // a partial delivery candidate. Run every ordinary completion check.
+        if s.task.autonomy == Autonomy::Auto && planned.is_empty() && s.held_reserved.is_none()
+            && matches!(reply.status, Status::Stuck | Status::NeedPerson)
+            && let Some(stop) = &reply.stop
+            && stop.reason == StopReason::PageProblem && s.research.names_gap(&stop.problem, &stop.action)
+            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+        {
+            reply.status = Status::Done;
+            reply.message = summary.lines().next().unwrap_or_default().into();
+            reply.answer = Some(summary);
+            reply.stop = None;
+            reply.question = None;
+            self.log_event(s,"research_partial",serde_json::json!({"from":"page_problem"}));
+        }
         // The click the person reserved for themselves was all that was left: the run ends
         // ready for them, and no confirmation of "done" is asked of the screen.
         if let Some(kind) = s.held_reserved
@@ -260,6 +275,15 @@ impl Agent {
         if let Some(note) = self.hold_for_source(s, obs, reply) {
             self.log_event(s, "sent_back", serde_json::json!({"kind": "source", "note": crate::ask::clip(&note, 300)}));
             send_back(s, reply, planned, number, ANSWER_PASS_MESSAGE, note);
+        }
+        if reply.status == Status::Done && s.research.has_gaps()
+            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+        {
+            let answer = reply.answer.get_or_insert_with(String::new);
+            if !answer.contains(&summary) {
+                if !answer.is_empty() {answer.push_str("\n\n");}
+                answer.push_str(&summary);
+            }
         }
         if let Some(note) = self.hold_done(s, obs, reply) {
             self.log_event(s, "sent_back", serde_json::json!({"kind": "done", "note": crate::ask::clip(&note, 300)}));

@@ -38,6 +38,10 @@ impl SessionPort for Signed<'_> {
     fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
         use crate::browse::SkillRequest;
         match call {
+            SkillRequest::Research(event) => {
+                *self.0.research_write.lock().map_err(|_| "Research state unavailable")? = Some(event.clone());
+                Ok(Value::Null)
+            }
             SkillRequest::Diagnostic(data) => {
                 self.0.diagnostic(data.clone());
                 Ok(Value::Null)

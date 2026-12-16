@@ -14,6 +14,7 @@ struct Table {
     rows: Vec<Vec<String>>,
     row: usize,
     col: usize,
+    company: Option<usize>,
 }
 
 impl Table {
@@ -48,8 +49,35 @@ impl Table {
             }
             rows.push(values);
         }
-        schema::validate(&rows)?;
-        Ok(Self { rows, row, col })
+        let company = schema::validate(&mut rows)?;
+        Ok(Self { rows, row, col, company })
+    }
+
+    // Only called after a full server comparison. Neither return values nor
+    // console output from model-written JavaScript can manufacture this receipt.
+    fn verified(&self, ctx: &mut Ctx<'_>, url: &str, changed: bool, route: &str) -> Value {
+        let mut result = json!({"verified":true,"url":url,"rows":self.rows.len(),
+            "columns":self.rows[0].len(),"changed":changed});
+        if route == "api" { result["method"] = json!(route); }
+        let mut gaps = vec![];
+        if let Some(company) = self.company && self.rows.len() > 1 {
+            for (r, row) in self.rows.iter().enumerate().skip(1) {
+                for (c, cell) in row.iter().enumerate() {
+                    if cell.is_empty() {
+                        gaps.push(json!({"cell":self.cell(r,c),"entity":row[company],"field":self.rows[0][c]}));
+                    }
+                }
+            }
+            result["missing"] = json!(gaps);
+            result["dataRows"] = json!(self.rows.len()-1);
+            let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Verified {
+                url:url.to_owned(), rows:self.rows.clone(), company, gaps:gaps.clone(),
+            }));
+        }
+        ctx.diagnostic(json!({"phase":"sheets.verified","route":route,"changed":changed,
+            "rows":self.rows.len(),"columns":self.rows[0].len(),"research":self.company.is_some(),
+            "missingCells":gaps.iter().map(|g|&g["cell"]).collect::<Vec<_>>() }));
+        result
     }
 
     fn cell(&self, r: usize, c: usize) -> String {
@@ -100,6 +128,7 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
             "failure":if ctx.held {"approval_pending"} else {"read_only"}}));
         return Err(why);
     }
+    let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Started));
     if let Some(email) = api::account(ctx, uid) {
         return api::create(ctx, email, uid, title, &data);
     }
@@ -125,6 +154,7 @@ pub(super) fn write_range(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, St
         return Err(why);
     }
     let gid = gid.unwrap_or_else(|| "0".into());
+    let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Started));
     if let Some(email) = api::account(ctx, doc.uid.unwrap_or(0))
         && let Some(result) = api::update(ctx, email, &doc, &gid, &data, overwrite)?
     {
@@ -149,7 +179,7 @@ fn write(
         let response = fetch(ctx, &doc, &format!("export?format=csv&gid={gid}&sidCheck={attempt}"));
         ctx.diagnostic(
             json!({"phase":"sheets.csv","attempt":attempt,"elapsedMs":started.elapsed().as_millis(),
-            "ok":response.is_ok(),"bytes":response.as_ref().ok().map(String::len)}),
+            "ok":response.is_ok(),"failure":response.as_ref().err().map(|e|crate::conduct::diagnostics::reason(e)),"bytes":response.as_ref().ok().map(String::len)}),
         );
         let csv = response?;
         if csv.trim_start().starts_with('<') && csv.to_ascii_lowercase().contains("<html") {
@@ -160,10 +190,15 @@ fn write(
             "firstMismatch":comparison.0,"firstConflict":comparison.1}));
         Ok(comparison)
     };
-    let answer = |changed: bool| json!({"verified":true,"url":url,"rows":data.rows.len(),"columns":data.rows[0].len(),"changed":changed});
-    let (different, conflict) = verify(ctx, 0).map_err(|err| format!("{url} could not be checked before writing. {err}"))?;
+    let mut initial = verify(ctx, 0);
+    if let Err(error) = &initial && crate::conduct::diagnostics::reason(error) == "rate_limited" {
+        ctx.diagnostic(json!({"phase":"sheets.csv.retry","failure":"rate_limited","delayMs":1000}));
+        thread::sleep(Duration::from_secs(1));
+        initial = verify(ctx, 1);
+    }
+    let (different, conflict) = initial.map_err(|err| format!("{url} could not be checked before writing. {err}"))?;
     if different.is_none() {
-        return Ok(answer(false));
+        return Ok(data.verified(ctx, &url, false, "session"));
     }
     if let Some(cell) = conflict
         && !overwrite
@@ -193,7 +228,7 @@ fn write(
     for i in 1..=6 {
         thread::sleep(Duration::from_millis(100 << (i - 1)));
         match verify(ctx, i) {
-            Ok((None, _)) => return Ok(answer(true)),
+            Ok((None, _)) => return Ok(data.verified(ctx, &url, true, "session")),
             Ok((Some(cell), _)) => last = format!("value differs at {cell}"),
             Err(why) => last = why,
         }

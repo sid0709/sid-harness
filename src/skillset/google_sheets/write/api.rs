@@ -75,11 +75,6 @@ fn read(ctx: &mut Ctx<'_>, email: &str, doc: &Doc, gid: &str, table: &Table) -> 
     Ok(comparison)
 }
 
-fn answer(url: &str, table: &Table, changed: bool) -> Value {
-    json!({"verified":true,"url":url,"rows":table.rows.len(),"columns":table.rows[0].len(),
-        "changed":changed,"method":"api"})
-}
-
 fn verify(ctx: &mut Ctx<'_>, email: &str, doc: &Doc, gid: &str, table: &Table, url: &str) -> Result<Value, String> {
     let mut why = String::new();
     for attempt in 0..3 {
@@ -87,7 +82,7 @@ fn verify(ctx: &mut Ctx<'_>, email: &str, doc: &Doc, gid: &str, table: &Table, u
             thread::sleep(Duration::from_millis(200 * attempt));
         }
         match read(ctx, email, doc, gid, table) {
-            Ok((None, _)) => return Ok(answer(url, table, true)),
+            Ok((None, _)) => return Ok(table.verified(ctx,url,true,"api")),
             Ok((Some(cell), _)) => why = format!("value differs at {cell}"),
             Err(error) => why = error,
         }
@@ -143,7 +138,7 @@ pub(super) fn update(
         // No change has been sent. A file outside drive.file can still be edited by the browser.
         Err(e) if e.contains("HTTP 403") || e.contains("HTTP 404") => return Ok(None),
         Err(e) => return Err(e),
-        Ok((None, _)) => return Ok(Some(answer(&url, table, false))),
+        Ok((None, _)) => return Ok(Some(table.verified(ctx,&url,false,"api"))),
         Ok((_, Some(cell))) if !overwrite => return Err(format!("{url} already has a different value at {cell}.")),
         _ => {}
     }

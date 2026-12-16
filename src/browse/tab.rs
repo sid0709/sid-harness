@@ -64,6 +64,7 @@ pub struct Tab {
     runtime: Option<crate::repl::Runtime>,
     research: Vec<Value>,
     sheets: Option<super::SheetProvider>,
+    research_write: std::sync::Mutex<Option<super::ResearchWrite>>,
     diagnostics: Option<super::Diagnostics>,
     view: &'static str,
     /// What the run was handed of the person's vault: the files it may upload.
@@ -96,6 +97,7 @@ impl Tab {
             runtime: None,
             research: Vec::new(),
             sheets: None,
+            research_write: Default::default(),
             diagnostics: None,
             view: "unspecified",
             vault: RunVault::default(),
@@ -238,6 +240,10 @@ fn script_input(input: &Input) -> Value {
 }
 
 impl RunBrowser for Tab {
+    fn take_research_write(&mut self) -> Option<super::ResearchWrite> {
+        self.research_write.get_mut().ok()?.take()
+    }
+
     fn set_diagnostics(&mut self, log: super::Diagnostics) {
         self.look.diagnostics = Some(log.clone());
         self.diagnostics = Some(log);

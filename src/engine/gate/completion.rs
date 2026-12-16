@@ -36,6 +36,9 @@ impl Agent {
             state.push(Part::Text("The page the run is on now:".to_string()));
         }
         state.extend(page_state(obs, s.task.dom_mode(), s.task.hybrid()));
+        if let Some(proof) = s.research.evidence() {
+            state.push(Part::Text(format!("{proof} For best-effort research, count a source-unavailable detail disclosed with its verified blank cell as accounted for. This never excuses wrong facts, missing deliverables, or an explicit requirement for no gaps.")));
+        }
         state.push(Part::Text(account_text(s, obs, reply)));
         let answered = decider.decide(Decision { state: state.clone(), questions: requirement_questions(&requirements), rule: "requirements" });
         s.pending_calls.push(ModelCall::decision("the end of the run meets each requirement of the request", answered.as_ref(), started));
@@ -318,21 +321,28 @@ const MENDABLE: [&str; 3] = [GAP_MISSING, GAP_WRONG, GAP_UNFINISHED];
 /// cannot be asked, or does not answer it), each is taken to be one, as every one was before the question was asked.
 fn gaps_among(decider: &dyn Decider, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64, &'static str)> {
     let started = SystemTime::now();
-    let answered = decider.decide(Decision { state, questions: gap_questions(unmet), rule: "requirement_gaps" });
+    let partial = s.research.has_gaps();
+    let answered = decider.decide(Decision { state, questions: gap_questions(unmet, partial), rule: "requirement_gaps" });
     s.pending_calls.push(ModelCall::decision("what is shown speaks against a requirement it could not confirm", answered.as_ref(), started));
     let Ok(verdicts) = answered else { return unmet.iter().map(|(requirement, sure)| (requirement.clone(), *sure, GAP_MISSING)).collect() };
     s.usage.add(verdicts.usage);
     unmet
         .iter()
         .enumerate()
-        .filter_map(|(at, (requirement, sure))| mendable(verdicts.answers.get(&gap_key(at))).map(|why| (requirement.clone(), *sure, why)))
+        .filter_map(|(at, (requirement, sure))| mendable(verdicts.answers.get(&gap_key(at)), partial).map(|why| (requirement.clone(), *sure, why)))
         .collect()
 }
 
 /// What mendable thing an answer to a gap question names, when the mendable options together are likely: the likeliest of them.
 /// An answer given as to a yes/no question is the probability that something mendable is shown; no answer is taken to name one.
-fn mendable(answer: Option<&crate::ports::Answer>) -> Option<&'static str> {
+fn mendable(answer: Option<&crate::ports::Answer>, partial: bool) -> Option<&'static str> {
     let Some(answer) = answer else { return Some(GAP_MISSING) };
+    if partial && answer.choice.as_deref()==Some(GAP_MISSING)
+        && answer.probabilities.get(GAP_WRONG).copied().unwrap_or(0.0) < GAP_AT
+        && answer.probabilities.get(GAP_UNFINISHED).copied().unwrap_or(0.0) < GAP_AT
+    {
+        return None;
+    }
     if !answer.probabilities.is_empty() {
         let likely = |option: &str| answer.probabilities.get(option).copied().unwrap_or(0.0);
         let total: f64 = MENDABLE.iter().map(|option| likely(option)).sum();
@@ -364,14 +374,18 @@ fn gap_key(at: usize) -> String {
 /// One question for each requirement a check could not confirm: what, of what is shown, speaks against it? The options say what:
 /// a part left out or unknown, a part wrong, the page unfinished (all mendable); a thing the run was not to do, shown done; or
 /// nothing shown, whatever is not shown.
-fn gap_questions(unmet: &[(String, f64)]) -> BTreeMap<String, Question> {
-    let options = BTreeMap::from([
+fn gap_questions(unmet: &[(String, f64)], partial: bool) -> BTreeMap<String, Question> {
+    let mut options = BTreeMap::from([
         (GAP_MISSING.to_string(), "The result or the answer, as the page or a connected tool's result named in the report shows it, leaves out part of what it asks for, or says of part of it that it is unknown, not confirmed or not found.".to_string()),
         (GAP_WRONG.to_string(), "The result or the answer holds part of it wrong: a value, an item outside what is asked, or things in another order than the one asked.".to_string()),
         (GAP_UNFINISHED.to_string(), "The page shows it unfinished: a form still open or with fields to fill, an error, a step not done.".to_string()),
         (GAP_BROKEN.to_string(), "It is something the run was not to do, and the report shows it done.".to_string()),
         (GAP_NOTHING.to_string(), "Nothing shown speaks against it: a step of how the run goes, or something it was not to do, that nothing shows broken; or a part whose place is not in view.".to_string()),
     ]);
+    if partial {
+        options.insert(GAP_UNFINISHED.into(), "A requested deliverable, source, action, destination, or available value is missing beyond the verified research gaps, or a strict completeness requirement forbids the gaps. Include any unfinished form or error.".into());
+        options.insert(GAP_MISSING.into(), "Only the identified blank cells or failed sources in the verified research report remain, with no evidence of recoverable values. Choose this even for a requested field unless the person explicitly required no gaps. Never use it for a wrong value, missing work outside those gaps, or the wrong destination.".into());
+    }
     unmet
         .iter()
         .enumerate()
@@ -425,4 +439,22 @@ fn account_text(s: &Session, obs: &Observation, reply: &Reply) -> String {
         text.push_str(&format!(" These parts of the request are done after the run, in the person's own mail or calendar, and count as met: {}.", quoted(&later)));
     }
     text
+}
+
+#[cfg(test)]
+mod research_tests {
+    use super::*;
+    #[test]
+    fn confirmed_partial_reports_distinguish_unavailable_facts_from_unfinished_work() {
+        let missing: crate::ports::Answer = serde_json::from_value(serde_json::json!({
+            "choice":"missing","probabilities":{"missing":0.73,"wrong":0.15,"nothing":0.12}
+        })).unwrap();
+        assert_eq!(mendable(Some(&missing),false),Some(GAP_MISSING));
+        assert_eq!(mendable(Some(&missing),true),None);
+        for why in ["wrong","unfinished"] {
+            let issue=crate::ports::Answer{choice:Some(why.to_owned()),..Default::default()};
+            assert_eq!(mendable(Some(&issue),true),Some(why));
+        }
+        assert_eq!(mendable(None,true),Some(GAP_MISSING));
+    }
 }

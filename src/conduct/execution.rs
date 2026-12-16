@@ -93,6 +93,9 @@ pub fn run(
         };
         observation.results = std::mem::take(&mut results);
         super::research::collect(agent, id, browser, &mut observation)?;
+        if let Some(handle)=agent.session(id) && let Some(proof)=handle.lock().unwrap().research.evidence() {
+            observation.notes.push(proof);
+        }
         browser.check()?;
         journey.page = (observation.url.clone(), observation.title.clone());
         // A draft from the web search ends the run when the page holds it, with no call to the
@@ -112,7 +115,17 @@ pub fn run(
                 let started = Instant::now();
                 let step = agent.step(id, observation).map_err(|error| run_failure(&error));
                 agent.timed(id, "plan", started, step.as_ref().err().map(String::as_str));
-                step?
+                match step {
+                    Ok(step)=>step,
+                    Err(error)=> {
+                        browser.check()?;
+                        if let Some(answer)=super::checkpoint::recover(agent,id) {
+                            agent.diagnostic(id,serde_json::json!({"phase":"research.recovered","reasonCode":"plan_error"}));
+                            return Err(format!("{error}\n\n{answer}"));
+                        }
+                        return Err(error);
+                    }
+                }
             }
         };
         browser.check()?;
@@ -162,6 +175,16 @@ pub fn run(
         match step.status {
             Status::Done | Status::Stuck => {
                 close(agent, id, browser, &step.actions, journey);
+                if step.status == Status::Done && let Some(handle) = agent.session(id) {
+                    let partial = handle.lock().unwrap().research.has_gaps();
+                    if partial {
+                        agent.diagnostic(id, serde_json::json!({"phase":"research.delivered","partial":true}));
+                    }
+                }
+                if step.status==Status::Stuck && let Some(answer)=super::checkpoint::recover(agent,id) {
+                    agent.diagnostic(id,serde_json::json!({"phase":"research.recovered","reasonCode":"stuck"}));
+                    step.answer=Some(format!("{}\n\n{answer}",closing_message(&step)));
+                }
                 let message = closing_message(&step);
                 let done = step.status == Status::Done;
                 if done {
@@ -186,6 +209,9 @@ pub fn run(
             agent.diagnostic(id, serde_json::json!({"phase":"actions.start","requested":step.actions.len(),
                 "dropped":step.dropped.len()}));
             let acted = browser.act(&step.actions);
+            if let Some(event)=browser.take_research_write() && let Some(handle)=agent.session(id) {
+                handle.lock().unwrap().research.record(event);
+            }
             let elapsed = started.elapsed().as_millis();
             agent.diagnostic(id, serde_json::json!({"phase":"actions","elapsedMs":elapsed,
                 "requested":step.actions.len(),"dropped":step.dropped.len(),

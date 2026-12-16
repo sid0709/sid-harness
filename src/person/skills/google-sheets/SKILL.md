@@ -20,12 +20,11 @@ return sheet.cells.slice(0, 50);
 
 Writing in eval with null origin
 - Use these functions first for any table. They prefer connected Sheets access for the matching signed-in account, otherwise use the session, and verify the saved values on the server. Do not open a new tab, type TSV or drive the grid manually.
-- For parallel research, inspect sid.check() and compare the row count, missing fields and source URLs before writing. Keep the table in JS. Pass an array of equally sized rows of plain values, including any header.
+- For parallel research, ask for extract columns in the desired final order and language. After extraction, write all supported rows together, even with unavailable details. Do not re-query the same sources, write headers separately, or transcribe rows. Leave unknowns blank. Use strict:true only for an explicit no-gaps requirement. sid.report() uses the extraction headers. Group only when requested and use actual header names.
 ```js
-// Use the requested headers and matching names from sid.columns.
-const table = sid.prepare({"회사명":"company","제품 설명":"description","공식 웹사이트":"website","제품 카테고리":"category"}, {uniqueBy:"회사명", groupBy:"제품 카테고리"});
-return await googleSheets.create("Company research", table, 0);
+return await googleSheets.create("Company research", sid.report({uniqueBy:"회사명",groupBy:"제품 카테고리"}), 0);
 ```
+- A verified result already includes a server comparison. Report the link, actual count and missing cells, then finish if this was the last deliverable. Never fabricate missing details.
 - For an existing sheet or a partial result use its exact URL with gid and the first cell, e.g. `return await googleSheets.writeRange(url, "B2", sid.table())`. For intentional replacement only, inspect the old values first and pass true as the fourth argument. Formulas require a separate editing workflow.
 - A change may be held for approval. Repeat the same call when approved. Only report success with verified:true and include the returned URL. If a file was created but verification failed, keep its URL and read the sheet again. Never repeat creation after an uncertain response.
 

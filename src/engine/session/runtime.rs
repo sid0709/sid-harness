@@ -53,6 +53,7 @@ impl Session {
             time_told_last: false,
             source_pages: Vec::new(),
             last_plan_read_only: false,
+            research: Default::default(),
             research_status: Default::default(),
             repeat_eval: None,
             sent_back: false,

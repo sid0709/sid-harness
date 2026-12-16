@@ -193,6 +193,10 @@ fn prepared_table_survives_approval_and_is_grouped_in_output_order() {
         rt.run(&script, &mut port, vec![]).unwrap(),
         r#"[["B","games","two","A"],["c"]]"#
     );
-    script.source = "return sid.prepare({name:'company'},{count:3})".into();
+    script.source = "return sid.prepare({name:'company'},{count:3,strict:true})".into();
     assert!(rt.run(&script, &mut port, vec![]).unwrap_err().contains("got 2"));
 }
+
+#[cfg(test)]
+#[path = "research_write_tests.rs"]
+mod research_write;

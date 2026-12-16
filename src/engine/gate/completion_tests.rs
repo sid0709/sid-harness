@@ -45,3 +45,46 @@ fn a_rule_shown_broken_or_nothing_shown_lets_the_done_stand_named() {
         assert!(first.message.contains("Not confirmed on the page: \"each laptop with its specifications\"."), "{option}: {}", first.message);
     }
 }
+
+/// A real Agent step with scripted planner and checker responses. The
+/// JavaScript string alone must never establish that the sheet was saved.
+#[test]
+fn verified_research_can_end_with_an_unavailable_detail_but_not_an_unfinished_action() {
+    use crate::browse::ResearchWrite;
+    use serde_json::json;
+    let done = r#"{"status":"done","message":"Written.","answer":"verified=true","actions":[]}"#;
+    let stop = r#"{"status":"stuck","message":"No date","actions":[],"stop":{"reason":"page_problem","problem":"No founding date for Acme","action":"Leave B2 blank."}}"#;
+    for (reply, verified, decision, expected) in [
+        (done, false, "missing", Status::Working),
+        (done, true, "missing", Status::Done),
+        (done, true, "wrong", Status::Working),
+        (done, true, "unfinished", Status::Working),
+        (stop, true, "missing", Status::Done),
+    ] {
+        let (model, _) = Sequenced::new(&[reply]);
+        let agent=Agent::new(Config {done_passes:1,..Config::default()},model).with_decider(Chooses::of(decision));
+        let mut task=Task::new("기업을 Google Sheets에 조사해 주세요");
+        task.autonomy=Autonomy::Auto;
+        task.requirements=vec!["회사명, 설립연도, 웹사이트".into()];
+        let id=agent.start(task,Profile::default());
+        let columns=vec!["회사명".into(),"설립연도".into(),"웹사이트".into()];
+        let handle=agent.session(&id).unwrap();
+        {
+            let mut s=handle.lock().unwrap();
+            s.research.observe(&columns,"a".into(),&json!({"values":["Acme","","a.example"]}));
+            if verified {
+                s.research.record(ResearchWrite::Verified{
+                    url:"https://example.test/sheet".into(),company:0,
+                    rows:vec![columns,vec!["Acme".into(),"".into(),"a.example".into()]],
+                    gaps:vec![json!({"entity":"Acme","field":"설립연도","cell":"B2"})],
+                });
+            }
+        }
+        let step=agent.step(&id,look(false,&[])).unwrap();
+        assert_eq!(step.status,expected,"{decision} {reply} {}",step.message);
+        if expected==Status::Done {
+            let answer=step.answer.unwrap();
+            assert!(answer.contains("Acme 설립연도 (B2)") && answer.contains("https://example.test/sheet"),"{answer}");
+        }
+    }
+}

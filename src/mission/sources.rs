@@ -98,6 +98,10 @@ impl Browser for NotingBrowser {
 }
 
 impl RunBrowser for NotingBrowser {
+    fn take_research_write(&mut self) -> Option<crate::browse::ResearchWrite> {
+        self.browser.take_research_write()
+    }
+
     fn set_diagnostics(&mut self, log: crate::browse::Diagnostics) {
         self.browser.set_diagnostics(log);
     }
