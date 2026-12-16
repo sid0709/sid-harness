@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 
@@ -124,4 +125,53 @@ test('a drag and a file picker are a person\'s to do', () => {
     run({type: 'mouse', event: 'pressed', ...at, held: 1});
     assert.match(run({type: 'mouse', event: 'released', ...at, held: 0}).error, /file picker/);
     assert.ok(!file.seen.includes('click'), 'no click reaches the file control');
+});
+
+test('the offline fixture changes the checked state seen in the page map', () => {
+    const html = readFileSync(new URL('../../tests/pages/verification.html', import.meta.url), 'utf8');
+    const label = html.match(/<input type="checkbox" aria-label="([^"]+)"/)[1];
+    const exercise = element('button');
+    const {document, run} = page(exercise);
+    const box = element('input', {
+        ownerDocument: document, nodeType: 1, childNodes: [], type: 'checkbox', checked: false,
+        getRootNode: () => document,
+        getAttribute: key => key === 'aria-label' ? label : null,
+        matches: () => false,
+        getBoundingClientRect: () => ({x: 10, y: 10, width: 20, height: 20}),
+        addEventListener(name, fn) { assert.equal(name, 'change'); this.change = fn; },
+        click() { this.checked = !this.checked; this.change(); },
+    });
+    exercise.ownerDocument = document;
+    exercise.focus = () => {};
+    exercise.addEventListener = (name, fn) => {
+        assert.equal(name, 'click');
+        exercise.dispatchEvent = event => {
+            if (event.type === name) fn();
+            return true;
+        };
+    };
+    const status = {};
+    document.getElementById = id => ({fixture: box, exercise, status})[id];
+    document.body = box;
+    document.readyState = 'complete';
+    const window = document.defaultView;
+    window.getComputedStyle = () => ({visibility: 'visible'});
+    const context = {
+        window, document, innerWidth: 600, innerHeight: 300, scrollX: 0, scrollY: 0,
+        Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, MutationObserver: class { observe() {} },
+        location: {href: 'https://local.example/verification.html', hash: ''},
+        addEventListener() {},
+    };
+    runInNewContext(html.match(/<script>([\s\S]+?)<\/script>/)[1], context);
+    const inspect = runInNewContext('(' + script + ')', context);
+    const read = () => inspect('snapshot').page.nodes[0];
+    assert.equal(read().role, 'checkbox');
+    assert.equal(read().name, 'I am human');
+    assert.equal(read().states.includes('checked'), false);
+    // The test button triggers the fixture's own event handler.
+    const at = {type: 'mouse', x: 40, y: 20, button: 'left', clicks: 1, modifiers: 0};
+    run({...at, event: 'pressed', held: 1});
+    run({...at, event: 'released', held: 0});
+    assert.equal(status.textContent, 'Local checkbox checked.');
+    assert.equal(read().states.includes('checked'), true);
 });

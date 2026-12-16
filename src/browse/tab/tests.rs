@@ -82,6 +82,8 @@ impl Page for Scripted {
                     json!(true)
                 }
             }
+            "snapshot" if url == "https://blocked.example/" => json!({"screenshot":"", "url":url, "title":"Check", "viewport":viewport(),
+                "page":{"nodes":[{"id":1,"role":"checkbox","name":"I am human","x":0,"y":0,"w":40,"h":20,"depth":0}]}}),
             "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": viewport(), "revision": 0,
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
@@ -378,4 +380,28 @@ fn diagnostics_reach_disk_before_a_step_finishes_without_table_or_script_content
     assert!(events.iter().any(|e|e["phase"]=="observe.attempt"));
     assert!(events.iter().any(|e|e["phase"]=="sheets.validate"),"{log}");
     assert!(!events.iter().any(|e|e["phase"]=="sheets.editor.start"));
+}
+
+#[test]
+fn a_human_check_in_one_background_tab_does_not_hide_the_other_result() {
+    let (page, _) = Scripted::new(true);
+    let mut tab = tab_on(page).with_tabs(true);
+    let results = act(
+        &mut tab,
+        vec![Kind::ReadPages {
+            urls: vec![
+                "https://blocked.example/".into(),
+                "https://source.example/".into(),
+            ],
+            extract: vec![],
+        }],
+    );
+    assert!(results[0].ok);
+    let obs = tab.observe(false).unwrap();
+    assert!(!obs.pages_read[0].was_read());
+    assert_eq!(
+        crate::conduct::diagnostics::reason(&obs.pages_read[0].note),
+        "human_verification"
+    );
+    assert!(obs.pages_read[1].was_read());
 }

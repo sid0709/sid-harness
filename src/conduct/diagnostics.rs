@@ -7,6 +7,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub(crate) fn reason(message: &str) -> &'static str {
     let lower = message.to_ascii_lowercase();
     for (needle, reason) in [
+        ("human verification required", "human_verification"),
         ("still loading", "loading"),
         ("empty viewport", "empty_viewport"),
         ("changed during", "changed_during_observation"),

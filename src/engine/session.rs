@@ -118,7 +118,7 @@ pub struct Session {
     pub done_passes: u32,
     pub stop_passes: u32,
     pub captcha_passes: u32,
-    /// How many stops for a human check were sent back to be tried as the captcha skill says (`gate.rs`).
+    /// Preserved for older saved sessions. Verification no longer consumes retry steps.
     pub captcha_tries: u32,
     pub field_hold: FieldHold,
     /// Set once a "done" without an answer, without a source, or with a source the page does

@@ -1,12 +1,11 @@
 ---
 name: captcha
-description: Read this when a check that they are human stands in the way and the person must complete it.
-keywords: captcha, human check
+description: Read this when a check that they are human blocks access, including reCAPTCHA. Wait for the site or hand over an interactive check with need_person and reason captcha.
+keywords: captcha, human check, reCAPTCHA, 사람 인증, 로봇이 아닙니다
 ---
 
-When a human verification challenge blocks the task, leave the page open and report `need_person`
-with reason `captcha` and no actions. Ask the person to complete the check in their browser.
+A reCAPTCHA badge, privacy notice or completed check does not block the task. A verification code delivered to the person has its own stop reason.
 
-The 2.75.1 harness may ask again after that stop. You have at most 5 tries to report the stop;
-report it every time without interacting with the challenge. After the person resumes the run,
-observe the page again and continue with the original task only if the check is no longer in the way.
+Allow a site-managed check to finish. If human interaction is required, leave the tab open, report need_person with reason captcha and no actions, and name the check. Do not interact with the verification control, reload, submit again or change the browser session.
+
+Auto mode watches for the check to clear. Continue from the fresh page without repeating prior submissions. For independent background sources, keep confirmed results and report any blocked sources as unavailable.

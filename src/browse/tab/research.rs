@@ -99,6 +99,14 @@ impl Tab {
             {
                 return Err("The page did not show readable content.".into());
             }
+            if let Some(check) = crate::skill::verification::detect(&snapshot).filter(|c| c.blocked()) {
+                if check.check == crate::skill::verification::Check::Checking && started.elapsed() < Duration::from_secs(4) {
+                    return Err("Verification pending.".into());
+                }
+                self.diagnostic(serde_json::json!({"phase":"research.verification","index":index,"provider":check.skill}));
+                return Ok(ReadPage { asked: address.to_owned(), url: snapshot.url,
+                    note: "Human verification required. Skip this source and continue with the others.".into(), ..Default::default() });
+            }
             let measured = self.page.script(page, "measure", Value::Null)?;
             if measured["url"].as_str() != Some(&snapshot.url) {
                 return Err("The address changed while the page was being read.".into());

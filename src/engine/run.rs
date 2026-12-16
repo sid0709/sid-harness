@@ -11,6 +11,7 @@ mod observation;
 mod question;
 mod reply;
 mod sign_in;
+mod verification;
 
 use observation::*;
 pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};

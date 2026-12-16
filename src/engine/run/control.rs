@@ -263,6 +263,11 @@ impl Agent {
         }
         let dom = s.task.dom_mode();
         let Some(waiting) = s.awaiting.as_mut().filter(|waiting| waiting.hand) else { return false };
+        if waiting.stop.reason == StopReason::Captcha
+            && let Some(check) = crate::skill::verification::detect(obs)
+        {
+            return check.blocked();
+        }
         let Some(base) = waiting.base.clone() else { return false };
         let Ok((sig, _, _)) = look_signature(obs, dom) else { return false };
         if observe::without_fragment(&obs.url) != waiting.url {

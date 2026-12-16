@@ -106,6 +106,7 @@ pub fn run(
             }
             (None, _) => None,
         };
+        let verification = super::verification::Watch::new(&observation);
         let mut step = match checked {
             Some(step) => {
                 journey.checked_draft = true;
@@ -261,6 +262,16 @@ pub fn run(
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| step.message.clone());
             journey.waiting = Some(message.clone());
+            if step.hand.as_ref().is_some_and(|stop| stop.reason == StopReason::Captcha) {
+                let command = verification.wait(agent, id, browser, commands, &message)?;
+                journey.waiting = None;
+                if let Some(command) = command {
+                    apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                }
+                survey = false;
+                focus.clear();
+                continue;
+            }
             let stopped = step.status == Status::NeedPerson;
             if stopped {
                 offer(agent, id, browser, &mut offered);

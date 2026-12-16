@@ -45,8 +45,11 @@ fn the_built_in_skills_fit_the_limits_and_are_found_by_name() {
         assert!(!built_in(name).unwrap().body.contains("{{"), "{name} holds a template marker");
     }
     assert_eq!((title("my-notes"), icon("my-notes"), group("my-notes")), ("my-notes".to_string(), "doc.text", "added"));
-    // The text and the gate count the same tries.
-    assert!(built_in(CAPTCHA).unwrap().body.contains(&format!("at most {CAPTCHA_TRIES} tries")));
+    for name in [CAPTCHA, HCAPTCHA, TURNSTILE] {
+        assert!(built_in(name).unwrap().body.contains("reason captcha and no actions"));
+        assert_eq!(group(name), "system");
+        assert!(note(name).unwrap().contains("Auto mode"));
+    }
 }
 
 #[test]

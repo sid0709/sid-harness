@@ -12,7 +12,7 @@ What the person has not saved
 - A card the site refuses: ask once more; if it is refused again, stop and tell the person.
 
 Steps only the person can do
-- A code sent to their phone, a passkey, a security key, a fingerprint, a check that they are human that the captcha skill could not pass: stop with need_person and its reason, saying in one short sentence what to do on that page. When they say it is done, take a fresh look and go on.
+- A code sent to their phone, a passkey, a security key, a fingerprint, an interactive human verification check: stop with need_person and its reason, saying in one short sentence what to do on that page. When they say it is done, take a fresh look and go on.
 - A code or a link sent to their e-mail: mail_code.
 - A sensitive file (an ID, a medical record): upload only the vault file the task names; when there is none, the person uploads it on the page themselves.
 - An account chooser or a consent screen for an account already signed in (Continue, Allow) is not such a step: click it yourself, unless it asks for access the task does not need.

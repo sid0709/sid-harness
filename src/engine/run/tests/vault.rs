@@ -249,7 +249,7 @@ fn a_skill_is_read_with_the_next_look_costs_no_wait_and_is_reported() {
     let calls = calls.lock().unwrap();
     let told = &calls[1].last().unwrap().text;
     assert!(told.contains("The skill \"captcha\", as the person gave it."), "{told}");
-    assert!(told.contains(&format!("You have at most {} tries", crate::skill::CAPTCHA_TRIES)), "{told}");
+    assert!(told.contains("reason captcha and no actions"), "{told}");
     assert!(told.contains("There is no skill \"no-such\". The skills are: captcha."), "{told}");
     drop(calls);
     assert_eq!(agent.report(&id).unwrap().skills, vec!["captcha"]);
@@ -277,21 +277,28 @@ fn a_skill_the_request_names_comes_with_the_first_look_and_is_reported() {
 const STOPS_FOR_A_CHECK: &str = r#"{"status":"need_person","message":"A check that I am a person is in the way.","stop":{"reason":"captcha","problem":"A box to tick.","action":"Tick it."},"actions":[]}"#;
 
 #[test]
-fn with_the_captcha_skill_on_a_stop_for_a_human_check_is_sent_back_for_a_try_four_times_and_the_fifth_stands() {
-    let (model, seen) = crate::testing::Sequenced::new(&[STOPS_FOR_A_CHECK, STOPS_FOR_A_CHECK, STOPS_FOR_A_CHECK, STOPS_FOR_A_CHECK, STOPS_FOR_A_CHECK]);
-    let agent = Agent::new(Config { stop_passes: 0, captcha_confirm: 0.0, max_stale: 100, ..Config::default() }, model);
-    let mut task = Task::new("apply");
-    task.skills = vec![crate::skill::built_in(crate::skill::CAPTCHA).unwrap()];
-    let id = agent.start(task, Profile::default());
-    // All but the last of the tries are sent back; the stop after them stands.
-    for _ in 1..crate::skill::CAPTCHA_TRIES {
-        assert_eq!(agent.step(&id, look()).unwrap().status, Status::Working);
-    }
-    assert_eq!(agent.step(&id, look()).unwrap().status, Status::NeedPerson);
-    let seen = seen.lock().unwrap();
-    for tried in 1..crate::skill::CAPTCHA_TRIES as usize {
-        let told = format!("That was try {tried} of {}", crate::skill::CAPTCHA_TRIES);
-        assert!(seen[tried].contains(&told), "{}", seen[tried]);
+fn a_human_check_is_handed_over_without_replanning_or_sending_actions() {
+    for skill in [
+        crate::skill::CAPTCHA,
+        crate::skill::HCAPTCHA,
+        crate::skill::TURNSTILE,
+    ] {
+        let reply = STOPS_FOR_A_CHECK.replace("A box to tick.", &format!("A {skill} box to tick."));
+        let (model, seen) = crate::testing::Sequenced::new(&[&reply]);
+        let agent = Agent::new(
+            Config {
+                answer_waits: true,
+                ..Config::default()
+            },
+            model,
+        );
+        let mut task = Task::new("apply");
+        task.skills = vec![crate::skill::built_in(skill).unwrap()];
+        let id = agent.start(task, Profile::default());
+        let step = agent.step(&id, look()).unwrap();
+        assert!(step.actions.is_empty());
+        assert_eq!(step.hand.unwrap().reason, StopReason::Captcha);
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 }
 

@@ -81,7 +81,9 @@ that need it then say to use the site's own pages.
 | 1Password, Bitwarden, Dashlane, LastPass, NordPass, Proton Pass | `password-managers` | text | the extension's menu over the page, from the screenshot | a locked one is the person's to unlock |
 | Secure Form | `secure-form` | text | private questions kept in the vault, `need_person` for what only the person can do, `mail_code` | — |
 | Onboarding | `onboarding` | text | the history and bookmark tools, `googleAccounts.list` | nothing is sent on a first run |
-| Captcha Solver | `captcha` | text and the gate (as before) | clicks, drags and the picture | the person's leave covers five tries |
+| Human verification (reCAPTCHA) | `captcha` | visible check or reported stop | human handoff | waits once and keeps the current tab |
+| hCaptcha | `hcaptcha` | visible checkbox or challenge | human handoff | Auto resumes on verified progress |
+| Cloudflare Turnstile | `cloudflare-turnstile` | site-managed or interactive check | wait or human handoff | blocked background sources are skipped |
 | Draft Preview | `draft-preview` | text (as before) | — | sending is the person's |
 | Image Generation | `image-generation` | text and the drawing route (`mission::picture`) | the person's image model | — |
 | Skill Creator | `skill-creator` | text (as before) | — | — |

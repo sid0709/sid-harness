@@ -20,6 +20,7 @@ pub mod search;
 mod steps;
 pub mod toolbox;
 mod unattended;
+mod verification;
 pub mod watch;
 
 pub use browser_run::{DraftPage, Journey};

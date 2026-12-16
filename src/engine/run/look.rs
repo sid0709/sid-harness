@@ -223,6 +223,9 @@ impl Agent {
                 },
             ))));
         }
+        if let Some(step) = self.verification_step(s, obs) {
+            return Ok(LookOutcome::Reply(Box::new(step)));
+        }
         // A page that has drawn nothing never gets here while it can still come: the browser holds the look until it draws (`PageLoad`).
         // The browser knows that of its own work, so nothing on the page is counted, and the finished page that a count once held
         // for six waits has drawn, and is not held. One that comes here undrawn came to nothing, or to something the browser's

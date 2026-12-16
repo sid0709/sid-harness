@@ -11,6 +11,19 @@ impl Agent {
         if reason.is_some_and(StopReason::is_harness_own) {
             return None;
         }
+        // An interactive check requires the person's hand. Retrying the
+        // same stop or asking the model to finish other fields cannot clear it.
+        if reason == Some(StopReason::Captcha)
+            && (s.task.skill(crate::skill::CAPTCHA).is_some()
+                || crate::skill::verification::detect(obs).is_some_and(|c| c.blocked() && s.task.skill(c.skill).is_some())
+                || reply.stop.as_ref().is_some_and(|stop| {
+                    let words = format!("{} {}", stop.problem, stop.action).to_lowercase();
+                    (s.task.skill(crate::skill::HCAPTCHA).is_some() && words.contains("hcaptcha"))
+                        || (s.task.skill(crate::skill::TURNSTILE).is_some() && (words.contains("turnstile") || words.contains("cloudflare")))
+                }))
+        {
+            return None;
+        }
         let named = reason.map(prompt::reason_name).unwrap_or_else(|| "no reason given".to_string());
         let passes = self.config.stop_passes;
         let auto = s.task.autonomy == Autonomy::Auto;
@@ -47,18 +60,6 @@ impl Agent {
             let last = if s.stop_passes >= passes { LAST_PASS } else { "" };
             return Some(format!(
                 "You asked to stop ({named}), but under this task's rules that is not a reason to stop: the person wants the run to push on. Decide a choice yourself, choose what most people would choose, note it in \"assumed\", and keep going.{UNDOABLE_IS_YOURS}{FACT_FROM_PAGE} Stop only for the reasons the rules list.{another}{last}"
-            ));
-        }
-        // With the captcha skill on (`skill::CAPTCHA`), which the person did on purpose, a stop for a human check is a try, and is
-        // sent back for the next one, `skill::CAPTCHA_TRIES` in all: the stop after the last stands, and the person is asked. It
-        // comes before the page is judged finished (`nothing_left_to_fill`), since a check at the end of a form is met at the end.
-        if reason == Some(StopReason::Captcha) && s.task.skill(crate::skill::CAPTCHA).is_some() && s.captcha_tries + 1 < crate::skill::CAPTCHA_TRIES {
-            s.captcha_tries += 1;
-            return Some(format!(
-                "That was try {} of {} at the check that they are human, which the person allowed you to try before they are asked. If you no longer have the text of the skill \"{}\", read it again with a skill action. Make the next try as it says, and stop again with need_person only if the check is still in the way after it. Leave the page open at the check.",
-                s.captcha_tries,
-                crate::skill::CAPTCHA_TRIES,
-                crate::skill::CAPTCHA
             ));
         }
         // A page the task cannot be done on has nothing for the run to finish, but "unavailable" is also what a model

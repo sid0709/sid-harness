@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sid · Local checkbox test</title>
+<style>
+  body { margin: 12vh auto; max-width: 36rem; padding: 2rem; font: 20px/1.5 system-ui; color: #1b2948; }
+  small { color: #435372; }
+  label { display: flex; align-items: center; gap: .8rem; padding: 1.2rem; background: #f0f4fa; border-radius: 10px; }
+  input { width: 1.4rem; height: 1.4rem; }
+  button { font: inherit; padding: .5rem 1rem; background: #224988; color: white; border: none; border-radius: 8px; }
+  output { display: block; padding: 1rem 0; }
+</style>
+<main>
+  <small>SID HARNESS · OFFLINE FIXTURE</small>
+  <h1>Local checkbox test</h1>
+  <p>This page simulates a state change. It has no connection to any verification service.</p>
+  <label><input type="checkbox" aria-label="I am human" id="fixture">I am human</label>
+  <output id="status">Waiting for the local checkbox.</output>
+  <button type="button" id="exercise">Simulate a local click</button>
+</main>
+<script>
+  const box = document.getElementById("fixture");
+  const result = document.getElementById("status");
+  box.addEventListener("change", () => {
+    result.textContent = box.checked ? "Local checkbox checked." : "Waiting for the local checkbox.";
+  });
+  const exercise = () => { if (!box.checked) box.click(); };
+  document.getElementById("exercise").addEventListener("click", exercise);
+  const run = () => { if (location.hash === "#exercise") exercise(); };
+  addEventListener("hashchange", run);
+  run();
+</script>
+</html>

@@ -33,11 +33,14 @@ pub const MAX_READ: usize = 2;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.
 const MAX_FILE_BYTES: u64 = crate::TEXT_BYTES as u64;
 
-/// The built-in skill for a check that they are human, and how many tries the person's leave covers: each stop for the check is a
-/// try, and the stop after the last stands (`gate::hold_stop`). Five since 2026-11-06 (ACN-44), up from three: a grid of
-/// pictures often asks again before it lets go, and the request to pass the check counts for more than the first two failures.
+/// Human verification handlers share the same pause reason and never receive input permissions.
 pub const CAPTCHA: &str = "captcha";
-pub const CAPTCHA_TRIES: u32 = 5;
+/// Kept for existing callers. A reported check now leads to a single handoff.
+#[deprecated(note = "Verification no longer retries planner stops")]
+pub const CAPTCHA_TRIES: u32 = 1;
+pub const HCAPTCHA: &str = "hcaptcha";
+pub const TURNSTILE: &str = "cloudflare-turnstile";
+pub(crate) mod verification;
 
 /// Which part of the settings screen a built-in skill is listed in: the ones about how the agent works, and the ones for an app or a kind
 /// of file.
@@ -56,9 +59,11 @@ struct BuiltIn {
     text: &'static str,
 }
 
-/// The skills that ship with Sid, in the order the settings screen lists them. All of them are on until the person turns one off.
+/// The skills that ship with Sid, in settings order. The host decides which ones are enabled by default.
 const BUILT_IN: &[BuiltIn] = &[
-    BuiltIn { name: "captcha", title: "Captcha Solver", icon: "checkmark.shield", group: Group::System, text: include_str!("skills/captcha/SKILL.md") },
+    BuiltIn { name: CAPTCHA, title: "Human verification (reCAPTCHA)", icon: "checkmark.shield", group: Group::System, text: include_str!("skills/captcha/SKILL.md") },
+    BuiltIn { name: HCAPTCHA, title: "hCaptcha", icon: "checkmark.shield", group: Group::System, text: include_str!("skills/hcaptcha/SKILL.md") },
+    BuiltIn { name: TURNSTILE, title: "Cloudflare Turnstile", icon: "checkmark.shield", group: Group::System, text: include_str!("skills/cloudflare-turnstile/SKILL.md") },
     BuiltIn { name: "visual-browse", title: "Visual Browse", icon: "eye", group: Group::System, text: include_str!("skills/visual-browse/SKILL.md") },
     BuiltIn { name: "draft-preview", title: "Draft Preview", icon: "square.and.pencil", group: Group::System, text: include_str!("skills/draft-preview/SKILL.md") },
     BuiltIn { name: "image-search", title: "Image Search", icon: "photo.on.rectangle", group: Group::System, text: include_str!("skills/image-search/SKILL.md") },
@@ -219,9 +224,9 @@ pub fn group(name: &str) -> &'static str {
 /// What the settings screen says under a built-in skill, for what the person should know about it while it is on.
 pub fn note(name: &str) -> Option<String> {
     match name {
-        CAPTCHA => Some(format!(
-            "Many sites forbid a machine passing their check, and a try can fail: turn this off if you do not want Sid to try. Sid does not change the browser's identity and uses no solving service, and after {CAPTCHA_TRIES} tries it hands the check back to you."
-        )),
+        CAPTCHA | HCAPTCHA | TURNSTILE => Some(
+            "Sid waits for the site to finish checking. Complete any interactive verification yourself. Auto mode resumes when the page shows the check has cleared.".into()
+        ),
         _ => None,
     }
 }

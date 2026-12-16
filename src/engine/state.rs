@@ -57,8 +57,7 @@ pub struct RunState {
     pub done_passes: u32,
     pub stop_passes: u32,
     pub captcha_passes: u32,
-    /// How many stops for a human check were sent back to be tried as the captcha skill says (`gate.rs`). A state written before
-    /// there was the skill reads as none.
+    /// Legacy retry count in older saved sessions. No longer used to defer a handoff.
     #[serde(default)]
     pub captcha_tries: u32,
     pub asked_for: Vec<Irreversible>,

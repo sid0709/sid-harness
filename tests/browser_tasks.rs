@@ -1,4 +1,4 @@
-//! Three small tasks run through the real harness and a real Chromium window.
+//! Small tasks run through the real harness and a real Chromium window.
 //!
 //! The scripted model has to read the page map the harness shows it. The run's browser is the
 //! harness's own (`browse::Tab`, with its page script); Chromium, through Playwright, is only the
@@ -55,6 +55,13 @@ impl Model for ReadingModel {
             .unwrap_or("");
         let content = match self.goal {
             "price" => price(seen),
+            "verification" => {
+                assert!(
+                    seen.contains("Local checkbox checked."),
+                    "planner called before the test control changed"
+                );
+                done("Local checkbox checked.", "Local checkbox checked.")
+            }
             "docs" => docs(seen),
             "order" => order(seen),
             "reads" => reads(seen, &self.base),
@@ -271,4 +278,42 @@ fn the_agent_fills_the_order_form_by_script_events_with_no_real_input() {
         step.answer.as_deref(),
         Some("The order was sent for Ada Lovelace.")
     );
+}
+
+/// Only the fixture simulates a click. No external service or network credentials are used.
+#[test]
+fn verification_handoff_with_a_local_checkbox() {
+    use sid_harness::{
+        ports::Browser,
+        skill,
+        task::{Autonomy, StopReason},
+    };
+    let chromium = Chromium::launch(&root().join("tests/browser/browser.mjs")).unwrap();
+    let base = chromium.serve(&root().join("tests/pages")).unwrap();
+    let url = format!("{base}verification.html");
+    let mut browser = Tab::new(Box::new(chromium), Pace::default(), Teller::new(|_| {}));
+    browser.open(&url).unwrap();
+    let mut task = Task::new("Report the local test result").with_autonomy(Autonomy::Auto);
+    task.mode = Mode::Dom;
+    task.survey = false;
+    task.skills = vec![skill::built_in(skill::HCAPTCHA).unwrap()];
+    let agent = Agent::new(
+        Config {
+            answer_waits: true,
+            ..Config::default()
+        },
+        Box::new(ReadingModel {
+            goal: "verification",
+            base,
+        }),
+    );
+    let id = agent.start(task, Profile::default());
+    let hand = agent.step(&id, browser.observe(false).unwrap()).unwrap();
+    assert_eq!(hand.hand.unwrap().reason, StopReason::Captcha);
+    assert!(hand.actions.is_empty());
+    browser.open(&format!("{url}#exercise")).unwrap();
+    let step = agent.step(&id, browser.observe(false).unwrap()).unwrap();
+    assert_eq!(step.status, Status::Done);
+    assert_eq!(step.answer.as_deref(), Some("Local checkbox checked."));
+    agent.end(&id);
 }
