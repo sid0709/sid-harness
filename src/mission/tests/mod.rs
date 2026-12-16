@@ -2,6 +2,7 @@
 //! (`intend.rs`), with a scripted mission and a vault that keeps nothing for real.
 
 mod agenda;
+mod board;
 mod host;
 mod intend;
 mod reduce;

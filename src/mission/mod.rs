@@ -5,6 +5,7 @@
 //! are views of the same missions (docs/agent-core.md in the app).
 
 pub mod agenda;
+pub mod board;
 mod guard;
 mod host;
 mod intend;

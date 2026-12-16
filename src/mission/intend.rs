@@ -5,7 +5,6 @@
 
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, MissionSnapshot, OfferId, OfferState, RunCommand,
-    RunState,
 };
 
 /// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
@@ -97,8 +96,7 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
         },
         Intent::Stop if mission.run.is_running() => Effects { stop: true, ..Effects::default() },
         Intent::Continue | Intent::Stop => Effects::default(),
-        // Only a run at work is taken over: one that waits for the person waits already.
-        Intent::TakeOver if mission.run == RunState::Working && !mission.taken => {
+        Intent::TakeOver if mission.can_take_over() => {
             Effects { changes: vec![Change::TakenOver], taken: Some(true), ..Effects::default() }
         }
         Intent::GiveBack if mission.taken => Effects {

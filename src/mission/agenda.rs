@@ -6,7 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::protocol::{AskKind, AskState, Line, MissionSnapshot, RunState};
+use super::{
+    board::{self, Need},
+    protocol::{AskKind, Line, MissionSnapshot},
+};
 
 /// How far ahead Upcoming looks: the next two days.
 pub const HORIZON_MS: u64 = 48 * 60 * 60 * 1000;
@@ -245,24 +248,23 @@ pub fn today<'a>(missions: impl IntoIterator<Item = (&'a str, &'a MissionSnapsho
 
 /// What a mission is on the rail: what it waits for, oldest first; else its run that works; else nothing.
 fn of_mission(id: &str, mission: &MissionSnapshot) -> Option<Item> {
-    let mut needs: Vec<(u64, Kind, &str)> = Vec::new();
-    if let RunState::Handoff { message } = &mission.run {
-        needs.push((mission.updated_ms, Kind::Handoff, message));
-    }
-    if mission.taken {
-        needs.push((mission.updated_ms, Kind::TakenOver, ""));
-    }
-    for ask in mission.asks.iter().filter(|ask| ask.state == AskState::Open) {
-        let kind = match &ask.kind {
-            AskKind::Permission | AskKind::ToolPermission => Kind::Approval,
-            AskKind::Detail { .. } | AskKind::Private => Kind::Detail,
-            AskKind::Reply => Kind::Question,
-        };
-        needs.push((known(ask.asked_ms, mission.updated_ms), kind, &ask.question.text));
-    }
-    for fact in mission.facts.iter().filter(|fact| fact.answered.is_none()) {
-        needs.push((known(fact.asked_ms, mission.updated_ms), Kind::Fact, &fact.question));
-    }
+    // What it waits on the person for is the board's list too (`board::needs`): one rule for the rail and the cards.
+    let mut needs: Vec<(u64, Kind, &str)> = board::needs(mission)
+        .into_iter()
+        .map(|need| match need {
+            Need::Handoff(message) => (mission.updated_ms, Kind::Handoff, message),
+            Need::Taken => (mission.updated_ms, Kind::TakenOver, ""),
+            Need::Ask(ask) => {
+                let kind = match &ask.kind {
+                    AskKind::Permission | AskKind::ToolPermission => Kind::Approval,
+                    AskKind::Detail { .. } | AskKind::Private => Kind::Detail,
+                    AskKind::Reply => Kind::Question,
+                };
+                (known(ask.asked_ms, mission.updated_ms), kind, ask.question.text.as_str())
+            }
+            Need::Fact(fact) => (known(fact.asked_ms, mission.updated_ms), Kind::Fact, fact.question.as_str()),
+        })
+        .collect();
     let source = Source::Mission { id: id.to_owned() };
     let title = mission.title.clone();
     if let Some(oldest) = needs.iter().enumerate().min_by_key(|(index, need)| (need.0, *index)).map(|(index, _)| index) {

@@ -146,6 +146,14 @@ pub enum RunState {
     Handoff { message: String },
 }
 
+impl MissionSnapshot {
+    /// Whether the person may take the run's tab over now: only a run at work is taken over, since one that waits
+    /// for them waits already, and a tab they hold is theirs.
+    pub fn can_take_over(&self) -> bool {
+        self.run == RunState::Working && !self.taken
+    }
+}
+
 impl RunState {
     pub fn is_running(&self) -> bool {
         !matches!(self, Self::Idle)
