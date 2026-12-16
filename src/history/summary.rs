@@ -34,7 +34,7 @@ const TEXT_CHARS: usize = 1500;
 const ANSWER_CHARS: usize = 1500;
 /// The most characters a summary keeps: a summary longer than this is a log, and would take the
 /// room the fold was made to free.
-pub const MAX_CHARS: usize = 4000;
+pub const MAX_CHARS: usize = crate::TEXT_CHARS;
 
 /// A summary a model wrote, and what writing it cost.
 #[derive(Clone, Debug)]
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(call.usage.input_tokens, 900);
         assert_eq!(call.messages.len(), 2);
         assert!(call.messages[1].text.contains("=== Step 1 ==="));
-        let long = write(&Writes(&*Box::leak(format!(r#"{{"summary":"{}"}}"#, "z".repeat(9000)).into_boxed_str())), None, &[], &[], &[turn(1)]).unwrap();
+        let long = write(&Writes(&*Box::leak(format!(r#"{{"summary":"{}"}}"#, "z".repeat(MAX_CHARS + 1)).into_boxed_str())), None, &[], &[], &[turn(1)]).unwrap();
         assert_eq!(long.text.chars().count(), MAX_CHARS);
     }
 

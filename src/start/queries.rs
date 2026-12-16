@@ -31,11 +31,11 @@ pub const MAX_QUERIES: usize = 4;
 pub const MAX_CANDIDATES: usize = 3;
 const MAX_CLUES: usize = 8;
 /// The longest a search is, in characters: a search engine takes no more than a few words to heart.
-const MAX_QUERY_CHARS: usize = 160;
-const MAX_CLUE_CHARS: usize = 120;
-const MAX_WHY_CHARS: usize = 200;
+const MAX_QUERY_CHARS: usize = crate::TEXT_CHARS;
+const MAX_CLUE_CHARS: usize = crate::TEXT_CHARS;
+const MAX_WHY_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of a search's own summary kept.
-const MAX_SUMMARY_CHARS: usize = 600;
+const MAX_SUMMARY_CHARS: usize = crate::TEXT_CHARS;
 
 /// The searches for a request, with the clues they were written from.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -303,7 +303,7 @@ mod tests {
             "Four supply deals 2023 \"exact name\"".to_string(),
             String::new(),
             "The request itself".to_string(),
-            "x ".repeat(100),
+            "x ".repeat(MAX_QUERY_CHARS / 2 + 2),
         ];
         let cleaned = clean_queries(raw, "the request itself");
         // The quotes round the whole and the question mark go; the repeat, the empty one and the request

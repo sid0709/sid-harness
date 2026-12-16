@@ -11,7 +11,7 @@ pub(super) const REQUESTS: &str = "site-requests";
 pub(super) const READ: &str = "site-read";
 pub(super) const CALL: &str = "site-call";
 
-const MAX_URL: usize = 4_096;
+const MAX_URL: usize = crate::TEXT_BYTES;
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_HEADERS: usize = 20;
 

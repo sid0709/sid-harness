@@ -98,6 +98,10 @@ impl Browser for NotingBrowser {
 }
 
 impl RunBrowser for NotingBrowser {
+    fn stage_research(&mut self, batch: serde_json::Value) -> bool {
+        self.browser.stage_research(batch)
+    }
+
     fn tell(&self, told: Told) {
         self.browser.tell(told);
     }

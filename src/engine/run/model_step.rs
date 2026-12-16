@@ -80,7 +80,7 @@ impl Agent {
         if dom {
             s.keep_read(&obs.pages_read);
         } else {
-            let documents: Vec<observe::ReadPage> = obs.pages_read.iter().filter(|page| page.page.is_none()).cloned().collect();
+            let documents: Vec<observe::ReadPage> = obs.pages_read.iter().filter(|page| page.page.is_none() || (s.task.browser.session && s.task.browser.read_pages)).cloned().collect();
             s.keep_read(&documents);
             let told = read_text(&documents, None);
             if !told.is_empty() {

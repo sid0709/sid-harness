@@ -58,17 +58,17 @@ fn a_page_read_out_of_sight_stays_past_its_fold_without_its_frame() {
 fn a_page_read_again_replaces_the_one_kept_and_the_oldest_go_past_the_budget() {
     let page = |url: &str, size: usize| KeptPage { url: url.into(), text: "x".repeat(size) };
     let mut kept = Vec::new();
-    keep(&mut kept, vec![page("https://a.example/", 20_000), page("https://b.example/", 20_000)]);
+    keep(&mut kept, vec![page("https://a.example/", MAX_BYTES * 2 / 5), page("https://b.example/", MAX_BYTES * 2 / 5)]);
     keep(&mut kept, vec![page("https://a.example/", 100)]);
     assert_eq!(kept.iter().map(|p| p.url.as_str()).collect::<Vec<_>>(), ["https://b.example/", "https://a.example/"], "read again, it is the newest");
-    keep(&mut kept, vec![page("https://c.example/", 20_000), page("https://d.example/", 20_000)]);
+    keep(&mut kept, vec![page("https://c.example/", MAX_BYTES * 2 / 5), page("https://d.example/", MAX_BYTES * 2 / 5)]);
     assert!(bytes(&kept) <= MAX_BYTES, "{}", bytes(&kept));
     assert_eq!(kept.iter().map(|p| p.url.as_str()).collect::<Vec<_>>(), ["https://a.example/", "https://c.example/", "https://d.example/"]);
 }
 
 #[test]
 fn a_long_document_is_kept_cut_at_the_end_of_a_character() {
-    let document = ReadPage { url: "https://docs.example/a.pdf".into(), title: "Report".into(), text: "가".repeat(10_000), ..Default::default() };
+    let document = ReadPage { url: "https://docs.example/a.pdf".into(), title: "Report".into(), text: "가".repeat(MAX_PAGE_BYTES / 3 + 2), ..Default::default() };
     let kept = of(&[document]);
     assert!(kept[0].text.len() <= MAX_PAGE_BYTES + 100, "{}", kept[0].text.len());
     assert!(kept[0].text.starts_with("Report\n가") && kept[0].text.ends_with("(the rest of the document did not fit)"));

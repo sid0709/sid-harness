@@ -14,7 +14,7 @@ use crate::page::PageMap;
 use crate::session::Session;
 
 /// The pages kept in the ledger of what the run looked at.
-pub const MAX_SEEN_PAGES: usize = 12;
+pub const MAX_SEEN_PAGES: usize = 80;
 /// The most candidate lines a quote is put to the decision model with.
 pub const MAX_CANDIDATES: usize = 3;
 /// The share of a quote's words a node must hold to be a candidate for it.

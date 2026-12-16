@@ -23,12 +23,12 @@ use crate::ports::{Message, Role};
 /// What a screenshot is taken to cost against the token budget.
 pub const APPROX_IMAGE_TOKENS: usize = 1200;
 /// The most characters one folded line keeps.
-pub const MAX_SUMMARY_CHARS: usize = 240;
+pub const MAX_SUMMARY_CHARS: usize = crate::TEXT_CHARS;
 /// The most folded lines a run keeps.
 pub const MAX_FOLDED_LINES: usize = 80;
 /// The most characters of the person's messages kept word for word past the folds; when there
 /// are more, the oldest go first.
-pub const MAX_PERSON_CHARS: usize = 8000;
+pub const MAX_PERSON_CHARS: usize = crate::TEXT_CHARS;
 /// How far the provider's token count may move the estimate: a count far off the estimate is
 /// more likely a different kind of request (a repair, a burst of images) than a new rate.
 const SCALE_RANGE: (f64, f64) = (0.3, 3.0);

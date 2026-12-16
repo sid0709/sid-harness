@@ -66,6 +66,9 @@ impl Tab {
         if !focused {
             return Err("No editable field has focus.".into());
         }
+        if !secret && state["offscreenEditor"] == true && text.contains(['\t', '\n', '\r']) {
+            return Err("The active editor is off screen. Use the site's table writing skill or paste a table and verify the saved cells.".into());
+        }
         self.input(Input::Text(text.to_owned()))?;
         Ok(())
     }

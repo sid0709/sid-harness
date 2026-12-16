@@ -44,8 +44,9 @@ fn a_script_of_skills_needs_no_origin_and_its_own_requests_need_one() {
     let source = "await googleAccounts.list(); return sessionFetch('https://accounts.google.com/x').status;";
     let error = run_script(&script(source, &["google-accounts"]), &mut site).unwrap_err();
     assert!(error.contains("no origin"), "{error}");
-    let error = run_script(&script("return 1", &[]), &mut site).unwrap_err();
-    assert!(error.contains("needs an origin"), "{error}");
+    assert_eq!(run_script(&script("return 1", &[]), &mut site).unwrap(), "1");
+    let error = run_script(&script("return sessionFetch('https://example.com')", &[]), &mut site).unwrap_err();
+    assert!(error.contains("no origin"), "{error}");
 }
 
 #[test]

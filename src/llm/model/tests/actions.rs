@@ -300,16 +300,16 @@ fn pages_to_read_out_of_sight_are_whole_addresses_and_few() {
         raw(r#"{"kind":"read_pages","urls":[" https://a.example/one ","https://b.example/two","https://a.example/one"]}"#),
         raw(r#"{"kind":"read_pages","urls":["b.example/two"]}"#),
         raw(r#"{"kind":"read_pages","urls":[]}"#),
-        raw(r#"{"kind":"read_pages","urls":["https://1.example/","https://2.example/","https://3.example/","https://4.example/","https://5.example/","https://6.example/"]}"#),
+        raw(&serde_json::json!({"kind":"read_pages","urls":(0..41).map(|i|format!("https://{i}.example/")).collect::<Vec<_>>()}).to_string()),
     ];
     let (valid, dropped) = check_actions(1, written, &vp, 30, &[], Some(&page), &NoResolver);
     assert_eq!(valid.len(), 1);
     // Each address once, trimmed, in the order given.
-    assert_eq!(valid[0].kind, Kind::ReadPages { urls: vec!["https://a.example/one".into(), "https://b.example/two".into()] });
+    assert_eq!(valid[0].kind, Kind::ReadPages { urls: vec!["https://a.example/one".into(), "https://b.example/two".into()], extract: vec![] });
     assert_eq!(dropped.len(), 3, "{dropped:?}");
     assert!(dropped[0].contains("not a web address"), "{}", dropped[0]);
     assert!(dropped[1].contains("no page to read"), "{}", dropped[1]);
-    assert!(dropped[2].contains("more than 5 pages"), "{}", dropped[2]);
+    assert!(dropped[2].contains("more than 40 pages"), "{}", dropped[2]);
     // Only the map's modes are offered it.
     assert!(reply_schema(false, true, true, false, &Vault::default()).to_string().contains("read_pages"));
     assert!(!reply_schema(true, true, false, false, &Vault::default()).to_string().contains("read_pages"));
@@ -364,4 +364,17 @@ fn reads_out_of_sight_go_out_together_and_what_acts_on_the_page_waits() {
     let written = vec![raw(r#"{"kind":"paste","text":"Done."}"#), raw(r#"{"kind":"read_pages","urls":["https://shop.example/a"]}"#)];
     let (valid, dropped) = check_actions(1, written, &vp, 30, &[], None, &NoResolver);
     assert_eq!((valid.len(), dropped.len()), (1, 1), "{dropped:?}");
+}
+
+#[test]
+fn long_unicode_typing_and_a_full_batch_of_research_are_not_truncated() {
+    let text = "한🙂".repeat(40_000);
+    let input = raw(&serde_json::json!({"kind":"type","text":text}).to_string());
+    let actions = check_actions(1,vec![input],&Viewport::default(),64,&[],None,&NoResolver);
+    assert!(matches!(&actions.0[0].kind, Kind::Type {text: value,..} if value == &text));
+    let urls: Vec<_> = (0..40).map(|i|format!("https://{i}.example/")).collect();
+    let input = raw(&serde_json::json!({"kind":"read_pages","urls":urls,"extract":["회사","~산업"]}).to_string());
+    let (valid,dropped) = check_actions(1,vec![input],&Viewport::default(),64,&[],None,&NoResolver);
+    assert!(dropped.is_empty(),"{dropped:?}");
+    assert!(matches!(&valid[0].kind, Kind::ReadPages{urls, extract} if urls.len()==40 && extract==&["회사","~산업"]));
 }

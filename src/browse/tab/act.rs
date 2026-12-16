@@ -154,7 +154,7 @@ impl Tab {
             return Ok(String::new());
         }
         match &action.kind {
-            Kind::ReadPages { urls } => return self.read_pages(urls),
+            Kind::ReadPages { urls, .. } => return self.read_pages(urls),
             Kind::Wait { ms } => {
                 self.wait(Duration::from_millis((*ms).min(10_000)))?;
                 return Ok(String::new());
@@ -227,7 +227,11 @@ impl Tab {
                     allowed: allowed.clone(),
                     read_only: self.read_only,
                 };
-                let answer = crate::repl::run_script(&script, &mut super::session::Signed(self));
+                if self.runtime.is_none() {
+                    self.runtime = Some(crate::repl::Runtime::start()?);
+                }
+                let research = std::mem::take(&mut self.research);
+                let answer = self.runtime.as_ref().unwrap().run(&script, &mut super::session::Signed(self), research);
                 return match answer {
                     Err(held) if self.read_only && held == crate::repl::NEEDS_LEAVE => {
                         Err(READ_ONLY_SCRIPT.into())

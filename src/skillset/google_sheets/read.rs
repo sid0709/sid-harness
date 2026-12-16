@@ -112,7 +112,7 @@ pub(super) fn a1(cell: &str) -> Result<(usize, usize), String> {
     let cell = cell.trim().trim_start_matches('$').to_ascii_uppercase().replace('$', "");
     let split = cell.find(|c: char| c.is_ascii_digit()).ok_or_else(|| format!("{cell:?} is not a cell like B3"))?;
     let (col, row) = cell.split_at(split);
-    if col.is_empty() || !col.chars().all(|c| c.is_ascii_uppercase()) {
+    if col.is_empty() || col.len() > 3 || !col.chars().all(|c| c.is_ascii_uppercase()) {
         return Err(format!("{cell:?} is not a cell like B3"));
     }
     let row: usize = row.parse().map_err(|_| format!("{cell:?} is not a cell like B3"))?;

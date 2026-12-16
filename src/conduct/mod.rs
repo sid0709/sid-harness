@@ -9,6 +9,7 @@ mod browser_run;
 #[cfg(test)]
 mod end_to_end;
 pub mod execution;
+pub(crate) mod research;
 mod keyed;
 mod history;
 mod host;

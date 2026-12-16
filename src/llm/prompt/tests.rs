@@ -41,12 +41,12 @@ fn a_long_list_of_files_shortens_its_memos_and_then_its_lines_to_stay_within_its
     assert!(hundred_sixty.len() <= FILES_BUDGET, "{} bytes", hundred_sixty.len());
     assert_eq!(hundred_sixty.lines().count(), 160);
     // Far more than the budget: as many as fit, and a line that says how many are left out.
-    let thousand = files_section(&many(1_000));
+    let thousand = files_section(&many(FILES_BUDGET / 32));
     assert!(thousand.len() <= FILES_BUDGET, "{} bytes", thousand.len());
     let last = thousand.lines().last().unwrap();
     assert!(last.starts_with('(') && last.contains("more files are not listed here"), "{last}");
     let listed = thousand.lines().count() - 1;
-    assert!(last.contains(&format!("({} more files", 1_000 - listed)), "{last}");
+    assert!(last.contains(&format!("({} more files", FILES_BUDGET / 32 - listed)), "{last}");
     assert!(listed > 150, "{listed}");
 }
 
@@ -109,7 +109,7 @@ fn the_prompt_follows_the_task_and_the_template_blocks_follow_their_keys() {
     task.survey = true;
     let prompt = system_prompt(&task, &Profile::default(), &Config::default(), true);
     assert!(prompt.contains("# Seeing the whole page"));
-    assert!(prompt.contains("up to 30,"));
+    assert!(prompt.contains("up to 64,"));
     assert!(prompt.contains("\"check\""));
     // DOM mode: the map, numbers for points, the harness's checks, no survey.
     task.mode = crate::task::Mode::Dom;
@@ -351,7 +351,7 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
         "A page that is driven is the slowest way to anything",
         "Direct access: a connected tool, or a site's own API through a tool",
         "keep the request's way only when the way is the point",
-        "Pages read out of sight (read_pages): up to five at once, whole",
+        "Pages read out of sight (read_pages): up to 40 at once, whole",
         "All the addresses go in one read_pages.",
         "Pages that need clicks each go in a tab of their own, opened together with new_tab",
         "gather first, then write once, finished",
@@ -371,4 +371,20 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
     let image = system_prompt(&golden_task(false), &Profile::new("Name: B."), &Config::default(), true);
     assert!(image.contains("# The fastest way to what you need") && image.contains("Direct access: a connected tool"));
     assert!(!image.contains("read_pages"));
+}
+
+#[test]
+fn parallel_research_instructions_require_a_session_and_background_pages() {
+    for dom in [true,false] {
+        let mut task = golden_task(dom);
+        task.browser.session = true;
+        task.browser.read_pages = true;
+        let prompt = system_prompt(&task,&Profile::default(),&Config::default(),true);
+        for text in ["sessionFetchAll(", "sid.check()", "sid.table()", "\"extract\"", "40 complete URLs"] {
+            assert!(prompt.contains(text), "missing {text}");
+        }
+        assert!(!prompt.contains("{{"));
+        task.browser.read_pages = false;
+        assert!(!system_prompt(&task,&Profile::default(),&Config::default(),true).contains("sid.check()"));
+    }
 }

@@ -100,11 +100,11 @@ impl<'de> Deserialize<'de> for Choice {
 /// The most characters an answer's label keeps.
 pub const MAX_CHOICE_LABEL: usize = 60;
 /// The most characters the line about an answer keeps.
-pub const MAX_CHOICE_DETAIL: usize = 140;
+pub const MAX_CHOICE_DETAIL: usize = crate::TEXT_CHARS;
 /// The most answers a choice offers: the run's own few, beside the person's own words.
 pub const MAX_CHOICES: usize = 4;
 /// The most characters `Question::why` keeps.
-pub const MAX_WHY: usize = 200;
+pub const MAX_WHY: usize = crate::TEXT_CHARS;
 
 /// The answers a question offers, as the model wrote them, made fit to show: each label and line trimmed and clipped,
 /// no label twice (in any case), at most `most` of them, and at most one recommended, the first. A question for a detail

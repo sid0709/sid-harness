@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::observe::ReadPage;
 
 /// The most bytes kept of one page, and of all of them together: past that, the oldest page goes first.
-pub const MAX_PAGE_BYTES: usize = 16 * 1024;
-pub const MAX_BYTES: usize = 48 * 1024;
+pub const MAX_PAGE_BYTES: usize = crate::TEXT_BYTES;
+pub const MAX_BYTES: usize = 4 * crate::TEXT_BYTES;
 
 /// A page read out of sight, as the history keeps it once the step that read it is folded away.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -35,6 +35,7 @@ pub fn of(pages: &[ReadPage]) -> Vec<KeptPage> {
         .filter(|page| page.was_read())
         .map(|page| {
             let words = match &page.page {
+                Some(_) if !page.extracted.is_empty() => page.extracted.clone(),
                 Some(map) => map.content_text(MAX_PAGE_BYTES),
                 None => cut(page.text.trim(), MAX_PAGE_BYTES),
             };

@@ -46,9 +46,9 @@ pub struct Awaiting {
 }
 
 /// The most pages read out of sight a run keeps for looking an answer's lines up in.
-const MAX_READ_KEPT: usize = 8;
+const MAX_READ_KEPT: usize = 80;
 /// The most tabs whose last map a run keeps for the same.
-const MAX_TABS_KEPT: usize = 8;
+const MAX_TABS_KEPT: usize = 40;
 
 /// One application of the harness to one task, from the first look to the end.
 /// A look kept for the done check of the next: where it was and what it showed.
@@ -69,7 +69,7 @@ pub(super) struct FailedAttempt {
 }
 
 /// The most characters of a look's map kept for the next look's done check.
-const LAST_LOOK_MAP_CHARS: usize = 12_000;
+const LAST_LOOK_MAP_CHARS: usize = crate::TEXT_CHARS;
 
 #[derive(Debug)]
 pub struct Session {

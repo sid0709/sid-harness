@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn a_summary_longer_than_a_summary_may_be_is_cut_and_a_reply_that_is_not_one_is_an_error() {
-        let long = Writes(&*Box::leak(format!(r#"{{"summary":"{}"}}"#, "z".repeat(9_000)).into_boxed_str()), Mutex::default());
+        let long = Writes(&*Box::leak(format!(r#"{{"summary":"{}"}}"#, "z".repeat(SUMMARY_CHARS + 1)).into_boxed_str()), Mutex::default());
         assert_eq!(write(&long, &plan(None)).unwrap().text.chars().count(), SUMMARY_CHARS);
         assert!(write(&Writes(r#"{"summary":"   "}"#, Mutex::default()), &plan(None)).is_err());
         assert!(write(&Writes("I could not.", Mutex::default()), &plan(None)).is_err());

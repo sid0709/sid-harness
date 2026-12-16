@@ -47,6 +47,8 @@ pub fn run(
     let mut asked = Asked::default();
     let mut offered = HashSet::new();
     let mut plan = None;
+    let mut spent = 0;
+    let mut retried = false;
     loop {
         browser.check()?;
         while let Ok(command) = commands.try_recv() {
@@ -58,7 +60,13 @@ pub fn run(
         }
         browser.focus_survey(focus.clone());
         let mut observation = match browser.observe(survey) {
-            Ok(observation) => observation,
+            Ok(observation) => { retried = false; observation }
+            Err(error) if !retried && error.kind == crate::ports::ErrorKind::Transport => {
+                browser.check()?;
+                retried = true;
+                browser.tell(Told::Progress(t("Waiting for the page to load").into()));
+                continue;
+            }
             Err(error) => {
                 browser.check()?;
                 browser.release_pickers();
@@ -73,6 +81,8 @@ pub fn run(
             }
         };
         observation.results = std::mem::take(&mut results);
+        super::research::collect(agent, id, browser, &mut observation)?;
+        browser.check()?;
         journey.page = (observation.url.clone(), observation.title.clone());
         // A draft from the web search ends the run when the page holds it, with no call to the
         // driving model.
@@ -94,7 +104,10 @@ pub fn run(
         browser.check()?;
         // A scheduled run has a number of tokens to use, summed over its steps.
         if let Some(left) = &mut journey.tokens_left {
-            *left = left.saturating_sub(step.usage.input_tokens + step.usage.output_tokens);
+            // Step usage is cumulative, including parallel readers.
+            let total = step.usage.input_tokens.saturating_add(step.usage.output_tokens);
+            *left = left.saturating_sub(total.saturating_sub(spent));
+            spent = total;
             if *left == 0 {
                 return Err(t("The task used up the tokens a scheduled task may use.").into());
             }

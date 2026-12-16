@@ -142,7 +142,7 @@ const FACT_FROM_PAGE: &str = " A fact the task asks you to find is read from a p
 const MAX_SHOWN_HEADINGS: usize = 12;
 /// The most characters of the model's own message, and of its answer, told to the checker (`account_text`).
 const MAX_ACCOUNT_CHARS: usize = 400;
-const MAX_ANSWER_CHARS: usize = 1800;
+const MAX_ANSWER_CHARS: usize = crate::TEXT_CHARS;
 
 /// Sends the model's reply back with a note: its plan becomes a pause, and the model looks again. That look is the
 /// harness's, not a step of the run's (`Session::sent_back`): it does not count toward a page that stopped changing.

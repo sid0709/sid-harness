@@ -260,7 +260,7 @@ const ASK_SUPPORTED: &str = "supported";
 const ASK_CONFLATED: &str = "conflated";
 /// The most bytes of the page map the audit is given; the longest it is waited for at the next look; the most characters of the model's own
 /// words a note quotes back.
-const AUDIT_TEXT_BYTES: usize = 24_000;
+const AUDIT_TEXT_BYTES: usize = crate::TEXT_BYTES;
 const AUDIT_WAIT_MS: u64 = 2_500;
 const AUDIT_QUOTE_CHARS: usize = 240;
 /// The most characters of an earlier look's tool result the audit is given, as context.
@@ -277,7 +277,7 @@ pub struct PendingAudit {
 }
 /// The most bytes of the page map the question whether the page is loading is given: what is in view and a little beside it (a budget
 /// for the question, not a reading of the page).
-const LOADING_TEXT_BYTES: usize = 8_000;
+const LOADING_TEXT_BYTES: usize = crate::TEXT_BYTES;
 const OPTION_CLOSED: &str = "closed";
 const OPTION_OFFERS: &str = "offers";
 /// The option of "no earlier line answers it".

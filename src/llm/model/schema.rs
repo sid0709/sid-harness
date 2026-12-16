@@ -155,9 +155,12 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
         if browser.paste {
             shapes.push(plain("paste", vec![("target", null_integer.clone()), ("text", null_string.clone()), ("replace", or_null(json!({"type": "boolean"}))), ("table", or_null(json!({"type": "array", "items": {"type": "array", "items": {"type": "string"}}}))), ("find", null_string.clone())]));
         }
-        if browser.read_pages {
-            shapes.push(plain("read_pages", vec![("urls", json!({"type": "array", "items": {"type": "string"}}))]));
-        }
+    }
+    if browser.read_pages && (dom || browser.session) {
+        shapes.push(plain("read_pages", vec![
+            ("urls", json!({"type":"array","items":{"type":"string"}})),
+            ("extract", or_null(json!({"type":"array","items":{"type":"string"}}))),
+        ]));
     }
     if tabs {
         // The number is the one the list of tabs gives; a close without one closes the tab the run is in.

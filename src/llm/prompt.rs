@@ -75,6 +75,7 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });
     values.insert("chrome", if task.browser.chrome { "yes".into() } else { String::new() });
+    values.insert("research", if task.browser.session && task.browser.read_pages { include_str!("prompts/research.md").into() } else { String::new() });
     values.insert("session", if task.browser.session { "yes".into() } else { String::new() });
     // A run that was given skills is told of the `skill` action and of each one's line, for the whole run; one given none is told
     // nothing of them, and its prompt is what it always was.
@@ -139,7 +140,7 @@ pub fn signin_lines(vault: &crate::vault::Vault, url: &str) -> String {
 /// The most bytes the list of the person's files may take in the standing instruction. It is sent
 /// with every step and cached, but it counts against the history's budget (`run.rs`), so a vault
 /// of hundreds of files must not take the room the run's own history needs.
-pub const FILES_BUDGET: usize = 14_000;
+pub const FILES_BUDGET: usize = crate::TEXT_CHARS;
 /// The longest a file's memo is shown, tried from the longest down until the whole list fits.
 const MEMO_CAPS: [usize; 4] = [160, 100, 60, 0];
 

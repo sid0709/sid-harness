@@ -141,7 +141,7 @@ fn a_run_that_was_killed_is_told_as_one() {
 fn a_long_thread_is_told_within_its_budget_newest_first_and_older_turns_in_a_line() {
     let long = "word ".repeat(400);
     let mut items = vec![Item::Meta { thread: "t".into(), title: "long".into() }];
-    for i in 0..200 {
+    for i in 0..2_000 {
         items.push(user(&format!("question {i}: {long}")));
         items.push(tool("gmail.search", json!({"query": format!("q{i}")}), &format!("{i} messages"), &["a · b · c", "d · e · f"]));
         items.push(agent("apps", "apps", &format!("answer {i}: {long}")));
@@ -149,10 +149,10 @@ fn a_long_thread_is_told_within_its_budget_newest_first_and_older_turns_in_a_lin
     let rendered = thread(items).render(1_793_000_000);
     let chars = rendered.full.chars().count();
     assert!(chars <= CONTEXT_CHARS, "{chars}");
-    assert!(rendered.full.contains("question 199:") && rendered.full.contains("answer 199:"));
+    assert!(rendered.full.contains("question 1999:") && rendered.full.contains("answer 1999:"));
     assert!(rendered.full.contains("earlier turns left out"), "{}", &rendered.full[..300]);
     // The turns before the last six are one line each, and only the last two have their results.
-    assert!(rendered.full.contains("- Person: question 190: word word"));
+    assert!(rendered.full.contains("- Person: question 1990: word word"));
     assert_eq!(rendered.full.matches("Used gmail.search {").count(), KEEP_TOOL_TURNS);
     assert_eq!(rendered.full.matches("results not repeated").count(), KEEP_EXCHANGES - KEEP_TOOL_TURNS);
 }
@@ -273,7 +273,7 @@ fn a_turn_that_ended_asking_the_person_is_told_to_wait_for_the_answer_until_some
 fn an_answer_is_told_what_the_person_asked_for_and_allowed_in_the_message_it_answers() {
     // The words that allow the send stand at the end of a long first message, past what the
     // router is shown of it.
-    let long = format!("https://jobs.test/apply/{} Apply with this link, fill everything. Click submit button, too.", "x".repeat(150));
+    let long = format!("https://jobs.test/apply/{} Apply with this link, fill everything. Click submit button, too.", "x".repeat(BRIEF_PERSON_CHARS + 1));
     let mut ask = stopped_for_the_person("Is the agreement signed?", "Tell me whether it is.");
     if let Item::Agent { carried, .. } = &mut ask {
         *carried = Some(Carried { summary: "Apply for the job".into(), done_when: "The application is submitted".into(), allow: [("send".to_string(), "auto".to_string()), ("pay".to_string(), "ask".to_string())].into() });

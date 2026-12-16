@@ -26,7 +26,7 @@ use crate::task::{By, Milestone};
 use crate::trace::ModelCall;
 
 /// The most characters of what the model found at a stage.
-pub const MAX_RESULT_CHARS: usize = 240;
+pub const MAX_RESULT_CHARS: usize = crate::TEXT_CHARS;
 /// How sure the checker must be that the page shows a stage done for the model's word to stand without a second look.
 pub const STAGE_CONFIRM: f64 = 0.6;
 /// The longest a plan that commits something waits for the check of the stage just said done; and the longest the next

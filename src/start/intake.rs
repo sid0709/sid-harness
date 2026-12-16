@@ -415,7 +415,7 @@ const MAX_WATCH_OUT_LINES: usize = 4;
 /// The most requirements the sheet keeps: each is one question to the checker at the end of the run.
 const MAX_REQUIREMENTS: usize = 10;
 /// The most characters one such line keeps.
-const MAX_LINE_CHARS: usize = 240;
+const MAX_LINE_CHARS: usize = crate::TEXT_CHARS;
 
 /// The lines trimmed, the empty ones dropped, each cut to a sentence or two, at most `max`.
 fn lines(raw: Vec<String>, max: usize) -> Vec<String> {

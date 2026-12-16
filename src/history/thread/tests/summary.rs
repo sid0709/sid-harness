@@ -37,7 +37,7 @@ fn what_a_message_said_is_told_to_the_models_that_answer_from_the_apps_and_never
 
 #[test]
 fn what_things_said_is_told_newest_first_within_its_own_budget_and_the_rest_by_their_headers() {
-    let long = "w ".repeat(1_500);
+    let long = "w ".repeat(33_000);
     let mut items = Vec::new();
     for i in 0..4 {
         items.push(user(&format!("read message {i}")));
@@ -45,19 +45,19 @@ fn what_things_said_is_told_newest_first_within_its_own_budget_and_the_rest_by_t
         items.push(agent("apps", "apps", "read"));
     }
     let rendered = thread(items).render(0);
-    // The last two turns have their results told; each said 2 500 characters of what was kept.
+    // The last two turns have their results told; each said 65 536 characters of what was kept.
     let said: Vec<&str> = rendered.full.lines().filter(|line| line.contains(" says: ")).collect();
     assert_eq!(said.len(), KEEP_TOOL_TURNS, "{}", rendered.full);
     assert!(said[0].starts_with("  - m2 says:") && said[1].starts_with("  - m3 says:"));
-    assert!(said.iter().all(|line| line.chars().count() <= 2_600 + 20), "one text is told within its own limit");
+    assert!(said.iter().all(|line| line.chars().count() <= 65_536 + 30), "one text is told within its own limit");
     // A budget smaller than the texts: the older text is told shorter, then not at all.
-    let big: Vec<Item> = (0..2).flat_map(|i| vec![user(&format!("read {i}")), tool_says("gmail.read", json!({}), "message", &[(&format!("b{i}"), &"z ".repeat(2_400), false), (&format!("c{i}"), &"y ".repeat(2_400), false)], &[]), agent("apps", "apps", "ok")]).collect();
+    let big: Vec<Item> = (0..2).flat_map(|i| vec![user(&format!("read {i}")), tool_says("gmail.read", json!({}), "message", &[(&format!("b{i}"), &"z ".repeat(32_700), false), (&format!("c{i}"), &"y ".repeat(32_700), false)], &[]), agent("apps", "apps", "ok")]).collect();
     let told = thread(big).render(0).full;
     let total: usize = told.lines().filter(|l| l.contains(" says: ")).map(|l| l.chars().count()).sum();
     assert!(total <= SAID_BUDGET + 4 * 30, "{total}");
     // The newest is told whole (to its own limit) and the oldest is what is left of the budget.
     let length = |of: &str| told.lines().find(|l| l.starts_with(&format!("  - {of} says:"))).map(|l| l.chars().count()).unwrap_or(0);
-    assert!(length("b1") > 2_400 && length("c1") > 2_400 && length("b0") > 2_400, "{told}");
+    assert!(length("b1") > 65_000 && length("c1") > 65_000 && length("b0") > 65_000, "{told}");
     assert!(length("c0") > 0 && length("c0") < 600, "the last text is cut to what is left, {}", length("c0"));
 }
 
@@ -200,9 +200,10 @@ fn the_next_summary_goes_on_from_the_last_and_counts_only_the_turns_since() {
 
 #[test]
 fn a_summary_is_written_from_as_many_turns_as_fit_and_the_rest_wait() {
-    let t = thread(long_turns(40, 4_000));
+    let turns = MATERIAL_CHARS / 1000 + KEEP_EXCHANGES;
+    let t = thread(long_turns(turns, 4_000));
     let plan = t.compaction().expect("a plan");
-    assert!(plan.covered < 40 - KEEP_EXCHANGES, "{}", plan.covered);
+    assert!(plan.covered < turns - KEEP_EXCHANGES, "{}", plan.covered);
     assert!(plan.material.chars().count() <= MATERIAL_CHARS + 6_000, "{}", plan.material.chars().count());
     // The turns that stay begin where the summary's end, not at the last six.
     assert_eq!(plan.keep_from, t.lines[plan.covered * 2].ts);

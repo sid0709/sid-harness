@@ -23,24 +23,24 @@ use crate::run::{Status, StopInfo};
 /// The name the reply schema is sent under.
 pub const REPLY_SCHEMA_NAME: &str = "step";
 /// The most characters the model's memo may hold.
-pub const MAX_MEMO_CHARS: usize = 2000;
+pub const MAX_MEMO_CHARS: usize = crate::TEXT_CHARS;
 
 // Limits on what one step may ask for.
-const MAX_TYPE_CHARS: usize = 2000;
+const MAX_TYPE_CHARS: usize = crate::TEXT_CHARS;
 const MAX_KEY_TOKENS: usize = 12;
 /// The most points a drag's path may have: a long stroke is many close points.
 const MAX_PATH_POINTS: usize = 400;
 const MIN_WAIT_MS: u64 = 100;
 const MAX_WAIT_MS: u64 = 30_000;
 /// The longest address the model may go to.
-const MAX_URL_CHARS: usize = 2000;
+const MAX_URL_CHARS: usize = crate::TEXT_CHARS;
 /// The longest a search's query is: a search engine takes no more than a few words to heart.
-const MAX_SEARCH_CHARS: usize = 200;
+const MAX_SEARCH_CHARS: usize = crate::TEXT_CHARS;
 /// The most pages one read_pages opens out of sight.
-pub const MAX_READ_PAGES: usize = 5;
+pub const MAX_READ_PAGES: usize = 40;
 const MAX_SCROLL_PAGES: f64 = 3.0;
-const MAX_CHECK_CHARS: usize = 300;
-const MAX_LABEL_CHARS: usize = 80;
+const MAX_CHECK_CHARS: usize = crate::TEXT_CHARS;
+const MAX_LABEL_CHARS: usize = crate::TEXT_CHARS;
 const DEFAULT_WAIT_MS: u64 = 1000;
 
 /// What the model answers at each step.
@@ -264,6 +264,9 @@ pub struct RawAction {
     /// The pages to read out of sight, for a read_pages.
     #[serde(default)]
     pub urls: Option<Vec<String>>,
+    /// Columns to extract in parallel, with a leading ~ for derived columns.
+    #[serde(default)]
+    pub extract: Option<Vec<String>>,
     /// What a search asks the web search for.
     #[serde(default)]
     pub query: Option<String>,

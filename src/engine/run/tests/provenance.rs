@@ -194,8 +194,8 @@ fn an_answer_read_on_a_page_read_out_of_sight_leaves_that_page_open() {
     obs.page = Some(PageMap { nodes: vec![PageNode { id: 1, role: "heading".into(), name: "Results".into(), w: 10.0, h: 10.0, ..Default::default() }] });
     let article = PageMap { nodes: vec![PageNode { id: 7, role: "text".into(), name: "The new wing opens on 4 May.".into(), w: 10.0, h: 10.0, ..Default::default() }] };
     obs.pages_read = vec![
-        ReadPage { asked: "https://museum.example/news/1".into(), url: "https://museum.example/news/1".into(), title: "New wing".into(), page: Some(article), text: String::new(), note: String::new() },
-        ReadPage { asked: "https://museum.example/news/2".into(), url: "https://museum.example/news/2".into(), title: String::new(), page: None, text: String::new(), note: "the page did not open in time".into() },
+        ReadPage { extracted: String::new(), asked: "https://museum.example/news/1".into(), url: "https://museum.example/news/1".into(), title: "New wing".into(), page: Some(article), text: String::new(), note: String::new() },
+        ReadPage { extracted: String::new(), asked: "https://museum.example/news/2".into(), url: "https://museum.example/news/2".into(), title: String::new(), page: None, text: String::new(), note: "the page did not open in time".into() },
     ];
     let step = agent.step(&id, obs).unwrap();
     assert_eq!(step.status, Status::Done);

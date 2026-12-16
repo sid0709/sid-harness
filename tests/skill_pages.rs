@@ -161,3 +161,29 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     assert!(!authorization.contains("sapi-555"), "the cookie itself never goes out");
     assert_eq!(looked["headers"]["x-goog-authuser"], "1");
 }
+
+#[test]
+fn sheets_writes_one_table_in_an_isolated_editor_and_checks_the_export() {
+    let Some(chromium) = browser() else { return };
+    let origin = "https://docs.google.com";
+    let create = r##"<!doctype html><input id="t-name-box" value="A1">
+        <div contenteditable="true" class="cell-input"></div>
+        <script>
+        history.replaceState({}, "", "/spreadsheets/d/Abcdefghijklmnopqrstuvwxyz/edit#gid=0");
+        document.addEventListener("paste", event => {
+            event.preventDefault();
+            fetch("/fixture/save", {method:"POST", body:event.clipboardData.getData("text/plain")});
+        });
+        </script>"##;
+    chromium.fixture("GET",&format!("{origin}/spreadsheets/u/0/create"),200,create,"text/html; charset=utf-8").unwrap();
+    chromium.fixture("POST",&format!("{origin}/fixture/save"),200,"saved","text/plain").unwrap();
+    let export = format!("{origin}/spreadsheets/u/0/d/Abcdefghijklmnopqrstuvwxyz/export?format=csv&gid=0&sidCheck=");
+    chromium.fixture("GET",&format!("{export}0"),200,"","text/csv").unwrap();
+    chromium.fixture("GET",&export,200,"Company,Year\nA & B,2024","text/csv").unwrap();
+    let result = run(&chromium,r#"return googleSheets.create("Results", [["Company","Year"],["A & B","2024"]])"#,&["google-sheets"]).unwrap();
+    assert_eq!(result["verified"], true);
+    let sent = chromium.served();
+    let saved: Vec<_> = sent.iter().filter(|r| r["method"] == "POST").collect();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0]["body"], "Company\tYear\nA & B\t2024");
+}

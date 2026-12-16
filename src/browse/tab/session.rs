@@ -15,6 +15,22 @@ use crate::{
 pub(super) struct Signed<'a>(pub(super) &'a Tab);
 
 impl SessionPort for Signed<'_> {
+    fn fetch_all(&mut self, calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+        let tab = self.0;
+        std::thread::scope(|scope| {
+            let work: Vec<_> = calls.iter().map(|call| {
+                std::thread::Builder::new().spawn_scoped(scope, move || {
+                    tab.check()?;
+                    tab.session_fetch(call)
+                })
+            }).collect();
+            work.into_iter().map(|worker| match worker {
+                Ok(worker) => worker.join().unwrap_or_else(|_| Err("Request worker stopped.".into())),
+                Err(error) => Err(error.to_string()),
+            }).collect()
+        })
+    }
+
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {
         self.0.session_fetch(call)
     }

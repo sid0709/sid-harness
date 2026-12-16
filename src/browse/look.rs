@@ -29,7 +29,7 @@ mod tests;
 
 /// How long the run asks for no picture after one that did not come, so that a page that presents
 /// no frame does not cost every look that wait.
-const PICTURE_PAUSE: Duration = Duration::from_secs(30);
+const PICTURE_PAUSE: Duration = Duration::from_secs(3);
 
 enum ObservationError {
     Retry(String),
@@ -211,7 +211,7 @@ impl Look {
         result
     }
 
-    fn observe_once(&mut self, page: &dyn Page, pace: &Pace, survey: bool) -> Result<Observation, ObservationError> {
+    fn observe_once(&mut self, page: &dyn Page, pace: &Pace, survey: bool, settle: bool) -> Result<Observation, ObservationError> {
         self.hide_cursor(page);
         let frame = page.frame(PageId::Run)?;
         if let Some(reason) = &frame.load_failure {
@@ -263,11 +263,21 @@ impl Look {
             if observation.url == BLANK || observation.load.as_ref().is_some_and(|load| !load.drawn) {
                 return Err(t("The page is still loading.").into());
             }
+            if settle && (observation.load.as_ref().is_some_and(|load| !load.idle)
+                || observation.frame.as_ref().is_some_and(|f| f["timedOut"] == true)) {
+                return Err(t("The page is still loading.").into());
+            }
             let viewport = observation.viewport;
             if !viewport.has_size() {
                 return Err(t("The browser reported an empty viewport.").into());
             }
-            if let Ok(screenshot) = self.capture(page, viewport) {
+            let capture = Instant::now();
+            let shot = self.capture(page, viewport);
+            if let Some(frame) = &mut observation.frame && frame.is_object() {
+                frame["captureMs"] = json!(capture.elapsed().as_millis());
+                frame["captured"] = json!(shot.is_ok());
+            }
+            if let Ok(screenshot) = shot {
                 observation.screenshot = screenshot;
                 if survey {
                     observation.survey = self.capture_survey(page, pace, &observation)?;
@@ -303,7 +313,7 @@ impl Look {
         let started = Instant::now();
         let mut announced = false;
         loop {
-            match self.observe_once(page, pace, survey) {
+            match self.observe_once(page, pace, survey, started.elapsed() < Duration::from_millis(1250)) {
                 Ok(mut observation) => {
                     // The person's own clock beside UTC: a run that writes a time for them read it from a clock tool,
                     // a step of its own, twice in one run.
@@ -324,7 +334,7 @@ impl Look {
                     return Err(browser_error(phrase("The browser could not open the page ({}).", &[&reason])));
                 }
                 Err(ObservationError::Retry(error)) if started.elapsed() >= Duration::from_secs(20) => {
-                    return Err(browser_error(phrase("Timed out waiting for a readable page. {}", &[&error])));
+                    return Err(Error::new(ErrorKind::Transport, phrase("Timed out waiting for a readable page. {}", &[&error])));
                 }
                 Err(ObservationError::Retry(_)) => {}
             }
@@ -371,7 +381,7 @@ fn fill_browser(page: &dyn Page, observation: &mut Observation) {
         shell.can_go_back = tab["canGoBack"].as_bool().unwrap_or_default();
         shell.can_go_forward = tab["canGoForward"].as_bool().unwrap_or_default();
     }
-    shell.loading = observation.load.as_ref().is_some_and(|load| !load.idle && load.open > 0);
+    shell.loading = observation.load.as_ref().is_some_and(|load| !load.idle);
     observation.shell = Some(shell);
 }
 

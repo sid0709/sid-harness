@@ -27,11 +27,11 @@ pub const LIBRARY_FOLDER: &str = "skills";
 /// Notion skill's write, which makes a page's blocks from Markdown in one call, took it past the 6,000 of before (2026-12-10).
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
-pub const MAX_BODY_CHARS: usize = 12_000;
+pub const MAX_BODY_CHARS: usize = crate::TEXT_CHARS;
 /// The most skills a run may read the text of. How many are on is not limited: a run is told a line of each.
 pub const MAX_READ: usize = 2;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.
-const MAX_FILE_BYTES: u64 = 64 * 1024;
+const MAX_FILE_BYTES: u64 = crate::TEXT_BYTES as u64;
 
 /// The built-in skill for a check that they are human, and how many tries the person's leave covers: each stop for the check is a
 /// try, and the stop after the last stands (`gate::hold_stop`). Five since 2026-11-06 (ACN-44), up from three: a grid of

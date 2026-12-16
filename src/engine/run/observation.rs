@@ -23,7 +23,12 @@ pub(super) fn read_text(pages: &[observe::ReadPage], cap: Option<usize>) -> Stri
                 if !page.note.is_empty() {
                     out.push_str(&format!("({})\n", page.note));
                 }
-                out.push_str(&map.reading_text(budget));
+                if page.extracted.is_empty() {
+                    out.push_str(&map.reading_text(budget));
+                } else {
+                    out.push_str(&page.extracted);
+                    out.push('\n');
+                }
             }
             None if !page.text.is_empty() => {
                 // A document's words, as they are: a quote from them is quoted as any other line.
@@ -49,7 +54,7 @@ pub(super) fn read_text(pages: &[observe::ReadPage], cap: Option<usize>) -> Stri
 
 /// The most lines, and characters a line, a run may leave for the next run on the site.
 pub(super) const MAX_LEARNED: usize = 3;
-pub(super) const MAX_LEARNED_CHARS: usize = 240;
+pub(super) const MAX_LEARNED_CHARS: usize = crate::TEXT_CHARS;
 /// The entry of the trace for a look, before the step fills in what it decided.
 pub(super) fn entry_for(s: &Session, obs: &Observation, stale: u32) -> StepTrace {
     StepTrace {
@@ -72,7 +77,6 @@ pub(super) fn entry_for(s: &Session, obs: &Observation, stale: u32) -> StepTrace
     }
 }
 
-/// The most characters one message from the person keeps.
 /// The most characters the name of a detail asked for keeps (`Question::about`): the title it is kept under.
 pub(super) const MAX_ABOUT_CHARS: usize = 80;
 /// The most answers a question offers as buttons: a page's longer list is answered in words.

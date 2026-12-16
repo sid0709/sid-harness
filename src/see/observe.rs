@@ -51,8 +51,8 @@ pub struct Observation {
     /// map: the page in view stays the one above.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pages_read: Vec<ReadPage>,
-    /// The state of the picture of this look, as the browser took it: whether the page was visible and focused, the window's state, how
-    /// long the picture took, and `rafMs`, the time to the next animation frame after it (a page the engine throttles does not tick, so
+    /// The state of the picture of this look, as the browser took it: whether the page was visible and focused, how
+    /// long the picture took, and `rafMs`, the time to the animation frame before it (a page the engine throttles does not tick, so
     /// a picture of it may not be live). Only for the run's log of frames (`frames.jsonl`); nothing in a decision reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<serde_json::Value>,
@@ -124,6 +124,8 @@ impl PageLoad {
             format!("\nThe browser itself reports: the page has drawn no text or picture of its own ({}).", self.why)
         } else if !self.idle && self.open > 0 {
             format!("\nThe browser itself reports: the page has drawn, and {} of its requests are still open.", self.open)
+        } else if !self.idle {
+            "\nThe document is still loading. Wait for its controls to be ready.".into()
         } else {
             String::new()
         }
@@ -238,6 +240,9 @@ impl Observation {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadPage {
+    /// A checked row for the coordinator. Keep the unmodified page alongside it for evidence.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub extracted: String,
     /// The address asked for, and the one the page ended on.
     #[serde(default)]
     pub asked: String,

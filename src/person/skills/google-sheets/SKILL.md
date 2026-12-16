@@ -1,7 +1,7 @@
 ---
 name: google-sheets
-description: Read this when a task reads or fills a Google Sheet: read its sheets and cells with no tab (the person's login), and write cells in a tab.
-keywords: google sheets, spreadsheet, sheet, cells, docs.google.com/spreadsheets, 스프레드시트, 구글 시트
+description: Read this when a task reads or fills a Google Sheet: create a spreadsheet, write and verify a table, or read cells with the signed-in account.
+keywords: google sheets, spreadsheet, sheet, cells, docs.google.com/spreadsheets, 스프레드시트, 구글 시트, 구글시트
 ---
 Which account: keep the /u/N/ of the address, or pass `{spreadsheetId, uid}` with the uid googleAccounts.list gives (google-accounts skill).
 
@@ -18,12 +18,11 @@ return sheet.cells.slice(0, 50);
 - Values are what the sheet shows (Sheets' own export, formatted as on the screen). Only cells that hold something are listed. Formulas, notes, comments and formats are not: open the sheet in a tab for those.
 - Print what the task needs (a few rows, totals you computed), not every cell. When a read fails for want of access, try the other uids.
 
-Writing (a tab: `(await googleSheets.editUrl(url)).url`, opened with new_tab)
-- The grid is drawn on a canvas: read cells with the functions above, before and after you write.
-- Click the name box (left of the formula bar, showing the active cell such as A1), type an address (B5, or a range A1:D10) and press Enter to go there. Meta+j also moves the cursor to it.
-- Select the first cell, type its value, then press Tab to go right or Enter to go down. Enter after a row of Tabs returns to the column where the row began. A block of values: the paste action with a table.
-- A formula starts with "=". A value that must stay text starts with an apostrophe. Numbers and dates are read by the sheet's own locale.
-- Read a cell's old value before you replace it, and change only the cells you were asked to change. Meta+z undoes a mistake. After writing, read the cells again with readSheet: the values are in the cells you meant.
-- Shortcuts: bold Meta+b, italic Meta+i, underline Meta+u, comment Meta+Alt+m, new sheet Shift+F11.
-
-To get a file: File > Download, then Microsoft Excel (.xlsx), comma-separated values, or PDF.
+Writing in eval with null origin
+- Use these functions first for any table. They use the signed-in session and check the saved values. Do not open a new tab, type TSV or drive the grid manually.
+- For parallel research, inspect sid.check() and compare the row count, missing fields and source URLs before writing. Keep the table in JS. Pass an array of equally sized rows of plain values, including any header.
+```js
+return await googleSheets.create("Company research", sid.table(), 0);
+```
+- For an existing sheet or a partial result use its exact URL with gid and the first cell, e.g. `return await googleSheets.writeRange(url, "B2", sid.table())`. For intentional replacement only, inspect the old values first and pass true as the fourth argument. Formulas require a separate editing workflow.
+- A change may be held for approval. Repeat the same call when approved. Only report success with verified:true and include the returned URL. If a file was created but verification failed, keep its URL and read the sheet again. Never repeat creation after an uncertain response.

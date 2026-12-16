@@ -89,3 +89,44 @@ fn a_refusal_with_no_google_login_asks_for_the_sign_in() {
     let error = call(&SKILL, "getSpreadsheetInfo", &[json!(ID)], &mut site).unwrap_err();
     assert_eq!(crate::skillset::sign_in::heard(&error).map(|skill| skill.name), Some("google-sheets"), "{error}");
 }
+
+#[test]
+fn table_changes_are_held_before_opening_an_editor_and_verified_against_an_export() {
+    use crate::skillset::testing::call_with;
+    let args = [json!("회사 & 자료"),json!([["기업","태그"],["A, B","기업\n데이터"]]),json!(1)];
+    let mut site = FakeSite::new();
+    assert!(call_with(&SKILL,"create",&args,&mut site,false,false).1);
+    assert!(call_with(&SKILL,"create",&args,&mut site,true,true).0.is_err());
+    assert!(site.sent().is_empty() && site.pages_run().is_empty());
+    let mut site = FakeSite::new().page("https://docs.google.com",|call| {
+        assert!(call.path.starts_with("/spreadsheets/u/1/create?title="));
+        if call.argument["create"] == true {
+            return Ok(json!({"url":format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=17")}));
+        }
+        assert_eq!(call.argument["rows"][1][1],"기업\n데이터");
+        assert_eq!(call.argument["gid"],"17");
+        Ok(json!({"sent":true}))
+    }).with(|call| {
+        assert!(call.url.contains("/u/1/d/") && call.url.contains("gid=17"));
+        let text = if call.url.ends_with("=0") {""} else {"기업,태그\r\n\"A, B\",\"기업\n데이터\""};
+        Some(crate::repl::FetchReply{status:200,text:text.into(),cut:false})
+    });
+    let result = call(&SKILL,"create",&args,&mut site).unwrap();
+    assert_eq!(result["verified"],true);
+    assert_eq!(result["rows"],2);
+    assert_eq!(site.pages_run().len(),2);
+    assert_eq!(site.sent().len(),2);
+}
+
+#[test]
+fn a_repeat_does_not_paste_twice_and_conflicts_are_held() {
+    let mut site = FakeSite::new().get("https://docs.google.com/",200,",\n,old");
+    let mut args = [json!(ID),json!("B2"),json!([["old"]])];
+    assert_eq!(call(&SKILL,"writeRange",&args,&mut site).unwrap()["changed"],false);
+    args[2] = json!([["new"]]);
+    assert!(call(&SKILL,"writeRange",&args,&mut site).unwrap_err().contains("B2"));
+    args[2] = json!([["  =1+2"]]);
+    assert!(call(&SKILL,"writeRange",&args,&mut site).is_err());
+    assert_eq!(site.sent().len(),2);
+    assert!(site.pages_run().is_empty());
+}

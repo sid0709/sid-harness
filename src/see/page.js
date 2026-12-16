@@ -1,5 +1,5 @@
 (operation, args) => {
-    const clean = (value, limit = 260) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+    const clean = (value, limit = 262144) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
     const tag = el => el.localName;
     const linkDestination = el => tag(el) === "a" && el.hasAttribute("href") && !el.hasAttribute("download")
         && !el.matches("[aria-disabled=true], :disabled") && /^https?:/.test(el.href) ? el.href : "";
@@ -75,6 +75,12 @@
             pageHeight: document.scrollingElement?.scrollHeight || innerHeight,
         },
         editable: editable(active()),
+        offscreenEditor: (() => {
+            const el = active();
+            if (!editable(el) || !el.getBoundingClientRect) return false;
+            const rect = box(el);
+            return rect.y + rect.h < 0 || rect.x + rect.w < 0 || rect.x >= innerWidth || rect.y >= innerHeight;
+        })(),
         // A password box, which only a private detail of the person's is typed into.
         secretField: secretField(active()),
         load: { drawn: !!document.body && document.readyState !== "loading", idle: document.readyState === "complete" },
@@ -285,7 +291,7 @@
         const node = refs[id];
         if (!node?.isConnected) return null;
         if (operation === "read") {
-            const text = clean(node.innerText ?? node.textContent, 12000);
+            const text = clean(node.innerText ?? node.textContent, 262144);
             const href = node.nodeType === Node.ELEMENT_NODE ? linkDestination(node) : "";
             return href ? {text, href} : text;
         }
@@ -392,7 +398,7 @@
         if (nodes.length >= 1600 || visited.size >= 18000 || depth > 80 || visited.has(node)) return;
         visited.add(node);
         if (node.nodeType === Node.TEXT_NODE) {
-            const name = clean(node.textContent, 500);
+            const name = clean(node.textContent, 262144);
             if (!name || inControl) return;
             const range = node.ownerDocument.createRange();
             range.selectNodeContents(node);

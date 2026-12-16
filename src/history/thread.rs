@@ -52,13 +52,13 @@ use crate::page::squeeze;
 pub const VERSION: u32 = 1;
 /// The most characters of the conversation a run is told: about 4 000 tokens at four characters a
 /// token, the rule the rest of the harness estimates by (`memory.rs`).
-pub const CONTEXT_CHARS: usize = 16_000;
+pub const CONTEXT_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of the conversation the router is shown.
-pub const BRIEF_CHARS: usize = 1_200;
+pub const BRIEF_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of what the agent waits for that the conversation tells.
-const WAITING_CHARS: usize = 240;
+const WAITING_CHARS: usize = crate::TEXT_CHARS;
 /// The most bytes of one text a line holds.
-pub const MAX_TEXT_BYTES: usize = 8 * 1024;
+pub const MAX_TEXT_BYTES: usize = crate::TEXT_BYTES;
 /// A route is taken to go on for this long (seconds): a follow-up in that time is about it.
 pub const STICKY_SECS: u64 = 30 * 60;
 
@@ -69,30 +69,30 @@ pub const COMPACT_AT: usize = 14;
 /// model: a long run of greetings is told in a line each.
 const COMPACT_MIN_CHARS: usize = 3_000;
 /// The most characters of turns one summary is written from; what does not fit waits for the next.
-const MATERIAL_CHARS: usize = 24_000;
+const MATERIAL_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters a summary keeps (the summary of a run's history keeps as many).
-pub const SUMMARY_CHARS: usize = 4_000;
+pub const SUMMARY_CHARS: usize = crate::TEXT_CHARS;
 /// The exchanges told word for word; older ones are one line each.
 const KEEP_EXCHANGES: usize = 6;
 /// The exchanges whose tool results are told; older ones only say which tools were used.
 const KEEP_TOOL_TURNS: usize = 2;
 const OLD_LINE_CHARS: usize = 80;
-const BRIEF_PERSON_CHARS: usize = 160;
+const BRIEF_PERSON_CHARS: usize = 65_536;
 const BRIEF_EXCHANGES: usize = 4;
 /// What the sheet of a request is told of the conversation: the person's words almost whole (the
 /// router needs the gist of them, the sheet needs what they allowed and asked for, which a clipped
 /// first message loses), the newest turns, within a room of its own.
-const INTAKE_PERSON_CHARS: usize = 700;
-const INTAKE_CHARS: usize = 3_000;
+const INTAKE_PERSON_CHARS: usize = crate::TEXT_CHARS;
+const INTAKE_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of a task's summary and of its "done" that are carried to a follow-up.
-const CARRIED_CHARS: usize = 240;
+const CARRIED_CHARS: usize = crate::TEXT_CHARS;
 /// The lines of one digest that are told.
 const DIGEST_LINES: usize = 10;
-const DIGEST_LINE_CHARS: usize = 240;
-const ARGS_CHARS: usize = 120;
+const DIGEST_LINE_CHARS: usize = crate::TEXT_CHARS;
+const ARGS_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of what messages and events said that a run is told, across the whole
 /// record, newest first; what does not fit is told by its header alone.
-const SAID_BUDGET: usize = 8_000;
+const SAID_BUDGET: usize = 3 * 65_536;
 /// The references told for an older turn's results.
 const REFS_TOLD: usize = 4;
 const REF_CHARS: usize = 120;

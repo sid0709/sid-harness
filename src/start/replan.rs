@@ -36,10 +36,10 @@ pub const AFTER_FAILED_WAIT: Duration = Duration::from_secs(6);
 /// The most stages a new plan keeps, and the most characters of a title and of a line, as the intake's.
 const MAX_STAGES: usize = 5;
 const MAX_TITLE_CHARS: usize = 80;
-const MAX_LINE_CHARS: usize = 240;
+const MAX_LINE_CHARS: usize = crate::TEXT_CHARS;
 /// The most characters of what the planning model tells the agent, and of its question for the person.
-const MAX_TELL_CHARS: usize = 400;
-const MAX_ASK_CHARS: usize = 300;
+const MAX_TELL_CHARS: usize = crate::TEXT_CHARS;
+const MAX_ASK_CHARS: usize = crate::TEXT_CHARS;
 
 /// A plan being made again on a thread of its own.
 #[derive(Debug)]

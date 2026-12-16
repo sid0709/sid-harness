@@ -116,7 +116,7 @@ impl Agent {
         let mut unavailable = Vec::new();
         reply.actions.retain(|action| {
             let enabled = match action.kind.as_str() {
-                "read_pages" => capabilities.read_pages && s.task.dom_mode(),
+                "read_pages" => capabilities.read_pages && (s.task.dom_mode() || capabilities.session),
                 "read_document" => capabilities.read_document,
                 "paste" => capabilities.paste && s.task.dom_mode(),
                 "forward" | "reload" | "stop" | "find" => capabilities.chrome,

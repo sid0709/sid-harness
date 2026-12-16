@@ -9,6 +9,8 @@
 //! (a message posted, a page written) is held the same way until the person allowed that skill's changes ([`skill_held`]).
 
 pub(crate) mod js;
+mod runtime;
+pub(crate) use runtime::Runtime;
 
 use serde_json::Value;
 
@@ -57,7 +59,7 @@ pub const READ_ONLY_CHANGE: &str = "Not done: the person set the agent to Read o
 /// A script with what it may do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Script {
-    /// The origin `sessionFetch` stays on: `https://host`. None for a script that calls only skills' functions.
+    /// The origin `sessionFetch` stays on: `https://host`. None for local computation or calls to skills.
     pub origin: Option<String>,
     pub source: String,
     /// Requests that can change something may go to the origin (`Kind::Eval::write`).
@@ -73,6 +75,9 @@ pub struct Script {
 /// What a script's requests go through: the platform's network with the profile's cookies, and the pages of a site it keeps out
 /// of sight (`browse::Page::site_page`).
 pub trait SessionPort {
+    fn fetch_all(&mut self, calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+        calls.iter().map(|call| self.fetch(call)).collect()
+    }
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String>;
     fn site_page(&mut self, call: &SitePage) -> Result<Value, String>;
 }
@@ -91,7 +96,7 @@ impl SessionPort for FetchOnly<'_> {
 }
 
 /// A script may be as long as the arguments of a tool call (`tools::MAX_ARGUMENT_BYTES`).
-const MAX_SOURCE_BYTES: usize = 64 * 1024;
+const MAX_SOURCE_BYTES: usize = crate::TEXT_BYTES;
 
 /// Whether a request of `method` can change something on the site: anything but a read.
 pub fn is_write(method: &str) -> bool {
@@ -139,11 +144,12 @@ pub fn run(
 /// Runs a script with the skills it is given, its requests going through `port`. The answer is what it printed, then what it
 /// returned; an error is what the model reads: why it did not run, what it failed with, [`NEEDS_LEAVE`] or [`skill_held`].
 pub fn run_script(script: &Script, port: &mut dyn SessionPort) -> Result<String, String> {
+    js::execute(&checked(script)?, port, &mut boa_engine::Context::default(), &[])
+}
+
+fn checked(script: &Script) -> Result<Script, String> {
     let origin = match script.origin.as_deref().map(str::trim).filter(|origin| !origin.is_empty()) {
         Some(origin) => Some(parse_origin(origin).ok_or("The origin must be https://host, with no path.")?),
-        None if script.skills.is_empty() && crate::skillset::used_in(&script.source).is_empty() => {
-            return Err("The script needs an origin (https://host) for sessionFetch, or calls a skill's functions.".into());
-        }
         None => None,
     };
     let source = script.source.trim();
@@ -153,8 +159,7 @@ pub fn run_script(script: &Script, port: &mut dyn SessionPort) -> Result<String,
     if source.len() > MAX_SOURCE_BYTES {
         return Err(format!("The script is longer than {} KB.", MAX_SOURCE_BYTES / 1024));
     }
-    let script = Script { origin, source: source.to_string(), ..script.clone() };
-    js::execute(&script, port)
+    Ok(Script { origin, source: source.to_string(), ..script.clone() })
 }
 
 #[cfg(test)]

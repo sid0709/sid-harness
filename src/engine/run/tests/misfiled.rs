@@ -17,7 +17,7 @@ fn read_pages_asked_for_as_a_tool_is_sent_as_the_action() {
     obs.url = "https://shop.example/".to_string();
     obs.page = Some(PageMap { nodes: vec![PageNode { id: 1, role: "heading".into(), name: "Shop".into(), depth: 1, x: 10.0, y: 10.0, w: 20.0, h: 10.0, ..Default::default() }] });
     let step = agent.step(&id, obs).unwrap();
-    assert!(matches!(&step.actions[..], [Action { kind: Kind::ReadPages { urls }, .. }] if urls.len() == 2), "{:?}", step.actions);
+    assert!(matches!(&step.actions[..], [Action { kind: Kind::ReadPages { urls, .. }, .. }] if urls.len() == 2), "{:?}", step.actions);
     assert!(!step.waiting_for_tool);
 
     let mut reply: crate::model::Reply = serde_json::from_str(r#"{"status":"working","message":"Asking the clock.","actions":[],"tool":{"id":"get-current-time","argumentsJson":"{}"}}"#).unwrap();

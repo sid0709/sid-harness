@@ -15,10 +15,13 @@ use crate::{
     observe::{Observation, ReadPage},
 };
 
-const READ_TIMEOUT: Duration = Duration::from_secs(12);
+const READ_TIMEOUT: Duration = Duration::from_secs(25);
 
 impl Tab {
     pub(super) fn read_pages(&mut self, urls: &[String]) -> Result<String, String> {
+        if urls.is_empty() || urls.len() > crate::model::MAX_READ_PAGES {
+            return Err(format!("Request between 1 and {} pages.", crate::model::MAX_READ_PAGES));
+        }
         if !self.tabs {
             return Err("Background reading is unavailable in this run.".into());
         }
@@ -38,13 +41,13 @@ impl Tab {
             let reads: Vec<_> = addresses
                 .iter()
                 .enumerate()
-                .map(|(index, address)| scope.spawn(move || browser.read_page(index, address)))
+                .map(|(index, address)| thread::Builder::new().spawn_scoped(scope, move || browser.read_page(index, address)))
                 .collect();
             reads
                 .into_iter()
                 .zip(&addresses)
                 .map(|(read, address)| {
-                    read.join().unwrap_or_else(|_| ReadPage {
+                    read.ok().and_then(|reader| reader.join().ok()).unwrap_or_else(|| ReadPage {
                         asked: address.clone(),
                         note: "The browser could not read this page.".into(),
                         ..Default::default()
@@ -76,7 +79,7 @@ impl Tab {
             let snapshot: Observation =
                 serde_json::from_value(value).map_err(|_| "The document is not ready to read.")?;
             if web_address(&snapshot.url).is_none()
-                || snapshot.load.as_ref().is_some_and(|load| !load.drawn)
+                || snapshot.load.as_ref().is_some_and(|load| !load.drawn || (!load.idle && started.elapsed() < Duration::from_secs(2)))
                 || snapshot
                     .page
                     .as_ref()

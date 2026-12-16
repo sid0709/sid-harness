@@ -30,9 +30,9 @@ struct Limits {
 }
 
 /// A record told to a run.
-const TOLD: Limits = Limits { person: 600, answer: 1_200, said: 2_500 };
+const TOLD: Limits = Limits { person: crate::TEXT_CHARS, answer: crate::TEXT_CHARS, said: 65_536 };
 /// The turns a summary is written from: told more fully, since little else will be left of them.
-const MATERIAL: Limits = Limits { person: 1_500, answer: 2_500, said: 1_200 };
+const MATERIAL: Limits = Limits { person: crate::TEXT_CHARS, answer: crate::TEXT_CHARS, said: 65_536 };
 
 impl Thread {
     /// Reads a thread from the text of its file. Lines that cannot be read are skipped and counted.

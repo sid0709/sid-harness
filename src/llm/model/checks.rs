@@ -312,7 +312,10 @@ fn label_candidates<'a>(input: &RawAction, target: &Target, page: &'a PageMap) -
     if named && !wanted.is_empty() && crate::action::label_words(&target.name) == wanted {
         return Vec::new();
     }
-    let others = || page.nodes.iter().filter(|node| node.id != target.id && node.is_control());
+    // A label next to an unnamed field can belong to an adjacent button.
+    let field = |role: &str| matches!(role, "textbox" | "searchbox" | "combobox" | "spinbutton");
+    let others = || page.nodes.iter().filter(|node| node.id != target.id && node.is_control()
+        && (named || !field(&target.role) || field(&node.role)));
     let exact: Vec<&PageNode> = others().filter(|node| !wanted.is_empty() && crate::action::label_words(&node.name) == wanted).take(MAX_LABEL_CANDIDATES).collect();
     if !exact.is_empty() {
         return exact;

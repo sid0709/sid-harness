@@ -14,6 +14,8 @@ impl Session {
     pub(crate) fn keep_script_answers(&mut self, results: &[ActionResult]) {
         for result in results.iter().filter(|result| result.ok) {
             let (origin, place) = match self.by_id.get(&result.id).map(|action| &action.kind) {
+                // Pure local computations do not corroborate their own inputs.
+                Some(Kind::Eval { origin, skills, .. }) if origin.is_empty() && skills.is_empty() => continue,
                 // A script of skills only is kept at the first site of its first skill.
                 Some(Kind::Eval { origin, skills, .. }) if origin.is_empty() => {
                     (crate::skillset::sites(skills).into_iter().next().unwrap_or_default(), format!("with {}", crate::skillset::named(skills)))

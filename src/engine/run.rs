@@ -135,7 +135,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            max_actions: 30,
+            max_actions: 64,
             unchecked_actions: 6,
             max_stale: 6,
             max_failed_steps: 3,
@@ -456,7 +456,7 @@ pub fn drive(agent: &Agent, id: &str, browser: &mut dyn Browser) -> Result<Step,
     }
 }
 
-pub const MAX_MESSAGE_CHARS: usize = 4000;
+pub const MAX_MESSAGE_CHARS: usize = crate::TEXT_CHARS;
 pub const MAX_CLOSING_FRAMES: usize = 3;
 
 #[cfg(test)]

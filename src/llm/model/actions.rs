@@ -175,11 +175,11 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             if find.is_empty() && ((text.trim().is_empty() && table.is_empty()) || (replace && aimed.is_none())) {
                 return Err("paste needs text or a table and replacing text needs an explicit target".into());
             }
-            if !find.is_empty() && (replace || !table.is_empty() || find.len() > 4_000) {
-                return Err("a paste that finds words takes only \"text\" for them, with no \"table\" or \"replace\", and up to 4000 characters of them".into());
+            if !find.is_empty() && (replace || !table.is_empty() || find.len() > crate::TEXT_BYTES) {
+                return Err("a paste that finds words takes only \"text\" for them, with no \"table\" or \"replace\", within the text budget".into());
             }
-            if text.len() > 48_000 || table.len() > 50 || (!table.is_empty() && width == 0) || width > 20
-                || table.iter().any(|row| row.len() != width) || table.iter().flatten().map(String::len).sum::<usize>() > 48_000 {
+            if text.len() > crate::TEXT_BYTES || table.len() > 65_536 || (!table.is_empty() && width == 0) || width > 1024
+                || table.iter().any(|row| row.len() != width) || table.iter().flatten().map(String::len).sum::<usize>() > crate::TEXT_BYTES || width.saturating_mul(table.len()) > 262_144 {
                 return Err("paste exceeds its content limits or has a table with unequal row lengths".into());
             }
             Kind::Paste { text, table, replace, find }
@@ -201,7 +201,11 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             if urls.len() > MAX_READ_PAGES {
                 return Err(format!("more than {MAX_READ_PAGES} pages at once"));
             }
-            Kind::ReadPages { urls }
+            let extract = input.extract.clone().unwrap_or_default();
+            if extract.len() > 64 || extract.iter().map(String::len).sum::<usize>() > crate::TEXT_BYTES || extract.iter().any(|key| key.trim_start_matches('~').trim().is_empty()) {
+                return Err("extract needs at most 64 non-empty column names".into());
+            }
+            Kind::ReadPages { urls, extract }
         }
         "search" => {
             let query = input.query.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
@@ -241,12 +245,12 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             if source.trim().is_empty() {
                 return Err("eval needs a script".to_string());
             }
-            // A script that only calls skills' functions needs no origin of its own.
+            // Local computation and skill functions need no origin. Requests check their origin at the call.
             let given = input.origin.as_deref().map(str::trim).unwrap_or("");
-            let origin = if given.is_empty() && !crate::skillset::used_in(&source).is_empty() {
+            let origin = if given.is_empty() {
                 String::new()
             } else {
-                crate::repl::parse_origin(given).ok_or_else(|| "eval needs an origin that is https://host with no path, unless it only calls a skill's functions".to_string())?
+                crate::repl::parse_origin(given).ok_or_else(|| "eval needs an origin that is https://host with no path, for sessionFetch".to_string())?
             };
             // Leave to change things is the person's to give, never the model's; which skills the script is given is the harness's.
             Kind::Eval { origin, source, write: false, skills: Vec::new(), allowed: Vec::new() }

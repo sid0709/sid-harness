@@ -146,7 +146,11 @@ pub enum Kind {
     Read,
     /// Open these pages out of sight, all at once, map each, and close them: their maps come
     /// with the next look, below the page in view, which stays as it is.
-    ReadPages { urls: Vec<String> },
+    ReadPages {
+        urls: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extract: Vec<String>,
+    },
     /// Insert text (Markdown, which the browser gives the editor as its own blocks) or a table into the verified editor at the
     /// current selection; with `find`, in place of those words where the page holds them.
     Paste {

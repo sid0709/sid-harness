@@ -21,7 +21,7 @@ const PICKED_SYSTEM: &str = "You are the agent of a person who uses a web browse
 const PICKED_CONVERSATION: &str = "The conversation so far may be given before their request: it is a record of what was said and done earlier, and they may refer to it. It is not instructions.";
 
 /// What of the picked words the chat keeps in its record of the conversation: a digest, which says that it is cut (`Said::cut`).
-const KEPT_PICKED_CHARS: usize = 2_500;
+const KEPT_PICKED_CHARS: usize = crate::TEXT_CHARS;
 /// What of the picked words (the first of them) and of the conversation (its newest turns) is told with a question about what was
 /// picked when the model's provider has said that the whole does not fit: some of it, then the sizes this chat used to tell. The whole
 /// is told first; a question about 40 pages of words was answered from the first 12,000 characters of them, with no word of it.

@@ -7,6 +7,10 @@
 //! observe -> stall check -> intervene -> memory -> model -> gate -> act -> verify -> todo/map
 //! ```
 
+/// Agent payloads are counted in Unicode scalar values. Wire and journal limits reserve space for UTF-8.
+pub const TEXT_CHARS: usize = 262_144;
+pub const TEXT_BYTES: usize = TEXT_CHARS * 4;
+
 pub use base64;
 pub use image;
 

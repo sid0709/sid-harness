@@ -61,6 +61,8 @@ pub struct Tab {
     look: Look,
     tabs: bool,
     pages_read: Vec<ReadPage>,
+    runtime: Option<crate::repl::Runtime>,
+    research: Vec<Value>,
     /// What the run was handed of the person's vault: the files it may upload.
     vault: RunVault,
     /// The words of the private notes the run was handed, typed by key.
@@ -88,6 +90,8 @@ impl Tab {
             look: Look::new(),
             tabs: false,
             pages_read: Vec::new(),
+            runtime: None,
+            research: Vec::new(),
             vault: RunVault::default(),
             secrets: Secrets::default(),
             holding: false,
@@ -214,6 +218,11 @@ fn script_input(input: &Input) -> Value {
 }
 
 impl RunBrowser for Tab {
+    fn stage_research(&mut self, batch: Value) -> bool {
+        self.research.push(batch);
+        true
+    }
+
     fn tell(&self, told: Told) {
         self.teller.tell(told);
     }

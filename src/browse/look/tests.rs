@@ -84,7 +84,7 @@ impl Page for Scripted {
         let url = self.url.lock().unwrap().clone();
         Ok(match operation {
             "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
-                "load": {"drawn": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
+                "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
             "measure" => json!({"url": url, "viewport": self.viewport(), "revision": 3}),
             "scroll" => {

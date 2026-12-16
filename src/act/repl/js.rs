@@ -65,6 +65,7 @@ enum Held {
 pub(crate) struct Port {
     data: *mut (),
     fetch: fn(*mut (), &FetchCall) -> Result<FetchReply, String>,
+    batch: fn(*mut (), &[FetchCall]) -> Vec<Result<FetchReply, String>>,
     page: fn(*mut (), &SitePage) -> Result<Value, String>,
 }
 
@@ -88,6 +89,12 @@ fn fetch_dyn(data: *mut (), call: &FetchCall) -> Result<FetchReply, String> {
     port.inner.fetch(call)
 }
 
+fn batch_dyn(data: *mut (), calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+    // SAFETY: as fetch_dyn, only the synchronous call borrows the port.
+    let port = unsafe { &mut *(data as *mut DynPort<'_>) };
+    port.inner.fetch_all(calls)
+}
+
 fn page_dyn(data: *mut (), call: &SitePage) -> Result<Value, String> {
     // SAFETY: as `fetch_dyn`.
     let port = unsafe { &mut *(data as *mut DynPort<'_>) };
@@ -103,7 +110,7 @@ impl Drop for Running {
     }
 }
 
-pub(super) fn execute(script: &Script, port: &mut dyn SessionPort) -> Result<String, String> {
+pub(super) fn execute(script: &Script, port: &mut dyn SessionPort, context: &mut Context, research: &[Value]) -> Result<String, String> {
     let mut adapter = DynPort { inner: port };
     ACTIVE.with(|slot| {
         *slot.borrow_mut() = Some(Active {
@@ -113,15 +120,14 @@ pub(super) fn execute(script: &Script, port: &mut dyn SessionPort) -> Result<Str
             printed: Vec::new(),
             held: None,
             late: false,
-            port: Port { data: &mut adapter as *mut DynPort<'_> as *mut (), fetch: fetch_dyn, page: page_dyn },
+            port: Port { data: &mut adapter as *mut DynPort<'_> as *mut (), fetch: fetch_dyn, batch: batch_dyn, page: page_dyn },
             skills: script.skills.clone(),
             allowed: script.allowed.clone(),
             read_only: script.read_only,
         });
     });
     let _running = Running;
-    let mut context = Context::default();
-    let outcome = evaluate(&mut context, &script.source, &script.skills);
+    let outcome = evaluate(context, &script.source, &script.skills, research);
     let (printed, held, late) = ACTIVE.with(|slot| {
         slot.borrow_mut().take().map_or((Vec::new(), None, false), |active| (active.printed, active.held, active.late))
     });
@@ -141,12 +147,22 @@ pub(super) fn execute(script: &Script, port: &mut dyn SessionPort) -> Result<Str
 }
 
 /// Runs the script to its end, with the jobs its promises left. The value it returned, as text; none when it returned nothing.
-fn evaluate(context: &mut Context, source: &str, skills: &[String]) -> Result<Option<String>, String> {
+fn evaluate(context: &mut Context, source: &str, skills: &[String], research: &[Value]) -> Result<Option<String>, String> {
     context.runtime_limits_mut().set_loop_iteration_limit(MAX_LOOP_ITERATIONS);
     let shown = |error: JsError| error.to_string();
     context
         .register_global_builtin_callable(js_string!("sessionFetch"), 2, NativeFunction::from_fn_ptr(session_fetch))
         .map_err(shown)?;
+    context.register_global_builtin_callable(js_string!("sessionFetchAll"), 1, NativeFunction::from_fn_ptr(fetch_all)).map_err(shown)?;
+    if !context.global_object().has_own_property(js_string!("sid"), context).map_err(shown)? {
+        context.eval(Source::from_bytes(include_bytes!("workspace.js"))).map_err(shown)?;
+    }
+    if !research.is_empty() {
+        // Data is never interpolated as executable source.
+        let value = JsValue::from_json(&Value::Array(research.to_vec()), context).map_err(shown)?;
+        context.register_global_property(js_string!("__sidBatch"), value, Attribute::all()).map_err(shown)?;
+        context.eval(Source::from_bytes("sid.ingest(__sidBatch); delete globalThis.__sidBatch")).map_err(shown)?;
+    }
     let print = NativeFunction::from_fn_ptr(print);
     let console = ObjectInitializer::new(context)
         .function(print.clone(), js_string!("log"), 0)
@@ -220,6 +236,33 @@ fn print(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<J
         Ok(())
     })?;
     Ok(JsValue::undefined())
+}
+
+/// Independent reads only. Preflight every address before dispatch and preserve result order.
+fn fetch_all(_: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
+    let raw = args.first().ok_or_else(|| error("sessionFetchAll needs an array of HTTPS addresses"))?;
+    let urls: Vec<String> = serde_json::from_str(&stringify(raw, context)?.unwrap_or_default())
+        .map_err(|_| error("sessionFetchAll needs an array of HTTPS addresses"))?;
+    if urls.is_empty() || urls.len() > crate::model::MAX_READ_PAGES {
+        return Err(error("sessionFetchAll accepts 1 to 40 URLs per batch"));
+    }
+    let port = with_active(|active| {
+        if Instant::now() > active.deadline {
+            active.late = true;
+            return Err(error("the script ran out of time"));
+        }
+        let origin = active.origin.as_ref().ok_or_else(|| error("sessionFetchAll needs an origin"))?;
+        if urls.iter().any(|url| origin_of(url).as_ref() != Some(origin)) {
+            return Err(error("every request must stay on the eval origin"));
+        }
+        Ok(active.port)
+    })?;
+    let calls: Vec<_> = urls.into_iter().map(|url| FetchCall { url, method: "GET".into(), headers: vec![], body: String::new() }).collect();
+    let results = (port.batch)(port.data, &calls).into_iter().zip(calls).map(|(r,c)| match r {
+        Ok(r) => serde_json::json!({"url":c.url,"status":r.status,"ok":(200..300).contains(&r.status),"text":r.text,"cut":r.cut}),
+        Err(why) => serde_json::json!({"url":c.url,"ok":false,"error":why}),
+    }).collect();
+    JsValue::from_json(&Value::Array(results), context)
 }
 
 fn session_fetch(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {

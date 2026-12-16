@@ -59,6 +59,9 @@ pub trait RunHost: Send {
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
 pub trait RunBrowser: Browser {
+    /// Deliver a batch to the task-local JS workspace without asking the model to transcribe it.
+    fn stage_research(&mut self, _batch: serde_json::Value) -> bool { false }
+
     /// Tells the person what the run does, as the run's other parts tell it.
     fn tell(&self, told: Told);
     /// Whether the run may go on: an error once it was stopped, or once its tab is gone.

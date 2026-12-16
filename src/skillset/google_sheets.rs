@@ -1,8 +1,9 @@
 //! google-sheets (`googleSheets`): a Google Sheet read with the person's own login and no tab: the names and ids of its sheets
 //! from Sheets' own plain view of it (`htmlview`), and a sheet's values, as the sheet shows them, from Sheets' export of it as
-//! CSV, for the account the address names (`/u/N/`). Formulas, notes and formats are only in the editor; writing is the tab's.
+//! CSV, for the account the address names (`/u/N/`). Writes use a background editor and are checked against a fresh export.
 
 mod read;
+mod write;
 
 use serde_json::{Value, json};
 
@@ -16,8 +17,10 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://docs.google.com", "https://accounts.google.com"],
     pages: &["docs.google.com/spreadsheets"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise",
-    changes: None,
+    changes: Some("create spreadsheets and write cell values"),
     functions: &[
+        Function { name: "create", run: write::create },
+        Function { name: "writeRange", run: write::write_range },
         Function { name: "parseUrl", run: parse_url },
         Function { name: "getSpreadsheetInfo", run: get_info },
         Function { name: "readSheet", run: read_sheet },
@@ -30,7 +33,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
 
 const KIND: &str = "spreadsheets";
 /// The most sheets read at once.
-const MAX_SHEETS: usize = 20;
+const MAX_SHEETS: usize = 40;
 
 fn sheet_of(target: Option<&Value>) -> Result<(Doc, Option<String>), String> {
     let doc = doc_of(target, KIND)?;
@@ -60,6 +63,7 @@ fn fetch(ctx: &mut Ctx<'_>, doc: &Doc, rest: &str) -> Result<String, String> {
             reply.status
         ));
     }
+    if reply.cut { return Err("The spreadsheet export was incomplete. Read a smaller range.".into()); }
     Ok(reply.expect_ok("Google Sheets")?.text)
 }
 

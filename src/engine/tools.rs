@@ -11,7 +11,7 @@ pub(crate) mod health;
 
 pub(crate) use catalog::{catalog_prompt, reaching, with_tool_schema};
 
-const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
+const MAX_ARGUMENT_BYTES: usize = crate::TEXT_BYTES;
 /// How many results of the tools the checker of the end of the run is shown, the latest of them. Each is shown whole: how much of an answer
 /// is wanted is for the tool and the model to say, not the harness (a cut of 8000 characters hid the row a run was looking for, and the
 /// note that said the list went on).

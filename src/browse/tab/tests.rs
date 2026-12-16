@@ -61,8 +61,9 @@ impl Page for Scripted {
             let mut count = count.lock().unwrap();
             *count += 1;
             both.notify_all();
-            let (count, timeout) = both.wait_timeout_while(count, Duration::from_secs(3), |count| *count < 2).unwrap();
-            assert!(!timeout.timed_out() || *count >= 2, "both reads must start before either finishes");
+            let batch = self.research.lock().unwrap().len();
+            let (count, timeout) = both.wait_timeout_while(count, Duration::from_secs(3), |count| *count < batch).unwrap();
+            assert!(!timeout.timed_out() || *count >= batch, "all reads must start before any finishes");
         }
         Ok(Frame { url: self.url_of(page), document: "d1".into(), ..Frame::default() })
     }
@@ -82,7 +83,7 @@ impl Page for Scripted {
                 }
             }
             "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": viewport(), "revision": 0,
-                "load": {"drawn": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
+                "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
             "measure" => json!({"url": url, "viewport": viewport(), "revision": 0, "editable": true}),
             _ => Value::Null,
@@ -228,9 +229,9 @@ fn pages_read_out_of_sight_start_together_keep_the_tab_and_go_with_the_next_look
     let (page, asked) = Scripted::new(true);
     let mut tab = tab_on(page).with_tabs(true);
     tab.look.saw("https://writer.example/draft".into(), Viewport::default());
-    let urls = vec!["https://first.example/".to_owned(), "https://second.example/".to_owned()];
-    let results = act(&mut tab, vec![Kind::ReadPages { urls: urls.clone() }]);
-    assert_eq!(results[0].detail, "Read 2 of 2 pages. The current tab stayed open.", "{}", results[0].error);
+    let urls: Vec<_> = (0..40).map(|i| format!("https://source{i}.example/")).collect();
+    let results = act(&mut tab, vec![Kind::ReadPages { urls: urls.clone(), extract: vec![] }]);
+    assert_eq!(results[0].detail, "Read 40 of 40 pages. The current tab stayed open.", "{}", results[0].error);
     assert_eq!(tab.look.observation().map(|(url, _)| url.as_str()), Some("https://writer.example/draft"));
     let asked = asked.lock().unwrap().clone();
     assert_eq!((asked.first(), asked.last()), (Some(&format!("open research {urls:?}")), Some(&"close research".to_owned())));
@@ -294,4 +295,60 @@ fn what_the_run_planned_before_the_person_took_its_tab_is_not_run_and_it_acts_ag
     assert_eq!(look.url, URL);
     let results = act(&mut tab, vec![Kind::Key { keys: "Enter".into() }]);
     assert!(results[0].ok, "{}", results[0].error);
+}
+
+#[test]
+fn a_hidden_editor_does_not_receive_a_table_as_unverified_keystrokes() {
+    let (page,asked) = Scripted::new(true);
+    let tab = tab_on(page);
+    let state = json!({"editable":true,"offscreenEditor":true});
+    assert!(tab.type_text("Title\tSource\nOne\tTwo",false,&state).unwrap_err().contains("paste"));
+    assert!(asked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn parallel_readers_feed_the_same_tabs_workspace_in_source_order() {
+    use crate::{ports::{Model,ModelRequest,ModelResponse,Error},run::{Agent,Config},task::Task,profile::Profile};
+    struct Readers(Mutex<usize>, Condvar);
+    impl Model for Readers {
+        fn name(&self) -> &str { "reader" }
+        fn complete(&self, request: ModelRequest) -> Result<ModelResponse,Error> {
+            assert_eq!(request.schema_name,"research_rows");
+            let mut n = self.0.lock().unwrap();
+            *n += 1;
+            self.1.notify_all();
+            let (n, _) = self.1.wait_timeout_while(n,Duration::from_secs(3),|n| *n < 5).unwrap();
+            assert_eq!(*n,5);
+            let data:Value = serde_json::from_str(&request.messages[1].text).unwrap();
+            let rows:Vec<_> = data["sources"].as_array().unwrap().iter().rev()
+                .map(|p| json!({"id":p["id"], "values":[p["url"],"A page"]})).collect();
+            let mut reply = ModelResponse{content:json!({"rows":rows}).to_string(),..Default::default()};
+            reply.usage.output_tokens = 2;
+            Ok(reply)
+        }
+    }
+    let agent = Agent::new(Config::default(),Box::new(Readers(Mutex::new(0),Condvar::new())));
+    let mut task = Task::new("Collect a table of pages");
+    task.browser.session = true;
+    let id = agent.start(task, Profile::default());
+    let (page,_) = Scripted::new(true);
+    let mut tab = tab_on(page).with_tabs(true);
+    let urls:Vec<_> = (0..40).map(|i|format!("https://source{i}.example/")).collect();
+    let read = Kind::ReadPages{urls:urls.clone(),extract:vec!["url".into(),"title".into()]};
+    let session = agent.session(&id).unwrap();
+    session.lock().unwrap().by_id.insert("a0".into(),Action::new("a0",read.clone()));
+    let results = act(&mut tab,vec![read]);
+    let mut obs = tab.observe(false).unwrap();
+    obs.results = results;
+    crate::conduct::research::collect(&agent,&id,&mut tab,&mut obs).unwrap();
+    assert_eq!(session.lock().unwrap().usage.output_tokens,10);
+    assert!(obs.pages_read.iter().all(|p| !p.extracted.is_empty() && p.page.is_some()));
+    let eval = Kind::Eval {origin:String::new(),source:"return [sid.check(),sid.table()]".into(),
+        write:false,skills:vec![],allowed:vec![]};
+    let results = act(&mut tab,vec![eval]);
+    assert!(results[0].ok,"{}",results[0].error);
+    let data:Value = serde_json::from_str(&results[0].detail).unwrap();
+    assert_eq!(data[0],json!({"count":40,"unique":40,"failed":[],"missing":[]}));
+    assert_eq!(data[1][0],json!(["url","title"]));
+    for (i,url) in urls.iter().enumerate() { assert_eq!(data[1][i+1],json!([url,"A page"])); }
 }
