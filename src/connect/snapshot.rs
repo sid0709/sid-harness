@@ -1,18 +1,16 @@
-//! The page drawn from what the platform answered: for each app, whether Sid holds a login and for whom, and whether the
-//! agent may use it.
+//! The page drawn from what a check found: for each app, whether Sid holds a login and for whom, and whether the agent
+//! may use it.
 
-use super::{Accounts, CookieNames, Row, Section, Snapshot, State, holds_login};
+use super::check::holds_login;
+use super::{Found, Row, Section, Snapshot, State};
 use crate::skillset::{Group, SiteSkill, app};
 
 /// The page: Google's apps first, then the other sites, each part in the order of its apps' names. `on` is the skills
-/// that are on; `accounts` what the account calls named so far (a call not made yet leaves an app connected, unnamed).
-pub fn snapshot(on: &[String], cookies: &CookieNames, accounts: &Accounts) -> Snapshot {
+/// that are on; `found` what the last check found, none before the first is done.
+pub fn snapshot(on: &[String], found: Option<&Found>) -> Snapshot {
     let mut sections = Vec::new();
     for (group, id, title) in [(Group::Google, "google", "Google"), (Group::SignedIn, "signed-in", "Signed in with Sid")] {
-        let mut apps: Vec<Row> = app::apps()
-            .filter(|(_, app)| app.group == group)
-            .map(|(skill, _)| row(skill, on, cookies, accounts))
-            .collect();
+        let mut apps: Vec<Row> = app::apps().filter(|(_, app)| app.group == group).map(|(skill, _)| row(skill, on, found)).collect();
         if apps.is_empty() {
             continue;
         }
@@ -28,18 +26,23 @@ pub fn snapshot(on: &[String], cookies: &CookieNames, accounts: &Accounts) -> Sn
 }
 
 /// One app's row.
-fn row(skill: &'static SiteSkill, on: &[String], cookies: &CookieNames, accounts: &Accounts) -> Row {
+fn row(skill: &'static SiteSkill, on: &[String], found: Option<&Found>) -> Row {
     let app = skill.app.as_ref().expect("an app");
-    let signed_out = State::SignedOut { sign_in: skill.sign_in.to_string() };
-    let state = if !holds_login(app, cookies) {
-        signed_out
-    } else {
-        match app.account.and_then(|account| accounts.get(account.skill.name)) {
-            // The site says no one is signed in, whatever cookies are left.
-            Some(Ok(names)) if names.is_empty() => signed_out,
-            Some(Ok(names)) => State::Connected { accounts: names.clone() },
-            // Not asked yet, or the call failed: the cookies say there is a login, and no one is named.
-            Some(Err(_)) | None => State::Connected { accounts: Vec::new() },
+    let state = match found {
+        None => State::Checking,
+        Some(found) => {
+            let signed_out = State::SignedOut { sign_in: skill.sign_in.to_string() };
+            if !holds_login(app, &found.cookies) {
+                signed_out
+            } else {
+                match app.account.and_then(|account| found.accounts.get(account.skill.name)) {
+                    // The site says no one is signed in, whatever cookies are left.
+                    Some(Ok(names)) if names.is_empty() => signed_out,
+                    Some(Ok(names)) => State::Connected { accounts: names.clone() },
+                    // No call for it, or the call failed: the cookies say there is a login, and no one is named.
+                    Some(Err(_)) | None => State::Connected { accounts: Vec::new() },
+                }
+            }
         }
     };
     Row {

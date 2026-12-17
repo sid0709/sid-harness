@@ -1,6 +1,7 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::browse::SessionFetch;
 use crate::skillset::testing::FakeSite;
 
 const GOOGLE: &str = "https://accounts.google.com/";
@@ -14,6 +15,12 @@ fn cookies(held: &[(&str, &str)]) -> CookieNames {
         names.entry((*address).to_string()).or_default().push((*name).to_string());
     }
     names
+}
+
+/// What a check finds with these cookies, the account calls answered by `site`.
+fn found(cookies: CookieNames, site: &mut FakeSite) -> Found {
+    let accounts = check::accounts(site, &cookies);
+    Found { cookies, accounts }
 }
 
 fn every_skill_on() -> Vec<String> {
@@ -30,10 +37,9 @@ fn app<'a>(page: &'a Snapshot, id: &str) -> &'a Row {
 
 #[test]
 fn a_profile_signed_in_to_google_shows_every_google_app_connected_with_its_accounts() {
-    let held = cookies(&[(GOOGLE, "NID"), (GOOGLE, "SAPISID")]);
     let mut site = FakeSite::new().on("POST", LIST, 200, TWO_ACCOUNTS);
-    let named = accounts(&mut site, &held);
-    let page = snapshot(&every_skill_on(), &held, &named);
+    let found = found(cookies(&[(GOOGLE, "NID"), (GOOGLE, "SAPISID")]), &mut site);
+    let page = snapshot(&every_skill_on(), Some(&found));
     let google = section(&page, "google");
     assert_eq!(google.accounts, ["you@example.com", "work@example.com"]);
     assert_eq!(google.sign_in_with.as_deref(), Some("google-accounts"));
@@ -48,12 +54,18 @@ fn a_profile_signed_in_to_google_shows_every_google_app_connected_with_its_accou
 }
 
 #[test]
+fn before_the_first_check_every_app_is_checking() {
+    let page = snapshot(&every_skill_on(), None);
+    assert!(page.sections.iter().flat_map(|section| &section.apps).all(|row| row.state == State::Checking));
+    assert_eq!(page.connected, 0);
+}
+
+#[test]
 fn no_login_shows_each_app_signed_out_with_its_own_sign_in_and_asks_no_site() {
-    let held = cookies(&[(GOOGLE, "NID")]);
     let mut site = FakeSite::new();
-    let named = accounts(&mut site, &held);
-    assert!(named.is_empty() && site.sent().is_empty(), "no account call without a login");
-    let page = snapshot(&every_skill_on(), &held, &named);
+    let found = found(cookies(&[(GOOGLE, "NID")]), &mut site);
+    assert!(found.accounts.is_empty() && site.sent().is_empty(), "no account call without a login");
+    let page = snapshot(&every_skill_on(), Some(&found));
     assert_eq!(page.connected, 0);
     for row in page.sections.iter().flat_map(|section| &section.apps) {
         let skill = crate::skillset::by_name(&row.id).unwrap();
@@ -67,17 +79,16 @@ fn no_login_shows_each_app_signed_out_with_its_own_sign_in_and_asks_no_site() {
 #[test]
 fn a_skill_turned_off_shows_its_switch_off() {
     let on: Vec<String> = every_skill_on().into_iter().filter(|name| name != "gmail").collect();
-    let page = snapshot(&on, &CookieNames::new(), &Accounts::new());
+    let page = snapshot(&on, Some(&Found::default()));
     assert!(!app(&page, "gmail").agent);
     assert!(app(&page, "google-docs").agent);
 }
 
 #[test]
 fn the_sites_signed_in_by_their_own_cookies_show_connected_unnamed() {
-    let held = cookies(&[("https://app.slack.com/", "d"), ("https://x.com/", "guest_id")]);
-    let page = snapshot(&every_skill_on(), &held, &accounts(&mut FakeSite::new(), &held));
-    let signed_in = section(&page, "signed-in");
-    let names: Vec<&str> = signed_in.apps.iter().map(|row| row.title.as_str()).collect();
+    let found = found(cookies(&[("https://app.slack.com/", "d"), ("https://x.com/", "guest_id")]), &mut FakeSite::new());
+    let page = snapshot(&every_skill_on(), Some(&found));
+    let names: Vec<&str> = section(&page, "signed-in").apps.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(names, ["Notion", "Slack", "X"]);
     assert_eq!(app(&page, "slack").state, State::Connected { accounts: Vec::new() });
     assert!(matches!(app(&page, "x-twitter").state, State::SignedOut { .. }), "a cookie of a visitor is no login");
@@ -90,39 +101,41 @@ fn notion_names_its_workspaces_from_the_address_that_holds_the_login() {
         "u1": {"space": {"s1": {"value": {"value": {"name": "Team space"}, "role": "editor"}}, "s2": {"value": {"name": "Notes"}}}},
         "u2": {"space": {"s3": {"value": {"name": "Team space"}}}},
     });
-    let held = cookies(&[("https://www.notion.so/", "token_v2")]);
     let mut site = FakeSite::new()
         .on("POST", "https://app.notion.com/api/v3/getSpaces", 401, "{}")
         .on("POST", "https://www.notion.so/api/v3/getSpaces", 200, &spaces.to_string());
-    let page = snapshot(&every_skill_on(), &held, &accounts(&mut site, &held));
+    let found = found(cookies(&[("https://www.notion.so/", "token_v2")]), &mut site);
+    let page = snapshot(&every_skill_on(), Some(&found));
     assert_eq!(app(&page, "notion").state, State::Connected { accounts: vec!["Team space".into(), "Notes".into()] });
     assert_eq!(site.sent().len(), 2);
 }
 
 #[test]
 fn a_login_the_site_refuses_is_signed_out_and_a_failed_call_leaves_the_cookies_word() {
-    let held = cookies(&[("https://app.notion.com/", "token_v2"), (GOOGLE, "SID")]);
-    let mut site = FakeSite::new().on("POST", "https://app.notion.com/api/v3/getSpaces", 401, "{}").on("POST", "https://www.notion.so/api/v3/getSpaces", 403, "{}").on("POST", LIST, 500, "");
-    let page = snapshot(&every_skill_on(), &held, &accounts(&mut site, &held));
+    let mut site = FakeSite::new()
+        .on("POST", "https://app.notion.com/api/v3/getSpaces", 401, "{}")
+        .on("POST", "https://www.notion.so/api/v3/getSpaces", 403, "{}")
+        .on("POST", LIST, 500, "");
+    let found = found(cookies(&[("https://app.notion.com/", "token_v2"), (GOOGLE, "SID")]), &mut site);
+    let page = snapshot(&every_skill_on(), Some(&found));
     assert!(matches!(app(&page, "notion").state, State::SignedOut { .. }), "neither address knows the login");
     assert_eq!(app(&page, "gmail").state, State::Connected { accounts: Vec::new() }, "Google did not answer: the cookies stand");
 }
 
 #[test]
 fn google_signed_out_of_every_account_is_signed_out_whatever_cookies_are_left() {
-    let held = cookies(&[(GOOGLE, "SID")]);
     let mut site = FakeSite::new().on("POST", LIST, 200, r#"["gaia.l.a.r",[]]"#);
-    let page = snapshot(&every_skill_on(), &held, &accounts(&mut site, &held));
+    let found = found(cookies(&[(GOOGLE, "SID")]), &mut site);
+    let page = snapshot(&every_skill_on(), Some(&found));
     assert!(matches!(app(&page, "gmail").state, State::SignedOut { .. }));
     assert_eq!(page.connected, 0);
 }
 
 #[test]
-fn apps_that_share_a_login_share_one_call_and_it_changes_nothing() {
-    let held = cookies(&[(GOOGLE, "SAPISID")]);
+fn apps_that_share_a_login_share_one_call_and_each_address_is_asked_once() {
     let mut site = FakeSite::new().on("POST", LIST, 200, TWO_ACCOUNTS);
-    let named = accounts(&mut site, &held);
-    assert_eq!(named.len(), 1);
+    let found = found(cookies(&[(GOOGLE, "SAPISID")]), &mut site);
+    assert_eq!(found.accounts.len(), 1);
     assert_eq!(site.sent().iter().filter(|call| call.url.starts_with(LIST)).count(), 1);
     let mut addresses = addresses();
     let all = addresses.len();
@@ -131,39 +144,68 @@ fn apps_that_share_a_login_share_one_call_and_it_changes_nothing() {
     assert!(addresses.contains(&GOOGLE));
 }
 
-#[test]
-fn sign_in_opens_the_apps_own_address_and_waits_for_the_tab_to_move_on() {
-    let folder = tempfile::tempdir().unwrap();
-    let gmail = crate::skillset::by_name("gmail").unwrap();
-    let effect = intend(folder.path(), &Intent::SignIn { app: "gmail".into() }).unwrap();
-    let Effect::SignIn { address, away_from } = effect else { panic!("a sign-in") };
-    assert_eq!(address, gmail.sign_in);
-    assert!(!away_from.contains('?') && address.starts_with(&away_from));
-    assert!(intend(folder.path(), &Intent::SignIn { app: "image-search".into() }).is_err(), "a skill with no sign-in");
-    assert!(intend(folder.path(), &Intent::SignIn { app: "nothing".into() }).is_err());
+/// A platform made of answers: the cookies' names it holds by address, and the requests it answers.
+struct FakePort {
+    held: CookieNames,
+    asked: Vec<String>,
+    sent: Vec<SessionFetch>,
+}
+
+impl Port for FakePort {
+    fn session_cookies(&mut self, address: &str) -> Result<Value, String> {
+        self.asked.push(address.to_string());
+        let names = self.held.get(address).cloned().unwrap_or_default();
+        Ok(json!({"cookies": names.iter().map(|name| json!({"name": name, "domain": ".example"})).collect::<Vec<_>>()}))
+    }
+
+    fn session_fetch(&mut self, request: SessionFetch) -> Result<Value, String> {
+        let answer = if request.url.starts_with(LIST) { json!({"status": 200, "text": TWO_ACCOUNTS}) } else { json!({"status": 404, "text": ""}) };
+        self.sent.push(request);
+        Ok(answer)
+    }
 }
 
 #[test]
-fn the_agents_switch_turns_the_skill_on_and_off_and_only_an_apps() {
-    let folder = tempfile::tempdir().unwrap();
-    assert!(skills_on(folder.path()).contains(&"slack".to_string()), "on by default");
-    assert_eq!(intend(folder.path(), &Intent::Agent { app: "slack".into(), on: false }), Ok(Effect::Redraw));
-    assert!(!skills_on(folder.path()).contains(&"slack".to_string()));
-    assert_eq!(intend(folder.path(), &Intent::Agent { app: "slack".into(), on: true }), Ok(Effect::Redraw));
-    assert!(skills_on(folder.path()).contains(&"slack".to_string()));
-    assert!(intend(folder.path(), &Intent::Agent { app: "captcha".into(), on: false }).is_err(), "not an app");
+fn a_check_asks_the_platform_for_every_address_then_makes_the_account_calls() {
+    let mut port = FakePort { held: cookies(&[(GOOGLE, "SAPISID")]), asked: Vec::new(), sent: Vec::new() };
+    let found = check(&mut port);
+    assert_eq!(port.asked, addresses());
+    assert_eq!(port.sent.len(), 1, "one call for Google's apps, none for the sites with no login");
+    assert_eq!(port.sent[0].method, "POST");
+    assert_eq!(found.cookies[GOOGLE], ["SAPISID"]);
+    assert_eq!(found.accounts["google-accounts"], Ok(vec!["you@example.com".to_string(), "work@example.com".to_string()]));
+    let page = snapshot(&every_skill_on(), Some(&found));
+    assert_eq!(section(&page, "google").accounts.len(), 2);
+}
+
+#[test]
+fn sign_in_opens_the_apps_own_address_and_waits_for_the_tab_to_move_on() {
+    let gmail = crate::skillset::by_name("gmail").unwrap();
+    let Effect::SignIn { address, away_from } = intend(&Intent::SignIn { app: "gmail".into() }).unwrap() else { panic!("a sign-in") };
+    assert_eq!(address, gmail.sign_in);
+    assert!(!away_from.contains('?') && address.starts_with(&away_from));
+    assert!(intend(&Intent::SignIn { app: "image-search".into() }).is_err(), "a skill with no sign-in");
+    assert!(intend(&Intent::SignIn { app: "nothing".into() }).is_err());
+}
+
+#[test]
+fn the_agents_switch_turns_an_apps_skill_on_or_off_and_nothing_else() {
+    assert_eq!(intend(&Intent::Agent { app: "slack".into(), on: false }), Ok(Effect::SetSkill { skill: "slack".into(), on: false }));
+    assert_eq!(intend(&Intent::Agent { app: "gmail".into(), on: true }), Ok(Effect::SetSkill { skill: "gmail".into(), on: true }));
+    assert!(intend(&Intent::Agent { app: "captcha".into(), on: false }).is_err(), "not an app");
 }
 
 #[test]
 fn the_page_and_the_intents_cross_to_the_views_in_their_shape() {
-    let held = cookies(&[(GOOGLE, "SAPISID")]);
-    let page = snapshot(&every_skill_on(), &held, &Accounts::new());
-    let text = serde_json::to_value(&page).unwrap();
+    let found = Found { cookies: cookies(&[(GOOGLE, "SAPISID")]), accounts: Accounts::new() };
+    let text = serde_json::to_value(snapshot(&every_skill_on(), Some(&found))).unwrap();
     assert_eq!(text["sections"][0]["signInWith"], "google-accounts");
     assert_eq!(text["sections"][0]["apps"][0]["state"]["kind"], "connected");
     assert_eq!(text["sections"][1]["apps"][0]["state"]["kind"], "signedOut");
     assert!(text["sections"][1]["apps"][0]["state"]["signIn"].is_string());
+    assert_eq!(serde_json::to_value(snapshot(&[], None)).unwrap()["sections"][0]["apps"][0]["state"], json!({"kind": "checking"}));
     let intent: Intent = serde_json::from_value(json!({"kind": "agent", "app": "gmail", "on": false})).unwrap();
     assert_eq!(intent, Intent::Agent { app: "gmail".into(), on: false });
     assert_eq!(serde_json::to_value(Effect::SignIn { address: "a".into(), away_from: "b".into() }).unwrap(), json!({"kind": "signIn", "address": "a", "awayFrom": "b"}));
+    assert_eq!(serde_json::to_value(Effect::SetSkill { skill: "gmail".into(), on: true }).unwrap(), json!({"kind": "setSkill", "skill": "gmail", "on": true}));
 }

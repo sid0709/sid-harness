@@ -2,23 +2,21 @@
 //! connected to it and for whom, and what the person's buttons do. An app here is a built-in skill that works with the
 //! browser's own sign-in (`skillset::App`); Google's apps are listed together, since one Google sign-in connects them all.
 //!
-//! The platform answers two things, and decides nothing: the names of the cookies the profile holds for an address
-//! (never a value), and the account calls, which go with no page through `repl::SessionPort`. The view draws the
-//! [`Snapshot`] and sends an [`Intent`]; [`intend`] says what follows.
+//! The platform answers two things through [`Port`], and decides nothing: the names of the cookies the profile holds for
+//! an address (never a value), and requests with the profile's cookies and no page, which the account calls send.
+//! [`check`] asks it; the view draws the [`Snapshot`] and sends an [`Intent`]; [`intend`] says what follows.
 
+mod check;
 mod intent;
 mod snapshot;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::repl::SessionPort;
-use crate::skillset::{App, Ctx, app};
-
+pub use check::{Port, check};
 pub use intent::{Effect, Intent, intend};
 pub use snapshot::snapshot;
 
@@ -27,6 +25,13 @@ pub type CookieNames = HashMap<String, Vec<String>>;
 
 /// What each account call named, by the skill that makes it; an error when the call failed.
 pub type Accounts = HashMap<String, Result<Vec<String>, String>>;
+
+/// What a check found: the cookies' names, and what the account calls named.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub cookies: CookieNames,
+    pub accounts: Accounts,
+}
 
 /// The page, as the view draws it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -73,6 +78,8 @@ pub struct Row {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum State {
+    /// Nothing was found yet: the first check is under way.
+    Checking,
     /// It does, for these accounts when a call could name them.
     Connected { accounts: Vec<String> },
     /// It does not: the person signs in at `sign_in`.
@@ -85,7 +92,7 @@ pub enum State {
 /// The addresses whose cookies' names the page needs, each once.
 pub fn addresses() -> Vec<&'static str> {
     let mut addresses: Vec<&'static str> = Vec::new();
-    for (_, app) in app::apps() {
+    for (_, app) in crate::skillset::app::apps() {
         for (address, _) in app.signed_in {
             if !addresses.contains(address) {
                 addresses.push(address);
@@ -93,28 +100,4 @@ pub fn addresses() -> Vec<&'static str> {
         }
     }
     addresses
-}
-
-/// Whether the profile holds one of the cookies that show a login for the app.
-fn holds_login(app: &App, cookies: &CookieNames) -> bool {
-    app.signed_in.iter().any(|(address, name)| cookies.get(*address).is_some_and(|names| names.iter().any(|held| held == name)))
-}
-
-/// Makes the account calls of the apps the profile holds a login for, each call once, with no page and nothing changed.
-pub fn accounts(port: &mut dyn SessionPort, cookies: &CookieNames) -> Accounts {
-    let mut named = Accounts::new();
-    for (_, app) in app::apps().filter(|(_, app)| holds_login(app, cookies)) {
-        let Some(account) = app.account else { continue };
-        if named.contains_key(account.skill.name) {
-            continue;
-        }
-        let mut ctx = Ctx::new(port, account.skill, false, true);
-        named.insert(account.skill.name.to_string(), (account.run)(&mut ctx));
-    }
-    named
-}
-
-/// The skills that are on in the profile's folder: the agent's switches.
-pub fn skills_on(data_dir: &Path) -> Vec<String> {
-    crate::skill::library(data_dir).0.into_iter().filter(|entry| entry.on).map(|entry| entry.skill.name).collect()
 }
