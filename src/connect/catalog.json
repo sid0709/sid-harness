@@ -1,0 +1,18 @@
+[
+  {"id": "linear", "title": "Linear", "summary": "Issues, projects and cycles.", "category": "work", "server": "https://mcp.linear.app/mcp", "icon": "https://linear.app/", "checked": "2026-12-17"},
+  {"id": "atlassian", "title": "Jira and Confluence", "summary": "Jira's issues and Confluence's pages.", "category": "work", "server": "https://mcp.atlassian.com/v1/mcp", "icon": "https://www.atlassian.com/", "checked": "2026-12-17"},
+  {"id": "monday", "title": "monday.com", "summary": "Your boards, items and updates.", "category": "work", "server": "https://mcp.monday.com/mcp", "icon": "https://monday.com/", "checked": "2026-12-17"},
+  {"id": "zapier", "title": "Zapier", "summary": "The actions of the apps you connected to Zapier.", "category": "work", "server": "https://mcp.zapier.com/api/mcp/mcp", "icon": "https://zapier.com/", "checked": "2026-12-17"},
+  {"id": "intercom", "title": "Intercom", "summary": "Conversations with your customers.", "category": "chat", "server": "https://mcp.intercom.com/mcp", "icon": "https://www.intercom.com/", "checked": "2026-12-17"},
+  {"id": "stripe", "title": "Stripe", "summary": "Payments, customers and invoices.", "category": "work", "server": "https://mcp.stripe.com", "icon": "https://stripe.com/", "askEach": true, "checked": "2026-12-17"},
+  {"id": "paypal", "title": "PayPal", "summary": "Invoices, orders and transactions.", "category": "work", "server": "https://mcp.paypal.com/mcp", "icon": "https://www.paypal.com/", "askEach": true, "checked": "2026-12-17"},
+  {"id": "square", "title": "Square", "summary": "Payments, orders and your catalog.", "category": "work", "server": "https://mcp.squareup.com/mcp", "icon": "https://squareup.com/", "askEach": true, "checked": "2026-12-17"},
+  {"id": "canva", "title": "Canva", "summary": "Find, make and change designs.", "category": "design", "server": "https://mcp.canva.com/mcp", "icon": "https://www.canva.com/", "checked": "2026-12-17"},
+  {"id": "figma", "title": "Figma", "summary": "Read your design files.", "category": "design", "server": "https://mcp.figma.com/mcp", "icon": "https://www.figma.com/", "checked": "2026-12-17"},
+  {"id": "webflow", "title": "Webflow", "summary": "Your sites, pages and collections.", "category": "design", "server": "https://mcp.webflow.com/mcp", "icon": "https://webflow.com/", "checked": "2026-12-17"},
+  {"id": "wix", "title": "Wix", "summary": "Your Wix sites and what is on them.", "category": "design", "server": "https://mcp.wix.com/mcp", "icon": "https://www.wix.com/", "checked": "2026-12-17"},
+  {"id": "sentry", "title": "Sentry", "summary": "Errors, issues and releases.", "category": "developer", "server": "https://mcp.sentry.dev/mcp", "icon": "https://sentry.io/", "checked": "2026-12-17"},
+  {"id": "vercel", "title": "Vercel", "summary": "Projects, deployments and logs.", "category": "developer", "server": "https://mcp.vercel.com", "icon": "https://vercel.com/", "checked": "2026-12-17"},
+  {"id": "netlify", "title": "Netlify", "summary": "Sites, deploys and forms.", "category": "developer", "server": "https://mcp.netlify.com/mcp", "icon": "https://www.netlify.com/", "checked": "2026-12-17"},
+  {"id": "supabase", "title": "Supabase", "summary": "Projects, databases and functions.", "category": "developer", "server": "https://mcp.supabase.com/mcp", "icon": "https://supabase.com/", "checked": "2026-12-17"}
+]

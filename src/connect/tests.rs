@@ -39,7 +39,7 @@ fn app<'a>(page: &'a Snapshot, id: &str) -> &'a Row {
 fn a_profile_signed_in_to_google_shows_every_google_app_connected_with_its_accounts() {
     let mut site = FakeSite::new().on("POST", LIST, 200, TWO_ACCOUNTS);
     let found = found(cookies(&[(GOOGLE, "NID"), (GOOGLE, "SAPISID")]), &mut site);
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     let google = section(&page, "google");
     assert_eq!(google.accounts, ["you@example.com", "work@example.com"]);
     assert_eq!(google.sign_in_with.as_deref(), Some("google-accounts"));
@@ -59,8 +59,9 @@ fn a_profile_signed_in_to_google_shows_every_google_app_connected_with_its_accou
 
 #[test]
 fn before_the_first_check_every_app_is_checking() {
-    let page = snapshot(&every_skill_on(), None);
-    assert!(page.sections.iter().flat_map(|section| &section.apps).all(|row| row.state == State::Checking));
+    let page = snapshot(&every_skill_on(), None, &[]);
+    let skills = page.sections.iter().flat_map(|section| &section.apps).filter(|row| row.kind == "skill");
+    assert!(skills.into_iter().all(|row| row.state == State::Checking));
     assert_eq!(page.connected, 0);
 }
 
@@ -69,9 +70,9 @@ fn no_login_shows_each_app_signed_out_with_its_own_sign_in_and_asks_no_site() {
     let mut site = FakeSite::new();
     let found = found(cookies(&[(GOOGLE, "NID")]), &mut site);
     assert!(found.accounts.is_empty() && site.sent().is_empty(), "no account call without a login");
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     assert_eq!(page.connected, 0);
-    for row in page.sections.iter().flat_map(|section| &section.apps) {
+    for row in page.sections.iter().flat_map(|section| &section.apps).filter(|row| row.kind == "skill") {
         let skill = crate::skillset::by_name(&row.id).unwrap();
         assert_eq!(row.state, State::SignedOut { sign_in: skill.sign_in.to_string() }, "{}", row.id);
     }
@@ -83,7 +84,7 @@ fn no_login_shows_each_app_signed_out_with_its_own_sign_in_and_asks_no_site() {
 #[test]
 fn a_skill_turned_off_shows_its_switch_off() {
     let on: Vec<String> = every_skill_on().into_iter().filter(|name| name != "gmail").collect();
-    let page = snapshot(&on, Some(&Found::default()));
+    let page = snapshot(&on, Some(&Found::default()), &[]);
     assert!(!app(&page, "gmail").agent);
     assert!(app(&page, "google-docs").agent);
 }
@@ -91,7 +92,7 @@ fn a_skill_turned_off_shows_its_switch_off() {
 #[test]
 fn the_sites_signed_in_by_their_own_cookies_show_connected_unnamed() {
     let found = found(cookies(&[("https://app.slack.com/", "d"), ("https://x.com/", "guest_id")]), &mut FakeSite::new());
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     let names: Vec<&str> = section(&page, "signed-in").apps.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(names, ["Notion", "Slack", "X"]);
     assert_eq!(app(&page, "slack").state, State::Connected { accounts: Vec::new() });
@@ -109,7 +110,7 @@ fn notion_names_its_workspaces_from_the_address_that_holds_the_login() {
         .on("POST", "https://app.notion.com/api/v3/getSpaces", 401, "{}")
         .on("POST", "https://www.notion.so/api/v3/getSpaces", 200, &spaces.to_string());
     let found = found(cookies(&[("https://www.notion.so/", "token_v2")]), &mut site);
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     assert_eq!(app(&page, "notion").state, State::Connected { accounts: vec!["Team space".into(), "Notes".into()] });
     assert_eq!(site.sent().len(), 2);
 }
@@ -121,7 +122,7 @@ fn a_login_the_site_refuses_is_signed_out_and_a_failed_call_leaves_the_cookies_w
         .on("POST", "https://www.notion.so/api/v3/getSpaces", 403, "{}")
         .on("POST", LIST, 500, "");
     let found = found(cookies(&[("https://app.notion.com/", "token_v2"), (GOOGLE, "SID")]), &mut site);
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     assert!(matches!(app(&page, "notion").state, State::SignedOut { .. }), "neither address knows the login");
     assert_eq!(app(&page, "gmail").state, State::Connected { accounts: Vec::new() }, "Google did not answer: the cookies stand");
 }
@@ -130,7 +131,7 @@ fn a_login_the_site_refuses_is_signed_out_and_a_failed_call_leaves_the_cookies_w
 fn google_signed_out_of_every_account_is_signed_out_whatever_cookies_are_left() {
     let mut site = FakeSite::new().on("POST", LIST, 200, r#"["gaia.l.a.r",[]]"#);
     let found = found(cookies(&[(GOOGLE, "SID")]), &mut site);
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     assert!(matches!(app(&page, "gmail").state, State::SignedOut { .. }));
     assert_eq!(page.connected, 0);
 }
@@ -178,7 +179,7 @@ fn a_check_asks_the_platform_for_every_address_then_makes_the_account_calls() {
     assert_eq!(port.sent[0].method, "POST");
     assert_eq!(found.cookies[GOOGLE], ["SAPISID"]);
     assert_eq!(found.accounts["google-accounts"], Ok(vec!["you@example.com".to_string(), "work@example.com".to_string()]));
-    let page = snapshot(&every_skill_on(), Some(&found));
+    let page = snapshot(&every_skill_on(), Some(&found), &[]);
     assert_eq!(section(&page, "google").accounts.len(), 2);
 }
 
@@ -202,14 +203,66 @@ fn the_agents_switch_turns_an_apps_skill_on_or_off_and_nothing_else() {
 #[test]
 fn the_page_and_the_intents_cross_to_the_views_in_their_shape() {
     let found = Found { cookies: cookies(&[(GOOGLE, "SAPISID")]), accounts: Accounts::new() };
-    let text = serde_json::to_value(snapshot(&every_skill_on(), Some(&found))).unwrap();
+    let text = serde_json::to_value(snapshot(&every_skill_on(), Some(&found), &[])).unwrap();
     assert_eq!(text["sections"][0]["signInWith"], "google-accounts");
     assert_eq!(text["sections"][0]["apps"][0]["state"]["kind"], "connected");
     assert_eq!(text["sections"][1]["apps"][0]["state"]["kind"], "signedOut");
     assert!(text["sections"][1]["apps"][0]["state"]["signIn"].is_string());
-    assert_eq!(serde_json::to_value(snapshot(&[], None)).unwrap()["sections"][0]["apps"][0]["state"], json!({"kind": "checking"}));
+    assert_eq!(serde_json::to_value(snapshot(&[], None, &[])).unwrap()["sections"][0]["apps"][0]["state"], json!({"kind": "checking"}));
     let intent: Intent = serde_json::from_value(json!({"kind": "agent", "app": "gmail", "on": false})).unwrap();
     assert_eq!(intent, Intent::Agent { app: "gmail".into(), on: false });
     assert_eq!(serde_json::to_value(Effect::SignIn { address: "a".into(), away_from: "b".into() }).unwrap(), json!({"kind": "signIn", "address": "a", "awayFrom": "b"}));
     assert_eq!(serde_json::to_value(Effect::SetSkill { skill: "gmail".into(), on: true }).unwrap(), json!({"kind": "setSkill", "skill": "gmail", "on": true}));
+}
+
+#[test]
+fn the_catalog_holds_checked_servers_of_apps_no_skill_reaches() {
+    let apps = catalog::catalog();
+    assert!(apps.len() >= 10, "the catalog was not read");
+    let mut ids: Vec<&str> = apps.iter().map(|app| app.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), apps.len(), "an id twice");
+    for app in apps {
+        assert!(app.server.starts_with("https://") && !app.checked.is_empty(), "{}", app.id);
+        assert!(["work", "chat", "developer", "design"].contains(&app.category.as_str()), "{}", app.id);
+        let host = url::Url::parse(&app.server).unwrap().host_str().unwrap().to_owned();
+        for skill in crate::skillset::SKILLS {
+            assert!(skill.app.as_ref().is_none_or(|own| own.title != app.title), "{} is a skill's app", app.id);
+            assert!(!skill.sites.iter().any(|site| site.ends_with(&host)), "{} is reached by the {} skill", app.id, skill.name);
+        }
+    }
+    assert_eq!(catalog::for_address("https://mcp.linear.app/mcp/").map(|app| app.id.as_str()), Some("linear"));
+    assert!(catalog::for_address("https://mcp.linear.app/other").is_none());
+}
+
+#[test]
+fn a_catalog_app_is_connected_when_the_platform_keeps_a_server_at_its_address() {
+    let servers = [
+        Server { record: "rec-linear".into(), address: Some("https://mcp.linear.app/mcp/".into()), enabled: false },
+        Server { record: "rec-own".into(), address: Some("https://tools.example/mcp".into()), enabled: true },
+        Server { record: "rec-program".into(), address: None, enabled: true },
+    ];
+    let page = snapshot(&every_skill_on(), Some(&Found::default()), &servers);
+    let apps = section(&page, "apps");
+    assert_eq!(apps.apps.len(), catalog::catalog().len());
+    let linear = app(&page, "linear");
+    assert_eq!(linear.kind, "server");
+    assert_eq!(linear.record.as_deref(), Some("rec-linear"));
+    assert_eq!(linear.state, State::Connected { accounts: Vec::new() });
+    assert!(!linear.agent, "the server is turned off");
+    let sentry = app(&page, "sentry");
+    assert_eq!((sentry.state.clone(), sentry.record.clone()), (State::NotConnected, None));
+    assert_eq!(page.connected, 1);
+}
+
+#[test]
+fn connecting_a_catalog_app_adds_its_server_and_a_server_is_turned_off_or_taken_away_by_its_record() {
+    let Effect::Connect { title, server, client } = intend(&Intent::Connect { app: "linear".into() }).unwrap() else { panic!("a connection") };
+    assert_eq!((title.as_str(), server.as_str(), client), ("Linear", "https://mcp.linear.app/mcp", None));
+    assert!(intend(&Intent::Connect { app: "notion".into() }).is_err(), "Notion is a skill's");
+    assert_eq!(intend(&Intent::Server { record: "rec-1".into(), on: false }), Ok(Effect::SetServer { record: "rec-1".into(), on: false }));
+    assert_eq!(intend(&Intent::Remove { record: "rec-1".into() }), Ok(Effect::RemoveServer { record: "rec-1".into() }));
+    assert!(intend(&Intent::Remove { record: "../x".into() }).is_err());
+    assert!(intend(&Intent::Server { record: String::new(), on: true }).is_err());
 }

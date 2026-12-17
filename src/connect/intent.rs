@@ -1,7 +1,9 @@
-//! What the person's buttons on the page do: sign in to an app's site in a tab, or let the agent use an app or not.
+//! What the person's buttons on the page do: sign in to an app's site in a tab, connect a catalog
+//! app through its server, let the agent use an app or not, or take a server away.
 
 use serde::{Deserialize, Serialize};
 
+use super::catalog;
 use crate::skillset::{self, app};
 
 /// What the view sends when the person presses a button.
@@ -10,8 +12,14 @@ use crate::skillset::{self, app};
 pub enum Intent {
     /// Sign in to the site of an app, or of a section ([`super::Section::sign_in_with`]).
     SignIn { app: String },
-    /// Let Sid's agent use an app, or not.
+    /// Let Sid's agent use an app of the browser's sign-ins, or not.
     Agent { app: String, on: bool },
+    /// Connect an app of the catalog through its server.
+    Connect { app: String },
+    /// Let runs use a server the platform keeps, or not.
+    Server { record: String, on: bool },
+    /// Take a server away, and its sign-in with it.
+    Remove { record: String },
 }
 
 /// What the platform does next.
@@ -27,6 +35,13 @@ pub enum Effect {
     },
     /// Turns the skill on or off where the platform keeps the person's choice of skills, and draws the page again.
     SetSkill { skill: String, on: bool },
+    /// Adds the server at `server` under `title`, signing in to it the way it asks (MCP's authorization); `client` is
+    /// a client registered for Sid by hand, for a server that registers none by itself.
+    Connect { title: String, server: String, client: Option<String> },
+    /// Lets runs use the server, or not.
+    SetServer { record: String, on: bool },
+    /// Takes the server away, revoking its sign-in where it can.
+    RemoveServer { record: String },
 }
 
 /// What follows an intent.
@@ -43,5 +58,20 @@ pub fn intend(intent: &Intent) -> Result<Effect, String> {
             }
             Ok(Effect::SetSkill { skill: app.clone(), on: *on })
         }
+        Intent::Connect { app } => {
+            let app = catalog::by_id(app).ok_or_else(|| format!("{app} is not an app of the catalog"))?;
+            Ok(Effect::Connect { title: app.title.clone(), server: app.server.clone(), client: app.client.clone() })
+        }
+        Intent::Server { record, on } => Ok(Effect::SetServer { record: record_of(record)?, on: *on }),
+        Intent::Remove { record } => Ok(Effect::RemoveServer { record: record_of(record)? }),
     }
+}
+
+/// A record's id as the view sent it: some text, which the platform checks against what it keeps.
+fn record_of(record: &str) -> Result<String, String> {
+    let record = record.trim();
+    if record.is_empty() || record.len() > 64 || !record.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("no such server".into());
+    }
+    Ok(record.to_string())
 }

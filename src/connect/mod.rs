@@ -5,7 +5,11 @@
 //! The platform answers two things through [`Port`], and decides nothing: the names of the cookies the profile holds for
 //! an address (never a value), and requests with the profile's cookies and no page, which the account calls send.
 //! [`check`] asks it; the view draws the [`Snapshot`] and sends an [`Intent`]; [`intend`] says what follows.
+//!
+//! The other apps are connected through their own MCP servers, from a catalog (`catalog.json`); the
+//! platform keeps the servers and their sign-ins, and tells the page which it keeps ([`Server`]).
 
+pub mod catalog;
 mod check;
 mod intent;
 mod snapshot;
@@ -42,11 +46,23 @@ pub struct Snapshot {
     pub sections: Vec<Section>,
 }
 
-/// A part of the page: Google's apps, or the other sites the browser signs in to.
+/// A server the platform keeps (MCP), as the page needs to know it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Server {
+    /// The platform's own id for it, which the view's intents carry.
+    pub record: String,
+    /// Its address, when it is reached over HTTP.
+    pub address: Option<String>,
+    /// Whether runs may use it.
+    pub enabled: bool,
+}
+
+/// A part of the page: Google's apps, the other sites the browser signs in to, or the apps of the
+/// catalog.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Section {
-    /// `google` or `signed-in`.
+    /// `google`, `signed-in` or `apps`.
     pub id: String,
     pub title: String,
     /// Who is signed in, for a section whose apps share one login: Google's accounts.
@@ -61,8 +77,13 @@ pub struct Section {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
-    /// The skill's name, which the view's intents carry.
+    /// The skill's name, or the catalog app's id, which the view's intents carry.
     pub id: String,
+    /// `skill` for an app the browser's sign-in connects, `server` for one of the catalog.
+    pub kind: String,
+    /// The platform's id of the server that connects a catalog app, when it keeps one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
     pub title: String,
     pub summary: String,
     /// What the page's chips sort it by: `google`, `chat`, `work`, `developer` or `design`.
@@ -87,6 +108,8 @@ pub enum State {
         #[serde(rename = "signIn")]
         sign_in: String,
     },
+    /// A catalog app no server of the platform's connects: the person connects it.
+    NotConnected,
 }
 
 /// The addresses whose cookies' names the page needs, each once.
