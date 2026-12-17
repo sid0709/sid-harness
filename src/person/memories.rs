@@ -10,6 +10,7 @@
 mod prompt;
 #[cfg(test)]
 mod tests;
+pub mod writer;
 
 pub use prompt::{PROMPT_CHARS, block, reference};
 
