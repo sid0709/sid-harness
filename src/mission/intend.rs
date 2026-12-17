@@ -4,7 +4,7 @@
 //! read them. The person enters such a value on the page and continues.
 
 use super::protocol::{
-    Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, MissionSnapshot, OfferId, OfferState, RunCommand,
+    Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, Line, MissionSnapshot, OfferId, OfferState, RunCommand,
 };
 
 /// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
@@ -59,6 +59,8 @@ pub struct Effects {
     pub stop: bool,
     /// Why nothing was done, for the view to say.
     pub refused: Option<Refusal>,
+    /// A memory the writer kept that the person took back: the host takes it out of the Memory Vault, as the person.
+    pub forget: Option<String>,
     /// What the vault kept, for a view that shows it beside the answer.
     pub note: Option<String>,
     /// The person's hand on the run's tab: taken over (`Some(true)`) or given back (`Some(false)`), for the host to
@@ -110,7 +112,19 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
             ..Effects::default()
         },
         Intent::TakeOver | Intent::GiveBack => Effects::default(),
+        Intent::Forget { memory } => forget(mission, memory),
     }
+}
+
+/// A memory the writer kept after a run, taken back by the person: once, and only one it added.
+fn forget(mission: &MissionSnapshot, memory: String) -> Effects {
+    let kept = mission.lines.iter().any(|line| {
+        matches!(line, Line::Remembered { memories } if memories.iter().any(|kept| kept.id == memory && kept.can_undo()))
+    });
+    if !kept {
+        return refuse(Refusal::NotOpen);
+    }
+    Effects { changes: vec![Change::Forgotten { memory: memory.clone() }], forget: Some(memory), ..Effects::default() }
 }
 
 /// What the run is told when the person gives its tab back: the page may not be as it last saw it, and what it

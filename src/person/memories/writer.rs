@@ -50,7 +50,8 @@ pub struct Proposed {
 }
 
 /// How a memory changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum How {
     Added,
     Updated,

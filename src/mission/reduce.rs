@@ -75,6 +75,20 @@ impl MissionSnapshot {
             Change::Draft { note } => self.draft(note),
             Change::Finished { answered, text, sources } => self.finish(*answered, text, sources, event.at_ms),
             Change::Stopped { message } => self.stop(message, event.at_ms),
+            Change::Remembered { memories } => {
+                if !memories.is_empty() {
+                    self.lines.push(Line::Remembered { memories: memories.clone() });
+                }
+            }
+            Change::Forgotten { memory } => {
+                for line in &mut self.lines {
+                    if let Line::Remembered { memories } = line {
+                        for kept in memories.iter_mut().filter(|kept| kept.id == *memory) {
+                            kept.undone = true;
+                        }
+                    }
+                }
+            }
         }
         true
     }

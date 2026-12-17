@@ -2,8 +2,10 @@
 
 use super::{FakeVault, Script, choice, decision, detail, plain, private, tool_call};
 use crate::learn::Proposal;
+use crate::memories::{Kind, writer::How};
 use crate::mission::{
-    AskAnswer, AskId, AskState, Change, Effects, Intent, OfferId, Refusal, RunCommand, RunState, intend,
+    AskAnswer, AskId, AskState, Change, Effects, Intent, Line, MemoryLine, OfferId, Refusal, RunCommand, RunState,
+    intend,
 };
 
 fn ask(leg: u32, id: &str) -> AskId {
@@ -264,4 +266,28 @@ fn a_run_that_waits_or_none_is_not_taken_over_and_the_end_of_a_run_frees_its_tab
     taken.change(Change::Stopped { message: "Stopped.".into() });
     assert!(!taken.mission.taken);
     assert_eq!(taken.mission.run, RunState::Idle);
+}
+
+/// What the Memory Vault's writer changed after a run is a line of the mission (the app's docs/diary-memory-keys.md
+/// §5.2), and the person takes back a memory it added, once; an update or a removal is not taken back here.
+#[test]
+fn a_memory_the_writer_added_is_taken_back_once_and_no_other() {
+    let mut script = Script::new();
+    script.begun("Find a flight");
+    let added = MemoryLine { how: How::Added, id: "m-1".into(), kind: Kind::Preference, text: "Aisle seats.".into(), undone: false };
+    let updated = MemoryLine { how: How::Updated, id: "m-2".into(), ..added.clone() };
+    script.change(Change::Remembered { memories: vec![added, updated] });
+    script.change(Change::Remembered { memories: Vec::new() });
+    let lines = |script: &Script| -> Vec<MemoryLine> {
+        script.mission.lines.iter().filter_map(|line| match line { Line::Remembered { memories } => Some(memories.clone()), _ => None }).flatten().collect()
+    };
+    assert_eq!(lines(&script).len(), 2, "one line, and none for a run that changed nothing");
+    let effects = intend(&script.mission, Intent::Forget { memory: "m-1".into() }, &mut FakeVault::default());
+    assert_eq!((effects.forget.as_deref(), effects.changes.clone()), (Some("m-1"), vec![Change::Forgotten { memory: "m-1".into() }]));
+    script.changes(effects.changes);
+    assert_eq!(lines(&script).iter().map(|kept| kept.undone).collect::<Vec<_>>(), [true, false]);
+    let again = intend(&script.mission, Intent::Forget { memory: "m-1".into() }, &mut FakeVault::default());
+    assert_eq!(again, refused(Refusal::NotOpen), "taken back once");
+    let update = intend(&script.mission, Intent::Forget { memory: "m-2".into() }, &mut FakeVault::default());
+    assert_eq!(update, refused(Refusal::NotOpen));
 }
