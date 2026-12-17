@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::ctx::parse_json;
 use super::text::text_arg;
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "slack",
@@ -18,6 +18,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     changes: Some("post, edit and delete messages, react, and join or change channels in your Slack workspaces"),
     functions: &[Function { name: "listWorkspaces", run: list_workspaces }, Function { name: "__call", run: call }],
     prelude: include_str!("slack_client.js"),
+    app: Some(App {
+        title: "Slack",
+        summary: "Read and post in your workspaces.",
+        group: Group::SignedIn,
+        category: Category::Chat,
+        icon: "https://app.slack.com/",
+        signed_in: &[("https://app.slack.com/", "d")],
+        account: None,
+    }),
 };
 
 const ORIGIN: &str = "https://app.slack.com";

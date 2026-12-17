@@ -11,6 +11,7 @@
 //! (`Session::ask_session_writes`), as for a script's own requests; in Read only nothing is changed. What the model reads
 //! of a skill is its text (`person/skills/<name>/SKILL.md`); `docs/skills.md` lists them all.
 
+pub mod app;
 pub(crate) mod bind;
 mod ctx;
 mod scan;
@@ -34,6 +35,7 @@ pub(crate) mod testing;
 
 use serde_json::Value;
 
+pub use app::{Account, App, Category, Group};
 pub use ctx::{Ctx, Reply};
 pub use scan::used_in;
 
@@ -61,6 +63,8 @@ pub struct SiteSkill {
     /// JavaScript run once its functions are bound, for what reads better as a script (`googleAccounts.print`, a client
     /// object): it calls the functions above, and has no other way out.
     pub prelude: &'static str,
+    /// How Settings > Connected Apps lists it (`app.rs`, `connect`): none for a skill that is no app of the person's.
+    pub app: Option<App>,
 }
 
 /// One function of a skill: what it is called in a script, and the code it runs with the script's arguments.

@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::text::{encode, number_arg, text_arg};
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "gmail",
@@ -23,6 +23,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "threadUrl", run: thread_url },
     ],
     prelude: "",
+    app: Some(App {
+        title: "Gmail",
+        summary: "Search and read your mail.",
+        group: Group::Google,
+        category: Category::Google,
+        icon: "https://mail.google.com/",
+        signed_in: super::google_accounts::COOKIES,
+        account: Some(&super::google_accounts::ACCOUNT),
+    }),
 };
 
 const ORIGIN: &str = "https://mail.google.com";

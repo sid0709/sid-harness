@@ -9,7 +9,7 @@ mod parse;
 use serde_json::{Value, json};
 
 use super::text::{encode, json_after, number_arg, text_arg};
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "youtube",
@@ -26,6 +26,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "getComments", run: get_comments },
     ],
     prelude: "",
+    app: Some(App {
+        title: "YouTube",
+        summary: "Search videos, and read their transcripts and comments.",
+        group: Group::Google,
+        category: Category::Google,
+        icon: "https://www.youtube.com/",
+        signed_in: &[("https://www.youtube.com/", "SAPISID"), ("https://www.youtube.com/", "__Secure-1PSID"), ("https://www.youtube.com/", "LOGIN_INFO")],
+        account: None,
+    }),
 };
 
 const SITE: &str = "https://www.youtube.com";

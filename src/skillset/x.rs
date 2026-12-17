@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use api::{graphql, rest};
 use super::text::{encode, number_arg, text_arg};
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "x-twitter",
@@ -49,6 +49,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "sendDm", run: send_dm },
     ],
     prelude: "",
+    app: Some(App {
+        title: "X",
+        summary: "Read and post on X.",
+        group: Group::SignedIn,
+        category: Category::Chat,
+        icon: "https://x.com/",
+        signed_in: &[("https://x.com/", "auth_token")],
+        account: None,
+    }),
 };
 
 fn id_arg(value: Option<&Value>, name: &str) -> Result<String, String> {

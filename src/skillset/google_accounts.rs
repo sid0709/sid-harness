@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 use super::wire::{self, Field};
-use super::{Ctx, Function, SiteSkill};
+use super::{Account, Ctx, Function, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-accounts",
@@ -30,7 +30,26 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     ? accounts.map((a) => `uid ${a.accountId}: ${a.name} <${a.email}>${a.needsSignIn ? " (signed in before; Google asks to sign in again)" : ""}`).join("\n")
     : "No Google account is signed in to this profile: the person signs in to Google in Sid first.");
 };"#,
+    app: None,
 };
+
+/// The cookies Google keeps on all its addresses while an account is signed in: any one shows Sid holds a login, for
+/// every Google app (`app.rs`).
+pub(super) const COOKIES: &[(&str, &str)] =
+    &[("https://accounts.google.com/", "SAPISID"), ("https://accounts.google.com/", "__Secure-1PSID"), ("https://accounts.google.com/", "SID")];
+
+/// The call that names the Google accounts signed in, shared by every Google app (`app.rs`).
+pub(super) static ACCOUNT: Account = Account { skill: &SKILL, run: names };
+
+/// The addresses of the accounts signed in, the default first; an account Google wants signed in again is left out.
+fn names(ctx: &mut Ctx<'_>) -> Result<Vec<String>, String> {
+    let reply = ctx.request("POST", LIST, HEADERS, " ".into())?.expect_ok("Google's list of accounts")?;
+    Ok(entries(listed(&reply.text)?)
+        .into_iter()
+        .filter(|account| account.get("needsSignIn") != Some(&json!(true)))
+        .filter_map(|account| account["email"].as_str().map(str::to_owned))
+        .collect())
+}
 
 /// The list as Chromium asks for it (`gaia_urls.cc`: `kListAccountsSuffix` with its source): the answer in binary.
 const LIST: &str = "https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard&laf=b64bin";

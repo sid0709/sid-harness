@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-docs",
@@ -20,6 +20,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "editUrl", run: edit_url },
     ],
     prelude: "",
+    app: Some(App {
+        title: "Google Docs",
+        summary: "Read your documents.",
+        group: Group::Google,
+        category: Category::Google,
+        icon: "https://docs.google.com/document/",
+        signed_in: super::google_accounts::COOKIES,
+        account: Some(&super::google_accounts::ACCOUNT),
+    }),
 };
 
 /// A document: its id, and the account it is read as when the address names one.

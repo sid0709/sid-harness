@@ -44,6 +44,11 @@ opens no tab for it.
   told. In auto mode the person is asked nothing and the change goes ahead, as Sid's other actions that cannot be taken
   back do. In Read only nothing is changed. A script's own `sessionFetch` keeps the rule it had: a request other than GET
   or HEAD waits for the leave of its origin (`session:<origin>`).
+- **Each skill says how Settings > Connected Apps lists it** (`SiteSkill::app`, `skillset/app.rs`): its name there, a
+  line, Google's group or the other sites', its icon's page, the cookies whose presence shows Sid holds a login, and the
+  call that names who is signed in with no page (Google's list of accounts, Notion's workspaces). The page asks the
+  platform for those cookies' names only, never a value, and makes the calls; `connect` draws it and says what its buttons
+  do: sign in in a tab, or turn the skill on or off (the app's `docs/connected-apps.md`).
 - **A skill the person turned off is not given to a script** (`Kind::Eval::skills` holds those its source calls that are
   on); its global says it is off.
 

@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 
 use super::text::text_arg;
-use super::{Ctx, Function, SiteSkill};
+use super::{Account, App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "notion",
@@ -18,7 +18,46 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     changes: Some("write to your Notion pages (add blocks, make pages, rename them)"),
     functions: &[Function { name: "__call", run: call }],
     prelude: include_str!("notion_client.js"),
+    app: Some(App {
+        title: "Notion",
+        summary: "Find, read and write your pages.",
+        group: Group::SignedIn,
+        category: Category::Work,
+        icon: "https://www.notion.so/",
+        signed_in: &[("https://www.notion.so/", "token_v2"), ("https://app.notion.com/", "token_v2")],
+        account: Some(&ACCOUNT),
+    }),
 };
+
+/// The call that names the workspaces signed in, for Settings > Connected Apps (`app.rs`).
+static ACCOUNT: Account = Account { skill: &SKILL, run: spaces };
+
+/// The names of the workspaces of every user signed in, from whichever address holds the login, as the client's
+/// `listAccounts` finds them (`notion_client.js`): none when neither address knows a login.
+fn spaces(ctx: &mut Ctx<'_>) -> Result<Vec<String>, String> {
+    let headers = [("Content-Type", "application/json")];
+    for origin in SKILL.sites {
+        let reply = ctx.request("POST", &format!("{origin}/api/v3/getSpaces"), &headers, "{}".into())?;
+        if reply.status == 401 || reply.status == 403 {
+            continue;
+        }
+        let users = reply.expect_ok("getSpaces")?.json()?;
+        let mut names: Vec<String> = Vec::new();
+        for user in users.as_object().into_iter().flat_map(|users| users.values()) {
+            for space in user["space"].as_object().into_iter().flat_map(|spaces| spaces.values()) {
+                let record = &space["value"];
+                let value = if record.get("value").is_some() { &record["value"] } else { record };
+                if let Some(name) = value["name"].as_str().map(str::trim).filter(|name| !name.is_empty())
+                    && !names.iter().any(|known| known == name)
+                {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        return Ok(names);
+    }
+    Ok(Vec::new())
+}
 
 /// The calls of Notion's API that only read, whatever their method. Any other call changes something.
 const READS: &[&str] = &[

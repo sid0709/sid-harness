@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::ctx::parse_json;
 use super::text::{number_arg, text_arg};
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-people",
@@ -17,6 +17,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     changes: None,
     functions: &[Function { name: "lookup", run: lookup }, Function { name: "lookupAll", run: lookup_all }],
     prelude: "",
+    app: Some(App {
+        title: "Google Contacts",
+        summary: "Look up the people you know.",
+        group: Group::Google,
+        category: Category::Google,
+        icon: "https://contacts.google.com/",
+        signed_in: super::google_accounts::COOKIES,
+        account: Some(&super::google_accounts::ACCOUNT),
+    }),
 };
 
 const ORIGIN: &str = "https://photos.google.com";

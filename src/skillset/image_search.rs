@@ -16,6 +16,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     changes: None,
     functions: &[Function { name: "search", run: search }],
     prelude: "",
+    app: None,
 };
 
 /// The search's filters, as Google Images' own address writes them (`tbs`).

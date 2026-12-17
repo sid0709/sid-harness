@@ -17,6 +17,7 @@ pub use image;
 pub mod act;
 pub mod browse;
 pub mod conduct;
+pub mod connect;
 pub mod engine;
 pub mod history;
 pub mod kept;

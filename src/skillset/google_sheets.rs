@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::google_docs::{Doc, address, doc_of, refused};
 use super::text::{query_value, text_arg};
-use super::{Ctx, Function, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-sheets",
@@ -29,6 +29,15 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "editUrl", run: edit_url },
     ],
     prelude: include_str!("google_sheets/stage.js"),
+    app: Some(App {
+        title: "Google Sheets",
+        summary: "Read, make and fill in spreadsheets.",
+        group: Group::Google,
+        category: Category::Google,
+        icon: "https://docs.google.com/spreadsheets/",
+        signed_in: super::google_accounts::COOKIES,
+        account: Some(&super::google_accounts::ACCOUNT),
+    }),
 };
 
 const KIND: &str = "spreadsheets";
