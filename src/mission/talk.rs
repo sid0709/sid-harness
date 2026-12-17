@@ -42,7 +42,10 @@ fn in_language(text: &str, language: &str) -> String {
 /// What the agent holds of the person, as one text for the model: notes and details whole, the
 /// names of those held back or kept to themselves, saved answers, and the files they keep.
 fn memory_text(vault: &Vault, files: &[Resource]) -> String {
-    let mut out = String::new();
+    let mut out = crate::memories::block(&vault.memories, "").0;
+    if !out.is_empty() {
+        out.push_str("\n\n");
+    }
     let shown: Vec<_> = vault.fields.iter().filter(|field| field.shown()).collect();
     if shown.is_empty() {
         out.push_str("Notes and details: none.\n");

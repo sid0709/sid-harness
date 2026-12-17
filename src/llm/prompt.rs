@@ -106,7 +106,7 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
             String::new()
         },
     );
-    let mut vault = profile.vault.prompt_block();
+    let mut vault = profile.vault.prompt_block_at(task.start_url.as_deref().unwrap_or(""));
     if profile.vault.has_readable_memory() {
         vault.push_str("\n\n");
         vault.push_str(crate::resource::MEMORY_USE_INSTRUCTION);

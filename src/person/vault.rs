@@ -133,11 +133,21 @@ pub struct Vault {
     /// The sites the person keeps a sign-in for (`logins.json`), with no password.
     #[serde(default)]
     pub logins: Vec<Login>,
+    /// The person's memories (the Memory Vault, `memories`): their instructions, preferences and facts, read whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub memories: Vec<crate::memories::Memory>,
 }
 
 impl Vault {
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty() && self.answers.is_empty() && self.accounts.is_empty() && self.logins.is_empty()
+        self.fields.is_empty() && self.answers.is_empty() && self.accounts.is_empty() && self.logins.is_empty() && self.memories.is_empty()
+    }
+
+    /// A memory by its id, or by its reference (`memory:<id>`).
+    pub fn memory(&self, id: &str) -> Option<&crate::memories::Memory> {
+        let id = id.trim();
+        let id = id.strip_prefix("memory:").unwrap_or(id);
+        self.memories.iter().find(|memory| memory.id == id)
     }
 
     /// A saved sign-in by its key.
@@ -165,7 +175,7 @@ impl Vault {
     }
 
     pub fn has_readable_memory(&self) -> bool {
-        self.has_answers() || self.fields.iter().any(Field::shown)
+        self.has_answers() || self.fields.iter().any(Field::shown) || !self.memories.is_empty()
     }
 
     /// The keys that can be typed by reference, for a note to a model that named another.
@@ -173,14 +183,23 @@ impl Vault {
         self.fields.iter().filter(|field| field.by_reference()).map(|field| field.key.as_str()).collect()
     }
 
-    /// What the system prompt says of the vault: the details the model reads, the ones it may
+    /// What the system prompt says of the vault: the person's memories, the details the model reads, the ones it may
     /// only name, the ones it must leave alone, and the answers it may ask to read. Empty for an
     /// empty vault.
     pub fn prompt_block(&self) -> String {
+        self.prompt_block_at("")
+    }
+
+    /// `prompt_block` for a run that begins at `site` (an address, or empty): past the memories' budget, those about
+    /// that site are told first.
+    pub fn prompt_block_at(&self, site: &str) -> String {
         let shown: Vec<&Field> = self.fields.iter().filter(|field| field.shown()).collect();
         let held: Vec<&Field> = self.fields.iter().filter(|field| field.by_reference()).collect();
         let never: Vec<&Field> = self.fields.iter().filter(|field| field.policy == Policy::Never).collect();
-        let mut out = String::new();
+        let mut out = crate::memories::block(&self.memories, site).0;
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
         if !shown.is_empty() {
             out.push_str("Details of the person, as they gave them; use them for the page's questions:\n");
             for field in shown {

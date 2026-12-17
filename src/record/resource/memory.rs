@@ -5,6 +5,8 @@ use super::{ResourceEvent, ResourceKey, ResourceKind, ResourceStatus};
 use crate::{session::Session, vault::Vault};
 
 const MAX_MEMORY_USES_PER_STEP: usize = 12;
+/// The most characters of a memory a view shows as the title of its use.
+const MEMORY_TITLE_CHARS: usize = 80;
 
 pub const MEMORY_USE_INSTRUCTION: &str = "In memoryUses, report only memories that materially informed this step or answer. Use their exact reference IDs as shown, and select a purpose. Set relatedId to the exact skill name or tool ID only when that resource was used with the memory; otherwise use null. Use an empty list when you used no memories. Never include memory values, credentials, or tool arguments in this list.";
 
@@ -67,15 +69,22 @@ impl MemoryUse {
                 continue;
             };
             let id = report.id.trim();
-            let entry = match id.strip_prefix("field:") {
-                Some(key) => vault
-                    .field(key)
-                    .filter(|field| field.shown())
-                    .map(|field| (Self::field_id(&field.key), &field.label)),
-                None => vault
-                    .answer(id)
-                    .filter(|answer| answer_shown(&answer.id))
-                    .map(|answer| (answer.id.clone(), &answer.title)),
+            let entry = if id.starts_with("memory:") {
+                // A memory of the Memory Vault is named by its reference, and shown by its first words.
+                vault
+                    .memory(id)
+                    .map(|memory| (crate::memories::reference(&memory.id), crate::model::clip_text(memory.text.lines().next().unwrap_or(""), MEMORY_TITLE_CHARS)))
+            } else {
+                match id.strip_prefix("field:") {
+                    Some(key) => vault
+                        .field(key)
+                        .filter(|field| field.shown())
+                        .map(|field| (Self::field_id(&field.key), field.label.clone())),
+                    None => vault
+                        .answer(id)
+                        .filter(|answer| answer_shown(&answer.id))
+                        .map(|answer| (answer.id.clone(), answer.title.clone())),
+                }
             };
             let Some((id, title)) = entry else {
                 continue;
@@ -95,7 +104,7 @@ impl MemoryUse {
                 sequence: first_sequence + events.len(),
                 kind: ResourceKind::Memory,
                 id,
-                title: title.clone(),
+                title,
                 status: ResourceStatus::Opened,
                 purpose: Some(report.purpose),
                 related,
