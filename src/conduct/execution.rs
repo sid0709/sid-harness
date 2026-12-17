@@ -188,7 +188,7 @@ pub fn run(
                 }
                 let message = closing_message(&step);
                 let done = step.status == Status::Done;
-                if done {
+                if done && !journey.keeps_memories {
                     offer(agent, id, browser, &mut offered);
                 }
                 journey.last = Some(step);
@@ -273,7 +273,7 @@ pub fn run(
                 continue;
             }
             let stopped = step.status == Status::NeedPerson;
-            if stopped {
+            if stopped && !journey.keeps_memories {
                 offer(agent, id, browser, &mut offered);
             }
             browser.tell(Told::Paused(message));

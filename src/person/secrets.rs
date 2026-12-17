@@ -8,38 +8,70 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+mod paint;
+#[cfg(test)]
+mod painted;
+mod spellings;
+
+pub use paint::PageBox;
+
 use serde_json::Value;
-use crate::observe::{ActionResult, Observation};
+use zeroize::Zeroizing;
+
+use crate::keys::KeyValues;
+use crate::observe::{ActionResult, Observation, without_fragment};
 
 /// What a secret is replaced by in what the page reports.
 pub const PRIVATE: &str = "[private]";
 /// The fewest characters a value must have to be taken out of what the page reports: a shorter
 /// one would tear words and numbers that only happen to contain it.
 const MIN_SCRUBBED: usize = 4;
-/// The values of the private notes, by key, in memory only. Shared between the run and the window
-/// that hands it a detail the person gave privately.
+/// The values of the private notes, by key, in memory only, and wiped when the last copy of them is dropped. Shared
+/// between the run and the window that hands it a detail the person gave privately. A value of the person's Key Vault
+/// (`keys`) is read from the platform's store at the moment the run types it, and held from then on, to be taken out of
+/// what the page reports.
 #[derive(Clone, Default)]
 pub struct Secrets {
-    values: Arc<Mutex<BTreeMap<String, String>>>,
+    values: Arc<Mutex<BTreeMap<String, Zeroizing<String>>>>,
+    /// Where the values of the Key Vault are read: the platform's store; none where it keeps no Key Vault.
+    keys: Option<Arc<dyn KeyValues>>,
+    /// The fields a value was typed into, by the address of their page: painted over while the page stays the same,
+    /// whether or not the map can read what they show (a payment field in another site's frame).
+    typed: Arc<Mutex<Vec<(String, PageBox)>>>,
 }
 
 impl Secrets {
+    /// Secrets that read the values of the person's Key Vault from `keys` when they are typed.
+    pub fn with_keys(keys: Arc<dyn KeyValues>) -> Self {
+        Secrets { keys: Some(keys), ..Secrets::default() }
+    }
+
     /// Takes the values sent, for the keys sent; values from before stay for the other keys.
     pub fn set(&self, values: BTreeMap<String, String>) {
-        self.held().extend(values);
+        self.held().extend(values.into_iter().map(|(key, value)| (key, Zeroizing::new(value))));
     }
 
+    /// The value of `key`: one held, or a part of the Key Vault (`key:<name>.<part>`) read now from the platform's
+    /// store and held from then on.
     pub fn get(&self, key: &str) -> Option<String> {
-        self.held().get(key).cloned()
+        if let Some(value) = self.held().get(key) {
+            return Some(value.as_str().to_owned());
+        }
+        let (name, part) = crate::keys::parse_reference(key)?;
+        let value = self.keys.as_ref()?.value(name, part).filter(|value| !value.is_empty())?;
+        let copy = value.as_str().to_owned();
+        self.held().insert(key.to_owned(), value);
+        Some(copy)
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Zeroizing<String>>> {
         self.values
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Takes every value out of a text, leaving `[private]`.
+    /// Takes every value out of a text, as it was kept and as a page writes it another way (`spellings`), leaving
+    /// `[private]`.
     pub fn scrub_text(&self, text: &str) -> String {
         let mut out = text.to_owned();
         for value in self
@@ -50,28 +82,76 @@ impl Secrets {
             if out.contains(value.as_str()) {
                 out = out.replace(value.as_str(), PRIVATE);
             }
+            for (start, end) in spellings::find(&out, value).into_iter().rev() {
+                out.replace_range(start..end, PRIVATE);
+            }
         }
         out
     }
 
-    /// Takes every value out of everything a look says in words: the page map, the focused field,
-    /// the notes, the results of the actions. Pictures (data URLs) are left alone.
-    pub fn scrub(&self, observation: &mut Observation) {
+    /// Whether a text holds a value, however it is written.
+    fn shows(&self, text: &str) -> bool {
+        !text.is_empty() && self.scrub_text(text) != text
+    }
+
+    /// Keeps where a value was typed: a box of the page at `url`, painted over while the page stays the same.
+    pub fn typed_into(&self, url: &str, place: PageBox) {
+        let mut typed = self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let url = without_fragment(url).to_owned();
+        if !typed.iter().any(|(page, known)| *page == url && *known == place) {
+            typed.push((url, place));
+        }
+    }
+
+    /// Takes every value out of everything a look says in words: the page map, the focused field, the notes, the
+    /// results of the actions. Pictures (data URLs) are left as they are; the boxes that show a value are given back,
+    /// for `paint` to fill once the person's own view of the tab has the picture as it is.
+    pub fn scrub(&self, observation: &mut Observation) -> Vec<PageBox> {
         if self
             .held()
             .values()
             .all(|value| value.chars().count() < MIN_SCRUBBED)
         {
-            return;
+            return Vec::new();
         }
+        let boxes = self.boxes(observation);
         let Ok(mut value) = serde_json::to_value(&*observation) else {
-            return;
+            return boxes;
         };
         if self.scrub_value(&mut value)
             && let Ok(clean) = serde_json::from_value::<Observation>(value)
         {
             *observation = clean;
         }
+        boxes
+    }
+
+    /// Fills `boxes` (from `scrub`) in the look's pictures.
+    pub fn paint(&self, observation: &mut Observation, boxes: &[PageBox]) {
+        paint::paint(observation, boxes);
+    }
+
+    /// The boxes of the page that show a value: the nodes of the map whose words or value hold one, the focused
+    /// field that holds one, and the fields a value was typed into on this page.
+    fn boxes(&self, observation: &Observation) -> Vec<PageBox> {
+        let mut boxes: Vec<PageBox> = Vec::new();
+        if let Some(page) = &observation.page {
+            for node in &page.nodes {
+                if (node.w > 0.0 && node.h > 0.0) && (self.shows(&node.value) || self.shows(&node.name)) {
+                    boxes.push(PageBox { x: node.x, y: node.y, w: node.w, h: node.h });
+                }
+            }
+        }
+        if let Some(focus) = &observation.focus
+            && self.shows(&focus.value)
+            && let (Some(x), Some(y), Some(w), Some(h)) = (focus.x, focus.y, focus.w, focus.h)
+        {
+            boxes.push(PageBox { x, y, w, h });
+        }
+        let url = without_fragment(&observation.url);
+        let typed = self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        boxes.extend(typed.iter().filter(|(page, _)| page == url).map(|(_, place)| *place));
+        boxes
     }
 
     /// Takes every value out of what became of the actions.

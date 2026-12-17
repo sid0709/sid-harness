@@ -59,6 +59,8 @@ fn options(openrouter: bool, models: Models) -> RunOptions {
         resources: Vec::new(),
         skills: Vec::new(),
         unattended: None,
+        keeping: None,
+        key_values: None,
     }
 }
 

@@ -27,6 +27,9 @@ impl Agent {
         let content = answer.content.clone();
         let mut reply = answer.reply;
         super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
+        // A key's tool types its value on the page: its call is the click and the typing it comes to.
+        let mut key_notes = Vec::new();
+        super::keyed::take_key_calls(&mut reply, &s.profile.vault.keys, &mut key_notes);
         // A step that is no plan leaves no plan to follow.
         s.plan_origin = None;
 
@@ -54,6 +57,7 @@ impl Agent {
         // The skills this look put in front of the model go with its turn; one read from here on goes with the next.
         let shown_skills = std::mem::take(&mut s.skills_due);
         s.notes.clear();
+        s.notes.extend(key_notes);
         s.inbox.clear();
         let earlier_memo = s.memo.clone();
         if let Some(memo) = reply.memo.take() {

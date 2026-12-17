@@ -62,6 +62,8 @@ pub struct Journey {
     pub waiting: Option<String>,
     /// Where a yes the person gives is kept, and the request it is given for.
     keeping: Option<(PathBuf, String)>,
+    /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
+    pub(super) keeps_memories: bool,
     /// The tokens a scheduled run may still use, when it is one.
     pub tokens_left: Option<u64>,
     /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
@@ -228,6 +230,7 @@ pub(super) fn browse(
     journey.chat = Some((outcome.chat.clone(), outcome.run.to_owned()));
     journey.start_url = task.start_url.clone();
     journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
+    journey.keeps_memories = job.options.keeping.is_some();
     if !task.milestones.is_empty() {
         lines.teller.tell(Told::Plan(Milestones::with_tools(
                 &task.milestones,
@@ -249,16 +252,32 @@ pub(super) fn browse(
     {
         lines.teller.tell(Told::Question(offer));
     }
+    // A key of the Key Vault sent in a request is the harness's to send (`keys::request`).
+    let tools = super::key_tools::WithKeys::new(
+        job.tools.as_ref(),
+        job.options.profile.vault.keys.clone(),
+        job.options.key_values.clone(),
+        crate::keys::request::https(),
+    );
     let result = run(
         &agent,
         &id,
         browser.as_mut(),
         &lines.commands,
-        job.tools.as_ref(),
+        &tools,
         &mut journey,
     );
     browser.release_pickers();
     browser.hide_cursor();
+    // The keys of the Key Vault the run typed are counted as used.
+    if let Some(folder) = &job.options.keeping {
+        let now = crate::diary::millis(crate::tools::clock::local_now());
+        for name in agent.keys_typed(&id) {
+            if let Err(error) = crate::keys::used(folder, &name, now) {
+                eprintln!("A use of the key {name:?} was not counted: {error}");
+            }
+        }
+    }
     agent.end(&id);
     if by == "browser" {
         lines.teller.tell(Told::Draft(DraftNote::Settled {

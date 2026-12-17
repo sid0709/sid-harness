@@ -74,6 +74,8 @@ impl runs::Platform for Phone {
                 resources: Vec::new(),
                 skills: Vec::new(),
                 unattended: None,
+                keeping: None,
+                key_values: None,
             },
             tools: Box::new(tools),
             catalog,

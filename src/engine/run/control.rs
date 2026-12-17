@@ -36,6 +36,22 @@ impl Agent {
         self.sessions.lock().unwrap().remove(id);
     }
 
+    /// The entries of the Key Vault the run typed a part of, each once, by name (`keys`).
+    pub fn keys_typed(&self, id: &str) -> Vec<String> {
+        let Some(session) = self.session(id) else { return Vec::new() };
+        let s = session.lock().unwrap();
+        let mut names: Vec<String> = Vec::new();
+        for filled in &s.ledger {
+            let Some(reference) = filled.value.strip_prefix("vault:") else { continue };
+            if let Some((name, _)) = crate::keys::parse_reference(reference)
+                && !names.iter().any(|known| known == name)
+            {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
     /// Lets a run that ended go on, with a whole step budget more. The next look is answered as
     /// usual; the person may have done part of the page by hand in between, and the model is
     /// told so.

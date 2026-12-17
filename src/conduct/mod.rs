@@ -14,6 +14,7 @@ pub mod execution;
 pub(crate) mod research;
 mod keyed;
 mod history;
+mod key_tools;
 mod host;
 pub mod options;
 pub mod search;
@@ -84,6 +85,19 @@ fn conduct_in(
     run_id: String,
 ) -> Result<String, String> {
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
+    // The person's memories go with their vault, read as the run starts (`memories`); with them, the person is no
+    // longer one who gave nothing about themselves. Each entry of their Key Vault is a tool of the run, typed without
+    // its value being read (`keys`).
+    if let Some(folder) = &job.options.keeping {
+        let kept = crate::memories::load(folder).memories;
+        if !kept.is_empty() && job.options.profile.facts.trim() == options::DEFAULT_FACTS {
+            job.options.profile.facts.clear();
+        }
+        job.options.profile.vault.memories = kept;
+        let keys = crate::keys::load(folder).entries;
+        job.catalog.extend(crate::keys::tools(&keys));
+        job.options.profile.vault.keys = keys;
+    }
     let chat = job.chat.clone();
     let mut told = chat.render();
     let compacting = chat

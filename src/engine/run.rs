@@ -4,6 +4,7 @@
 mod control;
 mod drafts;
 mod finish;
+mod keyed;
 mod look;
 mod misfiled;
 mod model_step;

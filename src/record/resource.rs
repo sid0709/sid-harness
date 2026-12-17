@@ -12,6 +12,8 @@ pub enum ResourceKind {
     App,
     Mcp,
     Plugin,
+    /// An entry of the person's Key Vault, used without its value being read (`keys`).
+    Key,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

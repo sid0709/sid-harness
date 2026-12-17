@@ -8,17 +8,20 @@ use crate::answers::{Answered, Reply, answer_unkept, fact_message};
 /// Keeps nothing.
 pub struct Unkept;
 
+/// What became of an answer, as a mission tells it.
+pub(crate) fn detail_of(answered: Answered) -> KeptDetail {
+    let Answered { card, said, reply, follow_up } = answered;
+    let reply = match reply {
+        Reply::Text(text) => DetailReply::Text { text },
+        Reply::Private { key, label, value } => DetailReply::Private { key, label, value },
+    };
+    KeptDetail { card, said, reply, follow_up }
+}
+
 impl MissionVault for Unkept {
     fn answer_detail(&mut self, about: &str, question: &str, text: &str, private: bool) -> Result<Option<KeptDetail>, String> {
         match answer_unkept(about, question, text, private) {
-            Ok(Some(Answered { card, said, reply, follow_up })) => {
-                let reply = match reply {
-                    Reply::Text(text) => DetailReply::Text { text },
-                    Reply::Private { key, label, value } => DetailReply::Private { key, label, value },
-                };
-                Ok(Some(KeptDetail { card, said, reply, follow_up }))
-            }
-            Ok(None) => Ok(None),
+            Ok(answered) => Ok(answered.map(detail_of)),
             Err(note) => Err(note.to_owned()),
         }
     }

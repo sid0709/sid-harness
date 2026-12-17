@@ -23,6 +23,7 @@ fn look() -> Observation {
 
 
 mod idle;
+mod key_vault;
 mod keys;
 mod limits;
 mod misfiled;

@@ -83,6 +83,9 @@
         })(),
         // A password box, which only a private detail of the person's is typed into.
         secretField: secretField(active()),
+        // Where the focused control is on the screen: what a private value typed into it is painted over at, in the
+        // pictures the model is given.
+        focusBox: (() => { const el = active(); return el?.getBoundingClientRect ? box(el) : null; })(),
         load: { drawn: !!document.body && document.readyState !== "loading", idle: document.readyState === "complete" },
     });
 

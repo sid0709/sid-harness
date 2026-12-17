@@ -190,3 +190,27 @@ test('a paste that finds words selects them where the page holds them and is che
     const twice = await paste('paste', {find: 'done', text: 'finished', pieces: ['finished']});
     assert.match(twice.error, /on the page 3 times/);
 });
+
+test('the focused field is measured where it is on the screen, for a private value typed into it to be painted over', () => {
+    const document = {title: 'Pay', readyState: 'complete', body: {}, scrollingElement: {scrollWidth: 600, scrollHeight: 1200}};
+    const window = {document};
+    document.defaultView = window;
+    const field = {
+        ownerDocument: document,
+        localName: 'input',
+        type: 'text',
+        readOnly: false,
+        disabled: false,
+        getBoundingClientRect: () => ({x: 30, y: 40, width: 200, height: 24}),
+    };
+    document.activeElement = field;
+    const inspect = runInNewContext(`(${script})`, {
+        document, window, innerWidth: 600, innerHeight: 300, scrollX: 0, scrollY: 500,
+        location: {href: 'https://pay.shop.example/checkout'}, Node: {ELEMENT_NODE: 1},
+    });
+    const measured = inspect('measure');
+    assert.deepEqual({...measured.focusBox}, {x: 30, y: 40, w: 200, h: 24});
+    assert.equal(measured.editable, true);
+    document.activeElement = null;
+    assert.equal(inspect('measure').focusBox, null);
+});

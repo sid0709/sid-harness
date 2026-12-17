@@ -136,11 +136,21 @@ pub struct Vault {
     /// The person's memories (the Memory Vault, `memories`): their instructions, preferences and facts, read whole.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memories: Vec<crate::memories::Memory>,
+    /// The entries of the person's Key Vault, with no value (`keys`): what the gate holds a key's typing to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<crate::keys::KeyEntry>,
 }
 
 impl Vault {
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty() && self.answers.is_empty() && self.accounts.is_empty() && self.logins.is_empty() && self.memories.is_empty()
+        self.fields.is_empty() && self.answers.is_empty() && self.accounts.is_empty() && self.logins.is_empty() && self.memories.is_empty() && self.keys.is_empty()
+    }
+
+    /// The entry of the Key Vault a reference names (`key:<name>.<part>`), with the part, when the entry holds it.
+    pub fn key(&self, reference: &str) -> Option<(&crate::keys::KeyEntry, String)> {
+        let (name, part) = crate::keys::parse_reference(reference)?;
+        let entry = self.keys.iter().find(|entry| entry.name == name)?;
+        entry.parts.iter().any(|known| known == part).then(|| (entry, part.to_string()))
     }
 
     /// A memory by its id, or by its reference (`memory:<id>`).

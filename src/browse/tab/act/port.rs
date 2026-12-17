@@ -18,15 +18,17 @@ impl Browser for Tab {
         };
         self.taken_at_look = taken;
         observation.pages_read = std::mem::take(&mut self.pages_read);
-        // The page may show what was typed on it: the model is told none of it.
-        self.secrets.scrub(&mut observation);
+        // The page may show what was typed on it: the model is told none of it, and sees none of it.
+        let shown = self.secrets.scrub(&mut observation);
         self.page.looked();
-        // The look's own picture is the tab's preview: nothing more is asked of the page for it.
+        // The look's own picture is the tab's preview: nothing more is asked of the page for it. The person's view is
+        // the page as it is; the model's is painted over where it showed what was typed.
         if let Some(previews) = &self.previews
             && !observation.screenshot.is_empty()
         {
             previews(crate::browse::Preview { picture: observation.screenshot.clone(), url: observation.url.clone() });
         }
+        self.secrets.paint(&mut observation, &shown);
         Ok(observation)
     }
 

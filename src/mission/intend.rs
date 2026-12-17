@@ -18,6 +18,11 @@ pub trait MissionVault {
     fn answer_fact(&mut self, question: &str, yes: bool) -> KeptFact;
     /// Keeps an answer a run offered.
     fn keep_answer(&mut self, title: &str, text: &str);
+    /// Whether the person's Memory Vault keeps by itself, after the run, what lasts of their answers (the app's
+    /// docs/diary-memory-keys.md §5.5): an open answer then only goes to the run, and a yes or no is not kept here.
+    fn keeps_memories(&self) -> bool {
+        false
+    }
 }
 
 /// What the vault made of the answer to a question for a detail.
@@ -193,7 +198,12 @@ fn detail(
     if text.trim().is_empty() {
         return Effects::default();
     }
-    let kept = match vault.answer_detail(about, &ask.question.text, text, private) {
+    let kept = if !private && vault.keeps_memories() {
+        Ok(crate::answers::answer_sent(about, &ask.question.text, text).map(super::unkept::detail_of))
+    } else {
+        vault.answer_detail(about, &ask.question.text, text, private)
+    };
+    let kept = match kept {
         Ok(Some(kept)) => kept,
         Ok(None) => return Effects::default(),
         Err(note) => return refuse(Refusal::Vault { note }),
@@ -236,7 +246,11 @@ fn fact(mission: &MissionSnapshot, question: String, yes: bool, vault: &mut dyn 
     if !mission.facts.iter().any(|fact| fact.question == question && fact.answered.is_none()) {
         return refuse(Refusal::NotOpen);
     }
-    let KeptFact { saved, message } = vault.answer_fact(&question, yes);
+    let KeptFact { saved, message } = if vault.keeps_memories() {
+        KeptFact { saved: String::new(), message: crate::answers::fact_message(&question, yes) }
+    } else {
+        vault.answer_fact(&question, yes)
+    };
     let mut effects = Effects {
         changes: vec![Change::FactAnswered { question, yes, saved: saved.clone() }],
         note: (!saved.is_empty()).then_some(saved),

@@ -105,7 +105,9 @@ enum Target {
 /// request about the person's apps, and has no plan of stages that apps carry out.
 pub fn has_connected(tools: &[Tool]) -> bool {
     tools.iter().any(|tool| {
-        tool.id != clock::TOOL_ID
+        // A key of the person's Key Vault is no app: a request that only needs one is no request about their apps.
+        tool.kind != ResourceKind::Key
+            && tool.id != clock::TOOL_ID
             && ![
                 site::REQUESTS,
                 site::READ,

@@ -95,6 +95,8 @@ fn private(id: &str) -> Question {
 struct FakeVault {
     kept: Vec<(String, String)>,
     refuse: Option<String>,
+    /// The person's Memory Vault keeps what lasts by itself (`MissionVault::keeps_memories`).
+    keeps: bool,
 }
 
 impl MissionVault for FakeVault {
@@ -127,5 +129,9 @@ impl MissionVault for FakeVault {
 
     fn keep_answer(&mut self, title: &str, text: &str) {
         self.kept.push((title.into(), text.into()));
+    }
+
+    fn keeps_memories(&self) -> bool {
+        self.keeps
     }
 }

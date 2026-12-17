@@ -126,7 +126,30 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
         // A saved sign-in's password goes only to a page of its own site: the app checks the password box itself before it
         // types (an https page, a password box of that host, no frame of another site), and the model is told here when
         // the page is not the sign-in's at all.
-        let (label, policy) = if let Some(login) = s.profile.vault.login(&key).cloned() {
+        // A key of the Key Vault goes only to a page of its sites, and is asked about as the person chose
+        // (`keys::KeyAsk`): every time, even when they handed the decisions over; once a task; or never.
+        let mut every_time = false;
+        let (label, policy) = if let Some((entry, part)) = s.profile.vault.key(&key).map(|(entry, part)| (entry.clone(), part)) {
+            if !entry.allows(url) {
+                let page = crate::vault::host_of(url);
+                let sites = if entry.sites.is_empty() { "https pages".to_string() } else { entry.sites.join(", ") };
+                dropped.push(format!("action {} (type): the key {:?} may be used only on {sites}", at + 1, entry.label));
+                s.notes.push(format!(
+                    "The harness did not type {:?}: it may be used only on {sites}, and this page is {}.",
+                    entry.label,
+                    if page.is_empty() { "not a page of any site".to_string() } else { page }
+                ));
+                planned.remove(at);
+                continue;
+            }
+            if let Kind::Type { text, secret, .. } = &mut planned[at].kind {
+                text.clear();
+                *secret = true;
+            }
+            every_time = entry.asks() == crate::keys::KeyAsk::EveryTime;
+            let policy = if entry.asks() == crate::keys::KeyAsk::Never { Policy::Fill } else { Policy::Ask };
+            (format!("{} ({part})", entry.label), policy)
+        } else if let Some(login) = s.profile.vault.login(&key).cloned() {
             if login.policy != Policy::Never && !login.fits(url) {
                 let page = crate::vault::host_of(url);
                 dropped.push(format!("action {} (type): the saved sign-in {key:?} is for {}, not this page", at + 1, login.host));
@@ -167,8 +190,13 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
             planned.remove(at);
             continue;
         }
-        if field.policy == Policy::Ask && s.task.autonomy != Autonomy::Auto {
+        if field.policy == Policy::Ask && (every_time || s.task.autonomy != Autonomy::Auto) {
             match s.vault_leave.get(&key) {
+                // A key asked about every time is asked again the next time.
+                Some(true) if every_time => {
+                    s.vault_leave.remove(&key);
+                    s.vault_asked.remove(&key);
+                }
                 Some(true) => {}
                 Some(false) => {
                     dropped.push(format!("action {} (type): the person does not allow {} to be entered", at + 1, field.label));
@@ -179,12 +207,12 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                     let held = planned.split_off(at);
                     dropped.push(format!("typing {} was held back ({} with it): the person is asked first", field.label, prompt::count(held.len() - 1, "later action")));
                     if s.vault_asked.insert(key.clone()) {
-                        let question = Asked {
-                            id: format!("q{}", s.questions.len() + 1),
-                            text: format!("May the run enter your {} (kept in your vault) on this page? Answer yes or no.", field.label),
-                            vault: Some(key.clone()),
-                            ..Default::default()
+                        let text = if crate::keys::parse_reference(&key).is_some() {
+                            format!("May the run type your {}, kept in your Key Vault, on {}? Answer yes or no.", field.label, crate::vault::host_of(url))
+                        } else {
+                            format!("May the run enter your {} (kept in your vault) on this page? Answer yes or no.", field.label)
                         };
+                        let question = Asked { id: format!("q{}", s.questions.len() + 1), text, vault: Some(key.clone()), ..Default::default() };
                         s.questions.push(question.clone());
                         s.asked_now.push(question);
                     }

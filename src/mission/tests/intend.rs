@@ -291,3 +291,25 @@ fn a_memory_the_writer_added_is_taken_back_once_and_no_other() {
     let update = intend(&script.mission, Intent::Forget { memory: "m-2".into() }, &mut FakeVault::default());
     assert_eq!(update, refused(Refusal::NotOpen));
 }
+
+/// A platform whose Memory Vault keeps what lasts by itself (the app's docs/diary-memory-keys.md §5.5): an open answer
+/// for a detail only goes to the run, a private one is still the vault's, and a yes or no is not kept.
+#[test]
+fn with_a_memory_vault_that_keeps_by_itself_an_open_answer_and_a_yes_or_no_go_to_the_run_only() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false));
+    let mut vault = FakeVault { keeps: true, ..FakeVault::default() };
+    let open = AskAnswer::Detail { text: "010".into(), private: false };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: open }, &mut vault);
+    assert!(matches!(&effects.changes[..], [Change::Answered { card, .. }] if card == "Sent to the run."), "{:?}", effects.changes);
+    assert_eq!(effects.commands, vec![RunCommand::Answer { id: "q1".into(), text: "010".into(), allow: None }]);
+    let private = AskAnswer::Detail { text: "010".into(), private: true };
+    let effects = intend(&script.mission, Intent::Answer { ask: ask(1, "q1"), answer: private }, &mut vault);
+    assert!(matches!(&effects.commands[..], [RunCommand::Private { .. }]), "a private answer is still the vault's");
+    let mut script = Script::new();
+    script.begun("Order the gift").change(Change::Fact { question: "Is it for you?".into() });
+    script.change(Change::Handoff { message: String::new() });
+    let effects = intend(&script.mission, Intent::Fact { question: "Is it for you?".into(), yes: true }, &mut vault);
+    assert_eq!(effects.note, None, "nothing kept, nothing said of it");
+    assert_eq!(effects.commands, vec![RunCommand::Message { text: "Yes. That is my answer to: Is it for you?".into() }]);
+}

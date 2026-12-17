@@ -9,6 +9,7 @@ pub mod board;
 mod guard;
 mod host;
 mod intend;
+pub mod keeper;
 pub mod picture;
 mod protocol;
 mod reduce;
@@ -23,6 +24,7 @@ mod tests;
 
 pub use guard::guarded;
 pub use host::{MissionHost, MissionListener};
+pub use keeper::Keeper;
 pub use intend::{DetailReply, Effects, KeptDetail, KeptFact, MissionVault, Refusal, intend};
 pub use protocol::*;
 pub use store::{MissionStore, MissionSummary};

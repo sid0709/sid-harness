@@ -142,6 +142,12 @@ pub struct RunOptions {
     pub skills: Vec<Skill>,
     /// What holds the run when it is a scheduled task's; none for a run the person watches.
     pub unattended: Option<Unattended>,
+    /// The profile's folder, where the harness keeps the person's diary and Memory Vault (the app's
+    /// docs/diary-memory-keys.md); none on a platform, or in a window, that keeps nothing.
+    pub keeping: Option<PathBuf>,
+    /// Where the values of the person's Key Vault are read, for a key sent in a request (`keys::request`); none where
+    /// the platform keeps no Key Vault.
+    pub key_values: Option<Arc<dyn crate::keys::KeyValues>>,
 }
 
 impl RunOptions {

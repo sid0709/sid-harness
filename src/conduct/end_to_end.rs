@@ -224,6 +224,8 @@ fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender
             resources: Vec::new(),
             skills: Vec::new(),
             unattended: None,
+            keeping: None,
+            key_values: None,
         },
         tools: Box::new(tools),
         catalog,

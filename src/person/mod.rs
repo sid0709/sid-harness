@@ -5,6 +5,7 @@ pub mod answers;
 pub mod diary;
 pub mod grants;
 pub mod handed;
+pub mod keys;
 pub mod memories;
 pub mod profile;
 pub mod secrets;

@@ -56,7 +56,13 @@ impl Tab {
             .secrets
             .get(key)
             .ok_or_else(|| "The private detail is not at hand.".to_owned())?;
-        self.type_text(&value, true, state)
+        self.type_text(&value, true, state)?;
+        // The field shows the value from now on, maybe where the map cannot read it: it is painted over while the page
+        // stays the same.
+        if let Some(place) = focus_box(state) {
+            self.secrets.typed_into(state["url"].as_str().unwrap_or(""), place);
+        }
+        Ok(())
     }
 
     /// Types `text` into the field that has the focus; a secret may go into a password box.
@@ -194,4 +200,17 @@ impl Tab {
             str::to_owned,
         )
     }
+}
+
+/// The focused control's box in page coordinates, from what the page measured (`page.js`: `focusBox` on the screen,
+/// and the page's scroll).
+fn focus_box(state: &Value) -> Option<crate::secrets::PageBox> {
+    let found = &state["focusBox"];
+    let number = |value: &Value| value.as_f64().filter(|n| n.is_finite());
+    let (x, y, w, h) = (number(&found["x"])?, number(&found["y"])?, number(&found["w"])?, number(&found["h"])?);
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let scroll = |key: &str| number(&state["viewport"][key]).unwrap_or(0.0);
+    Some(crate::secrets::PageBox { x: x + scroll("scrollX"), y: y + scroll("scrollY"), w, h })
 }
