@@ -1,6 +1,8 @@
-//! What the person gave: the facts they told about themselves, their vault, and what they allowed.
+//! What the person gave: the facts they told about themselves, their vault, what they allowed, and the orders they
+//! gave (their diary).
 
 pub mod answers;
+pub mod diary;
 pub mod grants;
 pub mod handed;
 pub mod profile;

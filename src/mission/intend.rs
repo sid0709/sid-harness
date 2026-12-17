@@ -64,6 +64,10 @@ pub struct Effects {
     /// The person's hand on the run's tab: taken over (`Some(true)`) or given back (`Some(false)`), for the host to
     /// set on the run's pace (`browse::Hand`). A hand is taken before the run is told anything, and given back after.
     pub taken: Option<bool>,
+    /// The person's own words when the intent was an order to the agent: a task begun, or words sent to a run at work.
+    /// A platform keeps it in the person's diary (`person::diary`). An answer, a skip, a button and the words a vault
+    /// makes are no order.
+    pub order: Option<String>,
 }
 
 /// Why an intent was not carried out. Each view says it in its own words.
@@ -121,7 +125,7 @@ fn refuse(why: Refusal) -> Effects {
 /// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them.
 fn typed(mission: &MissionSnapshot, text: String) -> Effects {
     if !mission.run.is_running() {
-        return Effects { begin: Some(text), ..Effects::default() };
+        return Effects { begin: Some(text.clone()), order: Some(text), ..Effects::default() };
     }
     let first = mission.asks.iter().find(|ask| {
         ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail()
@@ -132,7 +136,8 @@ fn typed(mission: &MissionSnapshot, text: String) -> Effects {
         Some(ask) => told_answer(ask, text, None),
         None => Effects {
             changes: vec![Change::Said { text: text.clone() }],
-            commands: vec![RunCommand::Message { text }],
+            commands: vec![RunCommand::Message { text: text.clone() }],
+            order: Some(text),
             ..Effects::default()
         },
     }

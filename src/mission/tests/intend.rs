@@ -34,6 +34,26 @@ fn typed_words_begin_a_run_steer_it_or_answer_its_first_plain_question() {
     assert_eq!(typed(&script, "Window").commands[0], RunCommand::Answer { id: "q2".into(), text: "Window".into(), allow: None });
 }
 
+/// The diary keeps the person's orders and nothing else (the app's docs/diary-memory-keys.md §4.1): a task begun and
+/// words sent to a run at work; not an answer, a skip, or the words a vault makes to begin a run.
+#[test]
+fn only_a_task_begun_and_words_sent_to_a_run_at_work_are_orders() {
+    let mut script = Script::new();
+    assert_eq!(typed(&script, "Find a flight").order.as_deref(), Some("Find a flight"));
+    script.begun("Find a flight");
+    assert_eq!(typed(&script, "Only morning flights").order.as_deref(), Some("Only morning flights"));
+    script.asked(plain("q1", "Which airport?")).asked(detail("q2", "Mobile phone number", false));
+    assert_eq!(typed(&script, "Gimpo").order, None, "an answer to the agent's question is no order");
+    let mut vault = FakeVault::default();
+    let given = AskAnswer::Detail { text: "010".into(), private: false };
+    assert_eq!(intend(&script.mission, Intent::Answer { ask: ask(1, "q2"), answer: given }, &mut vault).order, None);
+    assert_eq!(intend(&script.mission, Intent::Skip { ask: ask(1, "q2") }, &mut vault).order, None);
+    script.change(Change::Fact { question: "Is it for you?".into() });
+    script.change(Change::Finished { answered: false, text: "It needs your answer.".into(), sources: Vec::new() });
+    let fact = intend(&script.mission, Intent::Fact { question: "Is it for you?".into(), yes: true }, &mut vault);
+    assert!(fact.begin.is_some() && fact.order.is_none(), "a run begun in the vault's words is no order: {fact:?}");
+}
+
 #[test]
 fn typed_words_leave_a_question_for_a_detail_to_its_own_field() {
     let mut script = Script::new();
