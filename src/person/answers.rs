@@ -67,6 +67,15 @@ pub fn answer_unkept(
     .map(Some)
 }
 
+/// As `answer_unkept`, for a vault that keeps no answer on its own because the Memory Vault's writer decides after
+/// the run what lasts of what the person said (the app's docs/diary-memory-keys.md §5.5): the answer goes to the run,
+/// and the card says only that.
+pub fn answer_sent(about: &str, question: &str, text: &str) -> Option<Answered> {
+    let mut answered = answer_unkept(about, question, text, false).ok()??;
+    answered.card = "Sent to the run.".to_owned();
+    Some(answered)
+}
+
 /// What goes on with the task once the person pressed Yes or No under a question.
 pub fn fact_message(question: &str, yes: bool) -> String {
     format!("{}. That is my answer to: {question}", yes_or_no(yes))
@@ -166,5 +175,13 @@ mod tests {
         assert_eq!(answer_unkept("", "Your ID number?", "123", true), Err(NOT_PRIVATE));
         assert_eq!(answer_unkept("a", "b", "  ", false), Ok(None));
         assert_eq!(fact_message("Do you need a visa?", false), "No. That is my answer to: Do you need a visa?");
+    }
+
+    #[test]
+    fn an_answer_the_memory_vault_s_writer_decides_on_is_only_sent() {
+        let sent = answer_sent("Mobile phone number", "What is your number?", " 010 ").unwrap();
+        assert_eq!((sent.card.as_str(), sent.said.as_str()), ("Sent to the run.", "010"));
+        assert_eq!(sent.reply, Reply::Text("010".into()));
+        assert!(answer_sent("Mobile phone number", "What is your number?", "  ").is_none());
     }
 }
