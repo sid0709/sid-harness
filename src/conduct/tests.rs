@@ -1,5 +1,6 @@
 use std::fs;
 
+use crate::resource::ResourceKind;
 use crate::route::Routing;
 
 use super::{history::history_budget, *};
@@ -54,7 +55,7 @@ fn the_router_is_offered_what_the_connected_apps_can_do() {
         [
             route::OFFER_MAIL.to_owned(),
             route::OFFER_CALENDAR.to_owned(),
-            format!("Notes · search (Does things) {}", route::ASKS_FIRST),
+            format!("Notes (search) {}", route::ASKS_FIRST),
         ]
     );
     assert!(offer(&[]).is_empty());

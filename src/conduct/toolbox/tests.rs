@@ -157,7 +157,9 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
                 name: "list".into(),
                 description: "Lists the files.".into(),
                 input_schema: Some(json!({"type": "object"})),
+                ..ServerTool::default()
             }],
+            address: None,
         },
     ];
     let (mut tools, catalog) = Toolbox::new(Some(connected), Box::new(platform.clone()));
@@ -187,4 +189,42 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
             "History(\"notes\")"
         ]
     );
+}
+
+/// A catalog app's server is taken at its word: a tool it says only reads goes unasked, one that
+/// changes something is asked about once a task, and an app that moves money is asked about each
+/// call. A server added by its own address is asked about each call, whatever it says.
+#[test]
+fn a_catalog_apps_hints_count_and_a_server_added_by_address_is_asked_each_call() {
+    let tool = |name: &str, read_only: Option<bool>| ServerTool { name: name.into(), read_only, ..ServerTool::default() };
+    let server = |id: &str, address: &str| Connected::Server {
+        id: id.into(),
+        title: id.into(),
+        tools: vec![tool("read", Some(true)), tool("write", Some(false)), tool("unsaid", None)],
+        address: Some(address.into()),
+    };
+    let connected = vec![
+        server("catalog", "https://mcp.linear.app/mcp"),
+        server("money", "https://mcp.stripe.com"),
+        server("own", "https://tools.example/mcp"),
+    ];
+    let (tools, catalog) = Toolbox::new(Some(connected), Box::new(Platform::default()));
+    let by = |id: &str| catalog.iter().find(|tool| tool.id == id).unwrap();
+    assert!(tools.approved_read(by("mcp-catalog-0")), "a catalog app's read");
+    assert!(!tools.approved_read(by("mcp-catalog-1")) && tools.writes(by("mcp-catalog-1")), "its change: once a task");
+    assert!(tools.writes(by("mcp-catalog-2")), "no word is no read");
+    assert!(!tools.approved_read(by("mcp-money-0")) || !tools.writes(by("mcp-money-0")));
+    assert!(!tools.writes(by("mcp-money-1")) && !tools.approved_read(by("mcp-money-1")), "money: each call");
+    for index in 0..3 {
+        let own = by(&format!("mcp-own-{index}"));
+        assert!(!tools.approved_read(own) && !tools.writes(own), "a server added by address: each call");
+    }
+    let destructive = Connected::Server {
+        id: "d".into(),
+        title: "d".into(),
+        tools: vec![ServerTool { name: "wipe".into(), read_only: Some(true), destructive: Some(true), ..ServerTool::default() }],
+        address: Some("https://mcp.linear.app/mcp".into()),
+    };
+    let (tools, catalog) = Toolbox::new(Some(vec![destructive]), Box::new(Platform::default()));
+    assert!(!tools.approved_read(&catalog[0]), "a tool that may destroy is never a read");
 }

@@ -6,6 +6,7 @@
 
 mod browser_data;
 mod reminders;
+pub mod servers;
 mod site;
 #[cfg(test)]
 mod tests;
@@ -51,8 +52,9 @@ pub trait ToolHost: Send {
 pub enum Connected {
     /// A Google account, with the scopes the person gave it ("Gmail", "Calendar").
     Google { id: String, title: String, scopes: Vec<String> },
-    /// A server the person added (MCP) and turned on, with its tools.
-    Server { id: String, title: String, tools: Vec<ServerTool> },
+    /// A server the person added (MCP) and turned on, with its tools; its address, when it is
+    /// reached over HTTP, says whether it is a catalog app's (`connect::catalog`).
+    Server { id: String, title: String, tools: Vec<ServerTool>, address: Option<String> },
 }
 
 /// A tool of a server, as the server describes it.
@@ -61,6 +63,10 @@ pub struct ServerTool {
     pub name: String,
     pub description: String,
     pub input_schema: Option<Value>,
+    /// What the server says of the tool (MCP's `readOnlyHint`, `destructiveHint`). Hints only: they
+    /// count for a catalog app's server, never for one added by its address.
+    pub read_only: Option<bool>,
+    pub destructive: Option<bool>,
 }
 
 /// A call of a connected app or of a server, for the platform to make.
@@ -84,7 +90,9 @@ pub struct Toolbox {
 
 enum Target {
     Google(String, &'static str),
-    Mcp(String, String),
+    /// A tool of a server: a catalog app's tool that only reads goes unasked; one of its tools that
+    /// changes something is asked about once a task (`writes`); any other is asked about each call.
+    Mcp { server: String, tool: String, read_only: bool, writes: bool },
     /// The computer's clock (`getCurrentTime`).
     Clock,
     /// The site of the page in view, through its own requests: what its scripts asked of it, a read, a request of the run's own.
@@ -220,7 +228,8 @@ fn offer(connected: Vec<Connected>) -> (HashMap<String, Target>, Vec<Tool>) {
                     }
                 }
             }
-            Connected::Server { id: server, title: name, tools: offered } => {
+            Connected::Server { id: server, title: name, tools: offered, address } => {
+                let app = address.as_deref().and_then(crate::connect::catalog::for_address);
                 for (index, tool) in offered.into_iter().enumerate() {
                     let id = format!("mcp-{server}-{index}");
                     let title = format!("{name} · {}", tool.name);
@@ -231,7 +240,9 @@ fn offer(connected: Vec<Connected>) -> (HashMap<String, Target>, Vec<Tool>) {
                     if let Some(schema) = &tool.input_schema {
                         description.push_str(&format!(" Input schema: {schema}"));
                     }
-                    targets.insert(id.clone(), Target::Mcp(server.clone(), tool.name.clone()));
+                    let read_only = app.is_some() && tool.read_only == Some(true) && tool.destructive != Some(true);
+                    let writes = app.is_some_and(|app| !app.ask_each) && !read_only;
+                    targets.insert(id.clone(), Target::Mcp { server: server.clone(), tool: tool.name.clone(), read_only, writes });
                     catalog.push(Tool { id, title, description, kind: ResourceKind::Mcp, reaches: Vec::new() });
                 }
             }
@@ -262,6 +273,7 @@ impl ToolPort for Toolbox {
                     | Target::History
                     | Target::Bookmarks
                     | Target::Reminders
+                    | Target::Mcp { read_only: true, .. }
             )
         )
     }
@@ -271,7 +283,7 @@ impl ToolPort for Toolbox {
         // A bookmark changes the person's bookmarks, and a reminder their reminders: each is asked about too.
         matches!(
             self.targets.get(&tool.id),
-            Some(Target::SiteCall | Target::AddBookmark | Target::AddReminder)
+            Some(Target::SiteCall | Target::AddBookmark | Target::AddReminder | Target::Mcp { writes: true, .. })
         )
     }
 
@@ -319,7 +331,7 @@ impl ToolPort for Toolbox {
                 }
                 AppCall::Google { id: id.clone(), service }
             }
-            Some(Target::Mcp(id, name)) => AppCall::Server { id: id.clone(), tool: name.clone(), arguments },
+            Some(Target::Mcp { server, tool, .. }) => AppCall::Server { id: server.clone(), tool: tool.clone(), arguments },
             Some(
                 Target::Clock
                 | Target::SiteRequests

@@ -50,7 +50,7 @@ use crate::{
     intake::{self, Sheet},
     mission::{Teller, Told, picture, talk},
     recipes,
-    resource::{MemoryUse, ResourceKind},
+    resource::MemoryUse,
     route::{self, Route},
     task::{Irreversible, Mode, Task},
     thread::{Carried, Via},
@@ -64,7 +64,6 @@ use search::SEARCH_WAIT;
 /// What the router is told of the tools of the servers the person added: how many, and how much of
 /// each one's description.
 const MAX_OFFERED: usize = 12;
-const OFFERED_DESCRIPTION_CHARS: usize = 120;
 
 /// Carries out one request, and says what to tell the person at its end.
 pub fn conduct(job: Job, lines: &Lines) -> Result<String, String> {
@@ -107,6 +106,8 @@ fn conduct_in(
     let mut task = job
         .options
         .task(&job.goal, std::mem::take(&mut job.catalog));
+    // Many servers' tools: those of the servers the request names.
+    toolbox::servers::narrow(&mut task.tools, &job.goal);
     // What the person allowed on earlier runs: asking first, a kind of action they said yes to
     // on a site is not asked about again there.
     if let Some(path) = &job.grants {
@@ -390,25 +391,12 @@ pub(super) fn offer(tools: &[Tool]) -> Vec<String> {
     if has("calendar-") {
         lines.push(route::OFFER_CALENDAR.to_owned());
     }
-    let others: Vec<_> = tools
-        .iter()
-        .filter(|tool| tool.kind == ResourceKind::Mcp)
-        .collect();
-    for tool in others.iter().take(MAX_OFFERED) {
-        let description: String = tool
-            .description
-            .chars()
-            .take(OFFERED_DESCRIPTION_CHARS)
-            .collect();
-        lines.push(format!(
-            "{} ({}) {}",
-            tool.title,
-            description.trim(),
-            route::ASKS_FIRST
-        ));
-    }
-    if others.len() > MAX_OFFERED {
-        lines.push(format!("and {} more tools", others.len() - MAX_OFFERED));
+    // A line for each server the person added or connected, with its tools' names.
+    let servers = toolbox::servers::lines(tools, route::ASKS_FIRST);
+    let more = servers.len().saturating_sub(MAX_OFFERED);
+    lines.extend(servers.into_iter().take(MAX_OFFERED));
+    if more > 0 {
+        lines.push(format!("and {more} more servers"));
     }
     lines
 }

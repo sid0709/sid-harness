@@ -53,6 +53,13 @@ opens no tab for it.
 - **A skill the person turned off is not given to a script** (`Kind::Eval::skills` holds those its source calls that are
   on); its global says it is off.
 
+- **Servers of the catalog are taken at their word, others are not** (`conduct/toolbox`, the app's
+  `docs/connected-apps.md` §7.3). A tool of a catalog app's server that the server marks read-only (and not
+  destructive) is called unasked, as a skill's reads are; one that changes something is asked about once a task; an app
+  marked to ask each time (one that moves money) is asked about each call, and so is every tool of a server the person
+  added by its address. The router reads a line for each server, and a run with more servers' tools than a prompt holds
+  well is given those of the servers its request names.
+
 ## 2. The port
 
 The page port (`src/browse/port.rs`) has two asks for the skills:
