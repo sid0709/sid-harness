@@ -43,7 +43,7 @@ pub(super) fn doc_of(target: Option<&Value>, kind: &str) -> Result<Doc, String> 
     let valid = |id: &str| id.len() >= 20 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     match target {
         Some(Value::Object(fields)) => {
-            let id = fields.get("docId").or_else(|| fields.get("spreadsheetId")).and_then(Value::as_str).unwrap_or_default();
+            let id = ["docId", "spreadsheetId", "presentationId", "fileId"].iter().find_map(|key| fields.get(*key)).and_then(Value::as_str).unwrap_or_default();
             if !valid(id) {
                 return Err(format!("{id:?} is not a document's id"));
             }

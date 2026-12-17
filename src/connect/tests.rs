@@ -44,13 +44,17 @@ fn a_profile_signed_in_to_google_shows_every_google_app_connected_with_its_accou
     assert_eq!(google.accounts, ["you@example.com", "work@example.com"]);
     assert_eq!(google.sign_in_with.as_deref(), Some("google-accounts"));
     let names: Vec<&str> = google.apps.iter().map(|row| row.title.as_str()).collect();
-    assert_eq!(names, ["Gmail", "Google Contacts", "Google Docs", "Google Sheets", "YouTube"], "in the order of their names");
-    for id in ["gmail", "google-docs", "google-sheets", "google-people"] {
+    assert_eq!(
+        names,
+        ["Gmail", "Google Calendar", "Google Contacts", "Google Docs", "Google Drive", "Google Sheets", "Google Slides", "YouTube"],
+        "in the order of their names"
+    );
+    for id in ["gmail", "google-calendar", "google-docs", "google-drive", "google-sheets", "google-slides", "google-people"] {
         assert_eq!(app(&page, id).state, State::Connected { accounts: vec!["you@example.com".into(), "work@example.com".into()] }, "{id}");
     }
     // YouTube keeps cookies of its own, and the profile holds none of them.
     assert!(matches!(app(&page, "youtube").state, State::SignedOut { .. }));
-    assert_eq!(page.connected, 4);
+    assert_eq!(page.connected, 7);
 }
 
 #[test]

@@ -21,9 +21,12 @@ mod wire;
 
 mod gmail;
 mod google_accounts;
+mod google_calendar;
 mod google_docs;
+mod google_drive;
 mod google_people;
 mod google_sheets;
+mod google_slides;
 mod image_search;
 mod notion;
 mod slack;
@@ -74,7 +77,7 @@ pub struct Function {
 }
 
 /// Every built-in skill with functions, in the order the docs list them.
-pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL, &notion::SKILL, &youtube::SKILL, &google_docs::SKILL, &google_sheets::SKILL, &slack::SKILL, &x::SKILL, &google_people::SKILL, &image_search::SKILL];
+pub static SKILLS: &[&SiteSkill] = &[&google_accounts::SKILL, &gmail::SKILL, &notion::SKILL, &youtube::SKILL, &google_docs::SKILL, &google_sheets::SKILL, &slack::SKILL, &x::SKILL, &google_people::SKILL, &image_search::SKILL, &google_calendar::SKILL, &google_drive::SKILL, &google_slides::SKILL];
 
 /// The skill of this name.
 pub fn by_name(name: &str) -> Option<&'static SiteSkill> {
