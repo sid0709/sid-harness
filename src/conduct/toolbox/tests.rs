@@ -149,7 +149,6 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
     assert!(none.with_browser().is_empty(), "a platform that keeps nothing has no browser data");
     let platform = Platform { answer: json!([{"title": "Notes", "url": "https://notes.example/"}]), ..Platform::default() };
     let connected = vec![
-        Connected::Google { id: "g1".into(), title: "me@example.com".into(), scopes: vec!["Calendar".into()] },
         Connected::Server {
             id: "s1".into(),
             title: "Files".into(),
@@ -164,14 +163,11 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
     ];
     let (mut tools, catalog) = Toolbox::new(Some(connected), Box::new(platform.clone()));
     let ids: Vec<&str> = catalog.iter().map(|tool| tool.id.as_str()).collect();
-    assert_eq!(ids, ["calendar-g1", "mcp-s1-0"], "Gmail was not given, so it is not offered");
-    assert_eq!(catalog[0].title, "Google Calendar · me@example.com");
-    assert_eq!(catalog[1].title, "Files · list");
-    assert_eq!(catalog[1].description, "Call list with an object of arguments. Lists the files. Input schema: {\"type\":\"object\"}");
+    assert_eq!(ids, ["mcp-s1-0"]);
+    assert_eq!(catalog[0].title, "Files · list");
+    assert_eq!(catalog[0].description, "Call list with an object of arguments. Lists the files. Input schema: {\"type\":\"object\"}");
     assert!(has_connected(&catalog));
-    assert!(tools.call(&catalog[0], json!({"max": 3})).unwrap_err().contains("takes no arguments"));
-    assert_eq!(tools.call(&catalog[0], json!({})).unwrap(), "answered");
-    assert_eq!(tools.call(&catalog[1], json!({"path": "/"})).unwrap(), "answered");
+    assert_eq!(tools.call(&catalog[0], json!({"path": "/"})).unwrap(), "answered");
     let browser = tools.with_browser();
     // The browser's history, bookmarks and a bookmark to add; the reminders and a reminder to add.
     assert_eq!(browser.len(), 5);
@@ -184,7 +180,6 @@ fn browser_data_and_connected_apps_are_offered_by_what_the_platform_keeps_and_ca
     assert_eq!(
         platform.asked(),
         [
-            "Google { id: \"g1\", service: \"calendar\" }",
             "Server { id: \"s1\", tool: \"list\", arguments: Object {\"path\": String(\"/\")} }",
             "History(\"notes\")"
         ]

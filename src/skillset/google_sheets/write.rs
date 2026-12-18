@@ -1,5 +1,4 @@
 //! A guarded table write, verified against a fresh server read.
-mod api;
 mod schema;
 use super::*;
 use std::{
@@ -129,9 +128,6 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
         return Err(why);
     }
     let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Started));
-    if let Some(email) = api::account(ctx, uid) {
-        return api::create(ctx, email, uid, title, &data);
-    }
     let result = ctx
         .in_page(ORIGIN, &path, EDITOR, json!({"create":true,"editorTiming":true}))
         .map_err(|err| format!("{err} Creation is uncertain. Check recent files before creating another spreadsheet."))?;
@@ -155,11 +151,6 @@ pub(super) fn write_range(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, St
     }
     let gid = gid.unwrap_or_else(|| "0".into());
     let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Started));
-    if let Some(email) = api::account(ctx, doc.uid.unwrap_or(0))
-        && let Some(result) = api::update(ctx, email, &doc, &gid, &data, overwrite)?
-    {
-        return Ok(result);
-    }
     write(ctx, doc, gid, data, overwrite, None)
 }
 

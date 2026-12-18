@@ -46,18 +46,10 @@ fn the_router_is_offered_what_the_connected_apps_can_do() {
         reaches: Vec::new(),
     };
     let lines = offer(&[
-        tool("gmail-1", ResourceKind::App, "Gmail"),
-        tool("calendar-1", ResourceKind::App, "Calendar"),
+        tool("get-current-time", ResourceKind::App, "Current time"),
         tool("mcp-1-0", ResourceKind::Mcp, "Notes · search"),
     ]);
-    assert_eq!(
-        lines,
-        [
-            route::OFFER_MAIL.to_owned(),
-            route::OFFER_CALENDAR.to_owned(),
-            format!("Notes (search) {}", route::ASKS_FIRST),
-        ]
-    );
+    assert_eq!(lines, [format!("Notes (search) {}", route::ASKS_FIRST)]);
     assert!(offer(&[]).is_empty());
 }
 

@@ -384,13 +384,6 @@ fn allowed_phrase(kind: Irreversible) -> &'static str {
 /// Every call of one waits for the person's yes.
 pub(super) fn offer(tools: &[Tool]) -> Vec<String> {
     let mut lines = Vec::new();
-    let has = |prefix: &str| tools.iter().any(|tool| tool.id.starts_with(prefix));
-    if has("gmail-") {
-        lines.push(route::OFFER_MAIL.to_owned());
-    }
-    if has("calendar-") {
-        lines.push(route::OFFER_CALENDAR.to_owned());
-    }
     // A line for each server the person added or connected, with its tools' names.
     let servers = toolbox::servers::lines(tools, route::ASKS_FIRST);
     let more = servers.len().saturating_sub(MAX_OFFERED);

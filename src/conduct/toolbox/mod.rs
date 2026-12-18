@@ -50,8 +50,6 @@ pub trait ToolHost: Send {
 /// An app or a server the person connected, as the platform keeps it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Connected {
-    /// A Google account, with the scopes the person gave it ("Gmail", "Calendar").
-    Google { id: String, title: String, scopes: Vec<String> },
     /// A server the person added (MCP) and turned on, with its tools; its address, when it is
     /// reached over HTTP, says whether it is a catalog app's (`connect::catalog`).
     Server { id: String, title: String, tools: Vec<ServerTool>, address: Option<String> },
@@ -72,8 +70,6 @@ pub struct ServerTool {
 /// A call of a connected app or of a server, for the platform to make.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AppCall {
-    /// What a Google account's service holds: `gmail` or `calendar`.
-    Google { id: String, service: &'static str },
     /// A tool of a server, with the model's arguments.
     Server { id: String, tool: String, arguments: Value },
 }
@@ -89,7 +85,6 @@ pub struct Toolbox {
 }
 
 enum Target {
-    Google(String, &'static str),
     /// A tool of a server: a catalog app's tool that only reads goes unasked; one of its tools that
     /// changes something is asked about once a task (`writes`); any other is asked about each call.
     Mcp { server: String, tool: String, read_only: bool, writes: bool },
@@ -199,35 +194,6 @@ fn offer(connected: Vec<Connected>) -> (HashMap<String, Target>, Vec<Tool>) {
     let mut catalog = Vec::new();
     for app in connected {
         match app {
-            Connected::Google { id: account, title: name, scopes } => {
-                for (scope, service, label, description) in [
-                    (
-                        "Gmail",
-                        "gmail",
-                        "Gmail",
-                        "Read the recent inbox messages, the newest first, as many as 500: who each is from, when, the subject and the start of what it says. Takes no arguments.",
-                    ),
-                    (
-                        "Calendar",
-                        "calendar",
-                        "Google Calendar",
-                        "Read the upcoming calendar events, the soonest first, as many as 2,500: when each starts and what it is called. Takes no arguments.",
-                    ),
-                ] {
-                    if scopes.iter().any(|value| value == scope) {
-                        let id = format!("{service}-{account}");
-                        let title = format!("{label} · {name}");
-                        targets.insert(id.clone(), Target::Google(account.clone(), service));
-                        catalog.push(Tool {
-                            id,
-                            title,
-                            description: description.into(),
-                            kind: ResourceKind::App,
-                            reaches: Vec::new(),
-                        });
-                    }
-                }
-            }
             Connected::Server { id: server, title: name, tools: offered, address } => {
                 let app = address.as_deref().and_then(crate::connect::catalog::for_address);
                 for (index, tool) in offered.into_iter().enumerate() {
@@ -325,12 +291,6 @@ impl ToolPort for Toolbox {
             return Err("There is no connected profile.".into());
         }
         let call = match self.targets.get(&tool.id) {
-            Some(Target::Google(id, service)) => {
-                if !arguments.as_object().is_some_and(|data| data.is_empty()) {
-                    return Err("This Google tool takes no arguments.".into());
-                }
-                AppCall::Google { id: id.clone(), service }
-            }
             Some(Target::Mcp { server, tool, .. }) => AppCall::Server { id: server.clone(), tool: tool.clone(), arguments },
             Some(
                 Target::Clock

@@ -17,6 +17,6 @@ pub use look::{Look, scroll};
 pub use pace::{Hand, Pace};
 pub type Diagnostics = std::sync::Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 mod skill;
-pub use skill::{ResearchWrite, SheetProvider, SheetRequest, SkillRequest};
+pub use skill::{ResearchWrite, SkillRequest};
 pub use port::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage, modifiers};
 pub use tab::{Judge, Preview, Previews, Tab};

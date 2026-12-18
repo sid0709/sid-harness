@@ -16,7 +16,6 @@ struct Sheets {
 impl SessionPort for Sheets {
     fn native(&mut self, call: &SkillRequest) -> Result<Value, String> {
         match call {
-            SkillRequest::Sheets(_) => return Ok(json!(false)),
             SkillRequest::Research(r) => self.write = Some(r.clone()),
             SkillRequest::Diagnostic(d) => self.events.push(d.clone()),
         }

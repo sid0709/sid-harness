@@ -63,7 +63,6 @@ pub struct Tab {
     pages_read: Vec<ReadPage>,
     runtime: Option<crate::repl::Runtime>,
     research: Vec<Value>,
-    sheets: Option<super::SheetProvider>,
     research_write: std::sync::Mutex<Option<super::ResearchWrite>>,
     diagnostics: Option<super::Diagnostics>,
     view: &'static str,
@@ -96,7 +95,6 @@ impl Tab {
             pages_read: Vec::new(),
             runtime: None,
             research: Vec::new(),
-            sheets: None,
             research_write: Default::default(),
             diagnostics: None,
             view: "unspecified",
@@ -112,11 +110,6 @@ impl Tab {
 
     pub fn with_view(mut self, view: &'static str) -> Self {
         self.view = view;
-        self
-    }
-
-    pub fn with_sheets(mut self, provider: super::SheetProvider) -> Self {
-        self.sheets = Some(provider);
         self
     }
 

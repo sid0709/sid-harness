@@ -46,11 +46,6 @@ impl SessionPort for Signed<'_> {
                 self.0.diagnostic(data.clone());
                 Ok(Value::Null)
             }
-            SkillRequest::Sheets(request) => {
-                self.0.check()?;
-                if self.0.read_only || self.0.judge.is_some() { return Ok(Value::Null); }
-                self.0.sheets.as_ref().map_or(Ok(Value::Null), |provider| provider(request))
-            }
         }
     }
 
