@@ -86,10 +86,13 @@ fn agenda(ctx: &mut Ctx<'_>, uid: u64, calendar: &str, from: Date, to: Date, zon
     Ok(events_of(&reply.text))
 }
 
+/// Each account's agenda: its uid, and its events.
+pub(crate) type Agendas = Vec<(u64, Vec<Value>)>;
+
 /// The agenda of every Google account signed in to the profile, each its own calendar from `from` to `to` in `zone`, as
 /// `(uid, events)`: none when no account is signed in. An account whose agenda cannot be read is passed over; the read
 /// fails only when none could be. For the Full Agent's Today rail (`connect::agenda`), with no page and nothing changed.
-pub(crate) fn upcoming(port: &mut dyn SessionPort, from: Date, to: Date, zone: &str) -> Result<Option<Vec<(u64, Vec<Value>)>>, String> {
+pub(crate) fn upcoming(port: &mut dyn SessionPort, from: Date, to: Date, zone: &str) -> Result<Option<Agendas>, String> {
     let mut ctx = Ctx::new(port, &SKILL, false, true);
     let accounts = super::google_accounts::list(&mut ctx, &[])?;
     let signed_in: Vec<(u64, String)> = accounts
