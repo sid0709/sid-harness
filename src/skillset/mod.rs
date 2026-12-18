@@ -21,7 +21,7 @@ mod wire;
 
 mod gmail;
 mod google_accounts;
-mod google_calendar;
+pub(crate) mod google_calendar;
 mod google_docs;
 mod google_drive;
 mod google_people;

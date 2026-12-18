@@ -54,7 +54,7 @@ pub(super) fn accounts(port: &mut dyn SessionPort, cookies: &CookieNames) -> Acc
 }
 
 /// The platform's requests as a skill's function sends them: with no page of a site.
-struct Fetching<'a>(&'a mut dyn Port);
+pub(super) struct Fetching<'a>(pub(super) &'a mut dyn Port);
 
 impl SessionPort for Fetching<'_> {
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {

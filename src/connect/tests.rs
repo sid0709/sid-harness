@@ -266,3 +266,51 @@ fn connecting_a_catalog_app_adds_its_server_and_a_server_is_turned_off_or_taken_
     assert!(intend(&Intent::Remove { record: "../x".into() }).is_err());
     assert!(intend(&Intent::Server { record: String::new(), on: true }).is_err());
 }
+
+/// A platform signed in to Google whose calendar's agenda holds two days of events.
+struct CalendarPort {
+    listed: &'static str,
+    sent: Vec<String>,
+}
+
+impl Port for CalendarPort {
+    fn session_cookies(&mut self, _address: &str) -> Result<Value, String> {
+        Ok(json!({"cookies": []}))
+    }
+
+    fn session_fetch(&mut self, request: SessionFetch) -> Result<Value, String> {
+        self.sent.push(request.url.clone());
+        let page = r#"<div class="view-container"><div class="date-section"><div class="date">Fri Dec 25, 2026</div><table class="events"><tr class="event"><td class="event-time">10:30am</td><td><span class="event-summary">Brunch</span></td></tr></table></div><div class="date-section"><div class="date">Thu Dec 24, 2026</div><table class="events"><tr class="event"><td class="event-time"></td><td><a class="event-link" href="event?eid=Eve&amp;ctz=UTC"><span class="event-summary">Christmas Eve</span></a></td></tr></table></div></div>"#;
+        Ok(if request.url.starts_with(LIST) {
+            json!({"status": 200, "text": self.listed})
+        } else if request.url.contains("/calendar/htmlembed?") {
+            json!({"status": 200, "text": page})
+        } else {
+            json!({"status": 404, "text": ""})
+        })
+    }
+}
+
+#[test]
+fn the_today_rail_reads_each_accounts_calendar_through_the_skill_by_when_its_events_start() {
+    let mut port = CalendarPort { listed: TWO_ACCOUNTS, sent: Vec::new() };
+    let read = agenda(&mut port, &every_skill_on(), time::UtcOffset::UTC).unwrap();
+    assert!(read.connected);
+    assert_eq!(read.events.len(), 4, "two events of each of two accounts");
+    assert_eq!(read.events[0].title, "Christmas Eve");
+    assert!(read.events[0].all_day && read.events[0].id.ends_with(":Eve"));
+    assert_eq!(read.events.last().unwrap().title, "Brunch");
+    let asked: Vec<&String> = port.sent.iter().filter(|url| url.contains("htmlembed")).collect();
+    assert!(asked[0].contains("src=you%40example.com") && asked[0].contains("authuser=0"), "{}", asked[0]);
+    assert!(asked[1].contains("src=work%40example.com") && asked[1].contains("authuser=1"), "{}", asked[1]);
+}
+
+#[test]
+fn the_rail_reads_no_calendar_when_its_skill_is_off_or_no_one_is_signed_in() {
+    let mut port = CalendarPort { listed: TWO_ACCOUNTS, sent: Vec::new() };
+    let off: Vec<String> = every_skill_on().into_iter().filter(|name| name != "google-calendar").collect();
+    assert_eq!(agenda(&mut port, &off, time::UtcOffset::UTC).unwrap(), Calendars::default());
+    assert!(port.sent.is_empty(), "nothing is asked of a calendar the person turned off");
+    let mut port = CalendarPort { listed: r#"["gaia.l.a.r",[]]"#, sent: Vec::new() };
+    assert!(!agenda(&mut port, &every_skill_on(), time::UtcOffset::UTC).unwrap().connected);
+}

@@ -11,8 +11,9 @@ use time::{Date, Duration, Month, PrimitiveDateTime, Time};
 use super::google_docs::refused;
 use super::text::{encode, html_text, number_arg, text_arg};
 use super::{App, Category, Ctx, Function, Group, SiteSkill};
+use crate::repl::SessionPort;
 
-pub(super) static SKILL: SiteSkill = SiteSkill {
+pub(crate) static SKILL: SiteSkill = SiteSkill {
     name: "google-calendar",
     global: "googleCalendar",
     sites: &["https://calendar.google.com", "https://accounts.google.com"],
@@ -59,12 +60,18 @@ fn events(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
         Some(id) => id.to_string(),
         None => own_calendar(ctx, uid)?,
     };
+    let events = agenda(ctx, uid, &calendar, from, to, &zone)?;
+    Ok(json!({"calendar": calendar, "timeZone": zone, "from": iso(from), "to": iso(to), "events": events}))
+}
+
+/// The events of `calendar` from `from` to `to`, both days included, as the account `uid`, with times in `zone`.
+fn agenda(ctx: &mut Ctx<'_>, uid: u64, calendar: &str, from: Date, to: Date, zone: &str) -> Result<Vec<Value>, String> {
     let address = format!(
         "{CALENDAR}/htmlembed?src={}&mode=AGENDA&dates={}/{}&ctz={}&hl=en&authuser={uid}",
-        encode(&calendar),
+        encode(calendar),
         compact(from),
         compact(to + Duration::days(1)),
-        encode(&zone)
+        encode(zone)
     );
     let reply = ctx.get(&address)?;
     if !reply.ok() || refused(&reply.text) || !reply.text.contains("view-container") {
@@ -76,7 +83,36 @@ fn events(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
             reply.status
         ));
     }
-    Ok(json!({"calendar": calendar, "timeZone": zone, "from": iso(from), "to": iso(to), "events": events_of(&reply.text)}))
+    Ok(events_of(&reply.text))
+}
+
+/// The agenda of every Google account signed in to the profile, each its own calendar from `from` to `to` in `zone`, as
+/// `(uid, events)`: none when no account is signed in. An account whose agenda cannot be read is passed over; the read
+/// fails only when none could be. For the Full Agent's Today rail (`connect::agenda`), with no page and nothing changed.
+pub(crate) fn upcoming(port: &mut dyn SessionPort, from: Date, to: Date, zone: &str) -> Result<Option<Vec<(u64, Vec<Value>)>>, String> {
+    let mut ctx = Ctx::new(port, &SKILL, false, true);
+    let accounts = super::google_accounts::list(&mut ctx, &[])?;
+    let signed_in: Vec<(u64, String)> = accounts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|account| account["needsSignIn"] != true)
+        .filter_map(|account| Some((account["accountId"].as_u64()?, account["email"].as_str()?.to_owned())))
+        .collect();
+    if signed_in.is_empty() {
+        return Ok(None);
+    }
+    let (mut read, mut failed) = (Vec::new(), None);
+    for (uid, email) in signed_in {
+        match agenda(&mut ctx, uid, &email, from, to, zone) {
+            Ok(events) => read.push((uid, events)),
+            Err(error) => failed = Some(error),
+        }
+    }
+    match failed {
+        Some(error) if read.is_empty() => Err(error),
+        _ => Ok(Some(read)),
+    }
 }
 
 /// The account's own calendar: its address, as Google lists the accounts signed in.

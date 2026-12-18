@@ -9,6 +9,7 @@
 //! The other apps are connected through their own MCP servers, from a catalog (`catalog.json`); the
 //! platform keeps the servers and their sign-ins, and tells the page which it keeps ([`Server`]).
 
+mod agenda;
 pub mod catalog;
 mod check;
 mod intent;
@@ -20,6 +21,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use agenda::{Calendars, agenda};
 pub use check::{Port, check};
 pub use intent::{Effect, Intent, intend};
 pub use snapshot::snapshot;
