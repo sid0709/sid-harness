@@ -131,6 +131,9 @@ pub struct RunOptions {
     pub read_only: bool,
     /// The person handed the decisions over.
     pub decides: bool,
+    /// The person follows the run step by step (`Autonomy::Steps`); Read only and handing the decisions over come
+    /// first.
+    pub steps: bool,
     /// How the model sees a page.
     pub mode: Mode,
     /// The language answers are written in, by name; empty for the one the person writes in.
@@ -195,6 +198,8 @@ impl RunOptions {
             task.site_notes.push(READ_ONLY_NOTE.into());
         } else if self.decides {
             task.set_autonomy(Autonomy::Auto);
+        } else if self.steps {
+            task.set_autonomy(Autonomy::Steps);
         }
         task.language = self.language.clone();
         task.resources.extend(self.resources.iter().cloned());

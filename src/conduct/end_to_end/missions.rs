@@ -67,6 +67,7 @@ impl runs::Platform for Phone {
                 models: Models { driving: "driving".into(), decider: "decider".into(), ..Models::default() },
                 read_only: false,
                 decides: false,
+                steps: false,
                 mode: Mode::Dom,
                 language: String::new(),
                 download_folder: None,

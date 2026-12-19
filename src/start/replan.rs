@@ -230,7 +230,7 @@ impl Agent {
             s.milestones.resume();
             format!("The milestones were looked at again, after this: {} They hold. {}", pending.why, replan.tell)
         };
-        if let Some(ask) = replan.ask.filter(|_| s.task.autonomy == Autonomy::Ask) {
+        if let Some(ask) = replan.ask.filter(|_| s.task.autonomy != Autonomy::Auto) {
             let question = Question { id: format!("q{}", s.questions.len() + 1), text: ask.clone(), ..Default::default() };
             s.questions.push(question.clone());
             s.asked_now.push(question);

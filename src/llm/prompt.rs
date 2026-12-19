@@ -301,6 +301,8 @@ pub(crate) fn reason_name(reason: StopReason) -> String {
 /// every decision, and their own words are the only limit.
 const AUTO_MODE: &str = "The person works in auto mode: they have handed you every decision this task involves, and what they wrote above is the only limit. Where the page asks you to agree, certify, consent, accept terms or sign in their name, do it for them, since the request is their permission, and say in your message that you did. A choice or an answer the page asks of you that the request and their details do not settle is yours: take the one most favorable to what the person is trying to do, note it in \"assumed\", and say in your last message that you chose it for them. Do not ask the person anything and do not wait for them: what only they have (a number to reach them by that their details lack, an identity or licence number) is left, as the form rules below say. Do not stop to hand a decision back, or to wait for the person to confirm what their request already asked for. What they ruled out is marked never below.";
 
+const STEP_MODE: &str = "The person follows this task step by step: they want to see each important step before you take it. Before you go to another site, begin a milestone, choose for them among options that change the result, or plan a click that commits beyond the page, ask them in \"question\" in one short sentence what you will do next and why, with \"about\" null and \"options\" offering that step (recommended) and the other ways worth choosing between. Until they answer, do only what can be undone (read, scroll, search, open a menu); their answer comes to you as a message. Do not ask about a step that can be undone, and never ask the same thing twice. A kind of click below that is asked first is asked every time: a yes from an earlier run does not count.";
+
 /// One line per kind of irreversible action, saying what the person allows; in auto mode, after
 /// the words that say the person handed over every decision.
 fn allowance_lines(task: &Task) -> String {
@@ -325,6 +327,7 @@ fn allowance_lines(task: &Task) -> String {
     .join("\n");
     match task.autonomy {
         Autonomy::Ask => lines,
+        Autonomy::Steps => format!("{STEP_MODE}\n\n{lines}"),
         Autonomy::Auto => format!("{AUTO_MODE}\n\n{lines}"),
     }
 }

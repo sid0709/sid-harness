@@ -136,6 +136,17 @@ fn the_skills_a_task_was_given_are_listed_and_a_task_with_none_is_told_nothing_o
 }
 
 #[test]
+fn a_task_step_by_step_is_told_to_check_in_before_each_important_step_and_asks_first_as_ask_mode_does() {
+    let steps = system_prompt(&Task::new("Apply.").with_autonomy(Autonomy::Steps), &Profile::new("Name: B."), &Config::default(), false);
+    assert!(steps.contains("The person follows this task step by step"), "{steps}");
+    assert!(steps.contains("signs in the person's name): ask first"), "{steps}");
+    // What ask mode lets the model ask stays: a detail only the person has, a choice only they can settle.
+    assert!(steps.contains("reason \"decision\"") && !steps.contains("The person works in auto mode"), "{steps}");
+    let ask = system_prompt(&Task::new("Apply."), &Profile::new("Name: B."), &Config::default(), false);
+    assert!(!ask.contains("step by step"), "{ask}");
+}
+
+#[test]
 fn a_task_in_auto_mode_is_told_the_person_handed_over_every_decision_and_may_not_stop_for_one() {
     let ask = system_prompt(&Task::new("Apply."), &Profile::new("Name: B."), &Config::default(), false);
     assert!(ask.contains("- agree, certify or sign (tick or press what certifies, agrees to terms, consents or signs in the person's name): ask first"), "{ask}");

@@ -52,6 +52,7 @@ fn options(openrouter: bool, models: Models) -> RunOptions {
         models,
         read_only: false,
         decides: false,
+        steps: false,
         mode: Mode::default(),
         language: String::new(),
         download_folder: None,
@@ -122,4 +123,15 @@ fn a_read_only_run_pastes_nothing_and_says_so_and_a_run_handed_the_decisions_dec
     let task = deciding.task("Book a table", Vec::new());
     assert!(task.browser.paste);
     assert_eq!(task.autonomy, Autonomy::Auto);
+}
+
+#[test]
+fn a_run_followed_step_by_step_checks_in_and_handing_the_decisions_over_wins() {
+    let mut following = options(true, models(Depth::Auto));
+    following.steps = true;
+    assert_eq!(following.task("Book a table", Vec::new()).autonomy, Autonomy::Steps);
+    following.decides = true;
+    assert_eq!(following.task("Book a table", Vec::new()).autonomy, Autonomy::Auto);
+    following.read_only = true;
+    assert_ne!(following.task("Read this page", Vec::new()).autonomy, Autonomy::Steps);
 }

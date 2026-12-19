@@ -160,6 +160,10 @@ pub enum Autonomy {
     /// person said yes to it on this site before; a yes is kept for the next run.
     #[default]
     Ask,
+    /// The person follows the run step by step: everything ask mode asks first is asked every time, with no yes kept
+    /// from an earlier run, and the model checks in before each important step (another site, a milestone, a choice
+    /// that changes the result) with a question, doing only what can be undone until the answer comes.
+    Steps,
     /// The person handed the run every decision: a kind of action the request does not rule out
     /// goes out without asking, the model is told so, and it stops only for what it cannot do
     /// itself (a CAPTCHA, a code, a sign-in or a document it was not given).
@@ -167,10 +171,11 @@ pub enum Autonomy {
 }
 
 impl Autonomy {
-    /// The mode named by a setting or a flag: `ask` or `auto`.
+    /// The mode named by a setting or a flag: `ask`, `steps` or `auto`.
     pub fn of(name: &str) -> Option<Autonomy> {
         match name.trim().to_lowercase().as_str() {
             "ask" => Some(Autonomy::Ask),
+            "steps" => Some(Autonomy::Steps),
             "auto" => Some(Autonomy::Auto),
             _ => None,
         }
@@ -271,19 +276,22 @@ impl Task {
     }
 
     /// What the run may do for one kind of irreversible action: what was set, else what the mode
-    /// says (ask mode asks first, auto mode goes ahead).
+    /// says (ask and step-by-step modes ask first, auto mode goes ahead).
     pub fn allowance(&self, kind: Irreversible) -> Allowance {
         self.allowances.get(&kind).copied().unwrap_or(match self.autonomy {
-            Autonomy::Ask => Allowance::Ask,
+            Autonomy::Ask | Autonomy::Steps => Allowance::Ask,
             Autonomy::Auto => Allowance::Auto,
         })
     }
 
     /// The same, on the page the run is on, in a run that began on `from`: a kind the run would ask about is let go
-    /// when the person said yes to it on this site before (from the same site, `grants.rs`). A "never" stays never.
+    /// when the person said yes to it on this site before (from the same site, `grants.rs`), except step by step,
+    /// where each time is asked. A "never" stays never.
     pub fn allowance_on(&self, url: &str, from: &str, kind: Irreversible) -> Allowance {
         match self.allowance(kind) {
-            Allowance::Ask if self.grants.allows(url, from, kind) => Allowance::Auto,
+            Allowance::Ask if self.autonomy != Autonomy::Steps && self.grants.allows(url, from, kind) => {
+                Allowance::Auto
+            }
             other => other,
         }
     }

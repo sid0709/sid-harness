@@ -16,6 +16,7 @@ fn a_kind_not_listed_follows_the_mode_and_a_kind_listed_stays_as_listed() {
     assert!(Task::new("apply").may_stop_for(StopReason::MissingDetail));
     assert_eq!(Autonomy::of(" Auto "), Some(Autonomy::Auto));
     assert_eq!(Autonomy::of("whatever"), None);
+    assert_eq!(Autonomy::of("steps"), Some(Autonomy::Steps));
 }
 
 #[test]
@@ -28,4 +29,15 @@ fn a_yes_kept_for_a_site_lets_an_ask_go_there_and_a_never_stays_never() {
     assert_eq!(task.allowance_on(other, other, Irreversible::Pay), Allowance::Ask);
     let task = task.allow(Irreversible::Attest, Allowance::Never);
     assert_eq!(task.allowance_on(other, other, Irreversible::Attest), Allowance::Never);
+}
+
+#[test]
+fn step_by_step_asks_each_time_and_keeps_no_yes_from_an_earlier_run() {
+    let mut task = Task::new("apply").with_autonomy(Autonomy::Steps);
+    task.grants.remember("https://acme.myworkdayjobs.com/apply", "", Irreversible::Attest, "2026-10-27", "apply");
+    let other = "https://other.myworkdayjobs.com/x";
+    assert_eq!(task.allowance(Irreversible::Send), Allowance::Ask);
+    assert_eq!(task.allowance_on(other, other, Irreversible::Attest), Allowance::Ask);
+    // It pushes no harder than ask mode: a decision may still stop the run for the person.
+    assert!(task.may_stop_for(StopReason::Decision));
 }

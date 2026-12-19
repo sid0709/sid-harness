@@ -217,6 +217,7 @@ fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender
             models: Models { driving: "driving".into(), decider: "decider".into(), ..Models::default() },
             read_only: false,
             decides: false,
+            steps: false,
             mode: Mode::Dom,
             language: String::new(),
             download_folder: None,
