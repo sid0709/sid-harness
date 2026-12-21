@@ -171,6 +171,31 @@ fn a_target_gives_the_action_its_point_and_binds_its_check_to_the_node() {
     assert!(valid.is_empty() && dropped[0].contains("no page map"), "{dropped:?}");
 }
 
+#[test]
+fn a_choice_whose_check_names_its_dropdown_is_made_on_that_dropdown() {
+    use crate::page::{PageMap, PageNode};
+    let vp = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
+    let page = PageMap {
+        nodes: vec![
+            PageNode { id: 1, role: "textbox".into(), name: "Last Name".into(), x: 100.0, y: 100.0, w: 200.0, h: 40.0, ..Default::default() },
+            PageNode { id: 2, role: "combobox".into(), name: "Month".into(), x: 100.0, y: 200.0, w: 120.0, h: 40.0, ..Default::default() },
+            PageNode { id: 3, role: "combobox".into(), name: "Day".into(), x: 240.0, y: 200.0, w: 80.0, h: 40.0, ..Default::default() },
+        ],
+    };
+    // The model chose with no click on the dropdowns before (a run of 2026-12-21), naming each only in its check.
+    let written = vec![
+        raw(r#"{"kind":"choose","option":"January","check":"[2] value=\"January\""}"#),
+        raw(r#"{"kind":"choose","option":"4","target":3}"#),
+        raw(r#"{"kind":"choose","option":"Wang","check":"[1] value=\"Wang\""}"#),
+        raw(r#"{"kind":"choose","option":"4","check":"the day shows 4"}"#),
+    ];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], Some(&page), &NoResolver);
+    assert!(dropped.is_empty(), "{dropped:?}");
+    let targets: Vec<Option<(u32, &str)>> = valid.iter().map(|a| a.target.as_ref().map(|t| (t.id, t.name.as_str()))).collect();
+    assert_eq!(targets, vec![Some((2, "Month")), Some((3, "Day")), None, None], "only a dropdown its check names by number");
+    assert_eq!(valid[0].check, "[combobox \"Month\"] value=\"January\"");
+}
+
 /// A resolver that names a fixed control (or none), and notes what it was asked: the label, the numbered control and the
 /// controls put to it.
 struct Picks {

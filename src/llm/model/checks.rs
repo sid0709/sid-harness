@@ -39,6 +39,16 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             continue;
         }
         let mut input = input;
+        // A choice that names its dropdown only in its check (`[111] value="January"`) is made on that dropdown: the node
+        // becomes its target, which the browser gives the keyboard before it chooses (`tab/dropdown.rs`). A model that
+        // chose without clicking the dropdown first had each such choice refused, and the rest of its batch with it
+        // (2026-12-21, a sign-up form's birthday).
+        if input.kind == "choose"
+            && input.target.is_none()
+            && let Some(page) = page
+        {
+            input.target = checked_dropdown(input.check.as_deref().unwrap_or(""), page);
+        }
         let mut target = match aim(&input, vp, page) {
             Ok(target) => target,
             Err(why) => {
@@ -327,4 +337,13 @@ fn label_candidates<'a>(input: &RawAction, target: &Target, page: &'a PageMap) -
         return Vec::new();
     }
     others().filter(|node| crate::action::labels_agree(label, &node.name)).take(MAX_LABEL_CANDIDATES).collect()
+}
+
+/// The node a check names by number when it is one that takes a choice: `[111] value="January"` on a combobox or a
+/// listbox of the map.
+fn checked_dropdown(check: &str, page: &crate::page::PageMap) -> Option<u32> {
+    let Check { node: Some(crate::check::Node::Number(id)), .. } = Check::parse(check)? else {
+        return None;
+    };
+    page.nodes.iter().find(|node| node.id == id && matches!(node.role.as_str(), "combobox" | "listbox")).map(|node| node.id)
 }

@@ -435,6 +435,8 @@ impl Tab {
                 });
             }
             Kind::Choose { option, .. } => {
+                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
+                self.focus_chosen(action);
                 let result = self.page.script(PageId::Run, "choose", json!(option))?;
                 return result.as_str().map(str::to_owned).ok_or_else(|| "The focused native menu did not contain that option. For a custom menu, open it and click the option.".into());
             }

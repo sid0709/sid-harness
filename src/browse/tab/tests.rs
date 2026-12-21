@@ -101,6 +101,10 @@ impl Page for Scripted {
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
             "measure" => json!({"url": url, "viewport": viewport(), "revision": 0, "editable": true}),
+            "choose" => {
+                self.note(format!("script choose {args}"));
+                args
+            }
             _ => Value::Null,
         })
     }
@@ -459,3 +463,18 @@ fn a_key_that_opens_a_focused_dropdowns_list_is_not_sent_and_a_letter_is() {
     assert!(results[0].error.is_empty(), "{}", results[0].error);
     assert!(asked.lock().unwrap().iter().any(|ask| ask.starts_with("input Key")), "a letter picks by its first letter");
 }
+
+#[test]
+fn a_choice_gives_its_dropdown_the_keyboard_before_it_chooses() {
+    let (mut tab, asked) = on_a_dropdown();
+    let mut choose = Action::new("a0", Kind::Choose { option: "January".into(), hint: String::new() });
+    choose.target = Some(crate::action::Target { id: 7, role: "combobox".into(), name: "Month".into(), ..Default::default() });
+    let results = tab.act(&[choose]).unwrap();
+    assert!(results[0].error.is_empty(), "{}", results[0].error);
+    let asked = asked.lock().unwrap();
+    let focus = asked.iter().position(|ask| ask.starts_with("script input") && ask.contains(r#""id":7"#));
+    let chose = asked.iter().position(|ask| ask.starts_with("script choose"));
+    assert!(matches!((focus, chose), (Some(focus), Some(chose)) if focus < chose), "{asked:#?}");
+    assert!(!asked.iter().any(|ask| ask.contains("Pressed")), "no press, so no native list: {asked:#?}");
+}
+
