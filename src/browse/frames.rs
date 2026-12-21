@@ -73,21 +73,42 @@ impl Framed {
 
     /// The page's map, with the frames of other sites the platform reads joined to it. Nothing is asked of a frame
     /// when the map holds no frame element of another site; then each frame is measured (its size and address) and
-    /// only those that fit a frame element are read whole.
+    /// only those that fit a frame element are read whole. What was found is told in the look's record of its frame
+    /// (`otherFrames`: the frame elements, the frames listed, measured and joined, and the first error), as the run of
+    /// 2026-12-21 07:13 left nothing to tell why the form of such a frame was not on its map.
     fn snapshot(&self, page: PageId) -> Result<Value, PageError> {
         let mut parts = Vec::new();
         let map = self.inner.script(page, "snapshot", Value::Null).map(|mut map| {
-            let frames = self.inner.frames(page).unwrap_or_default();
-            let sealed = map.pointer("/page/nodes").and_then(Value::as_array).is_some_and(|nodes| nodes.iter().any(|node| node["sealed"].is_object()));
-            if sealed && !frames.is_empty() {
-                let measured: Vec<(ChildFrame, Value)> = frames
-                    .into_iter()
-                    .filter_map(|frame| {
-                        let state = self.inner.frame_script(page, &frame.id, "measure", Value::Null).ok()?;
-                        Some((frame, state))
-                    })
-                    .collect();
-                parts = join(&mut map, &measured, |frame| self.inner.frame_script(page, &frame.id, "snapshot", Value::Null).ok());
+            let sealed = map.pointer("/page/nodes").and_then(Value::as_array).map_or(0, |nodes| nodes.iter().filter(|node| node["sealed"].is_object()).count());
+            if sealed == 0 {
+                return map;
+            }
+            let mut found = json!({ "sealed": sealed });
+            match self.inner.frames(page) {
+                Err(error) => found["error"] = json!(error.message),
+                Ok(frames) => {
+                    found["listed"] = json!(frames.len());
+                    let mut failed: Option<String> = None;
+                    let measured: Vec<(ChildFrame, Value)> = frames
+                        .into_iter()
+                        .filter_map(|frame| match self.inner.frame_script(page, &frame.id, "measure", Value::Null) {
+                            Ok(state) => Some((frame, state)),
+                            Err(error) => {
+                                failed.get_or_insert(error.message);
+                                None
+                            }
+                        })
+                        .collect();
+                    found["measured"] = json!(measured.len());
+                    parts = join(&mut map, &measured, |frame| self.inner.frame_script(page, &frame.id, "snapshot", Value::Null).ok());
+                    found["joined"] = json!(parts.len());
+                    if let Some(error) = failed {
+                        found["error"] = json!(error);
+                    }
+                }
+            }
+            if map["frame"].is_object() {
+                map["frame"]["otherFrames"] = found;
             }
             map
         });
@@ -104,36 +125,43 @@ impl Framed {
         Some(Placed { x: number("x")?, y: number("y")?, w: number("w")?, h: number("h")?, vw: number("vw")?, vh: number("vh")? })
     }
 
-    /// The joined frame that has the keyboard, when the page passed it on to one (`sealedFocus` in what it measured),
-    /// with what the page script measured there: the one whose document has the focus, else the one with a control
-    /// that holds it (a window behind another app has the focus in none).
-    fn focused(&self, page: PageId, state: &Value) -> Option<(Part, Value)> {
+    /// The frame of another site that has the keyboard, when the page passed it on to one (`sealedFocus` in what it
+    /// measured), with what the page script measured there: the one whose document has the focus, else the one with a
+    /// control that holds it (a window behind another app has the focus in none). Every frame the platform lists is
+    /// asked, joined to the map or not: a dropdown clicked by its place on the picture is chosen in all the same. Its
+    /// part of the map, when it was joined, comes with it.
+    fn focused(&self, page: PageId, state: &Value) -> Option<(String, Option<Part>, Value)> {
         if state["sealedFocus"] != true {
             return None;
         }
-        let measured: Vec<(Part, Value)> = self
-            .parts(page)
+        let parts = self.parts(page);
+        let measured: Vec<(String, Value)> = self
+            .inner
+            .frames(page)
+            .unwrap_or_default()
             .into_iter()
-            .filter_map(|part| {
-                let state = self.inner.frame_script(page, &part.frame, "measure", Value::Null).ok()?;
-                state["focusBox"].is_object().then_some((part, state))
+            .filter_map(|frame| {
+                let state = self.inner.frame_script(page, &frame.id, "measure", Value::Null).ok()?;
+                state["focusBox"].is_object().then_some((frame.id, state))
             })
             .collect();
         let at = measured.iter().position(|(_, state)| state["hasFocus"] == true).unwrap_or(0);
-        measured.into_iter().nth(at)
+        let (frame, state) = measured.into_iter().nth(at)?;
+        let part = parts.into_iter().find(|part| part.frame == frame);
+        Some((frame, part, state))
     }
 
-    /// What the page measured, with the keyboard's control in a joined frame when it is there: whether it takes text,
-    /// whether it is a password box, and where it is on the screen (what a private value typed into it is painted over
-    /// at). The address and the viewport stay the page's own.
+    /// What the page measured, with the keyboard's control in a frame of another site when it is there: whether it
+    /// takes text, whether it is a password box, and where it is on the screen (what a private value typed into it is
+    /// painted over at). The address and the viewport stay the page's own.
     fn measure(&self, page: PageId) -> Result<Value, PageError> {
         let mut state = self.inner.script(page, "measure", Value::Null)?;
-        if let Some((part, inner)) = self.focused(page, &state) {
+        if let Some((_, part, inner)) = self.focused(page, &state) {
             for key in ["editable", "secretField", "offscreenEditor"] {
                 state[key] = inner[key].clone();
             }
             // Without the frame's place the whole frame stays the focused box: more is painted over, never less.
-            if let Some(placed) = self.placed(page, &part) {
+            if let Some(placed) = part.and_then(|part| self.placed(page, &part)) {
                 state["focusBox"] = shifted(&inner["focusBox"], placed.x, placed.y);
             }
         }
@@ -172,16 +200,16 @@ impl Framed {
         Ok(found)
     }
 
-    /// Chooses an option of the dropdown that has the keyboard: the page's own, else the one in the joined frame
-    /// that has it.
+    /// Chooses an option of the dropdown that has the keyboard: the page's own, else the one in the frame of another
+    /// site that has it.
     fn choose(&self, page: PageId, args: Value) -> Result<Value, PageError> {
         let chosen = self.inner.script(page, "choose", args.clone())?;
-        if !chosen.is_null() || self.parts(page).is_empty() {
+        if !chosen.is_null() {
             return Ok(chosen);
         }
         let state = self.inner.script(page, "measure", Value::Null)?;
         match self.focused(page, &state) {
-            Some((part, _)) => self.inner.frame_script(page, &part.frame, "choose", args),
+            Some((frame, _, _)) => self.inner.frame_script(page, &frame, "choose", args),
             None => Ok(chosen),
         }
     }

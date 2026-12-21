@@ -37,7 +37,8 @@ fn page_map() -> Value {
             {"id": 3, "role": "link", "name": "Privacy", "x": 100, "y": 700, "w": 60, "h": 20, "depth": 0, "frame": 0}
         ]},
         "required": [],
-        "focus": {"tag": "iframe", "label": ""}
+        "focus": {"tag": "iframe", "label": ""},
+        "frame": {"visible": true}
     })
 }
 
@@ -221,7 +222,8 @@ fn a_page_with_no_frame_of_another_site_is_asked_as_it_came() {
     page.focus_in_frame = false;
     let framed = Framed::new(Box::new(page));
     let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-    assert_eq!(map, page_map());
+    assert_eq!(map["page"], page_map()["page"]);
+    assert_eq!(map["frame"]["otherFrames"], json!({"sealed": 1, "listed": 0, "measured": 0, "joined": 0}));
     framed.script(PageId::Run, "read", json!(5)).unwrap();
     assert_eq!(framed.script(PageId::Run, "choose", json!("January")).unwrap(), Value::Null);
     assert!(asked.lock().unwrap().iter().all(|asked| asked.starts_with("page ")));
@@ -244,4 +246,30 @@ fn a_file_control_in_the_frame_is_not_handed_to_the_page() {
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     let ask = FileAsk::Control { node: 4, role: "button".into(), name: "Upload".into() };
     assert!(framed.files(ask).is_err());
+}
+
+#[test]
+fn a_look_tells_what_it_found_of_the_frames_of_other_sites() {
+    let (page, _) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(map["frame"]["otherFrames"], json!({"sealed": 1, "listed": 1, "measured": 1, "joined": 1}));
+    assert_eq!(map["frame"]["visible"], json!(true));
+}
+
+#[test]
+fn a_dropdown_in_a_frame_that_is_not_on_the_map_is_still_chosen_in() {
+    // The frame fits no frame element, so its nodes are not on the map; the dropdown was clicked by its place on the
+    // picture and has the keyboard there.
+    let (mut page, asked) = Embedding::new();
+    page.frame_size = (300, 150);
+    let framed = Framed::new(Box::new(page));
+    let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(map["frame"]["otherFrames"]["joined"], json!(0));
+    assert_eq!(framed.script(PageId::Run, "choose", json!("January")).unwrap(), json!("January"));
+    assert!(asked.lock().unwrap().contains(&"F1 choose \"January\"".to_owned()));
+    // What is measured is the frame's control; with no part of the map, the frame's whole box stays the focused box.
+    let state = framed.script(PageId::Run, "measure", Value::Null).unwrap();
+    assert_eq!(state["editable"], json!(false));
+    assert_eq!(state["focusBox"], json!({"x": 100, "y": 200, "w": 500, "h": 400}));
 }
