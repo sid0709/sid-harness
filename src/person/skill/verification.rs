@@ -10,6 +10,11 @@ pub(crate) enum Check {
     Passed,
 }
 
+/// Whether this skill name is one of the human-check handlers.
+pub(crate) fn handles(name: &str) -> bool {
+    matches!(name, CAPTCHA | HCAPTCHA | TURNSTILE)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Verification {
     pub skill: &'static str,

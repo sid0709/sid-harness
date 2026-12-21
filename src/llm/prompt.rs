@@ -53,9 +53,14 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("show_screen", if task.show_screen { "yes".to_string() } else { String::new() });
     values.insert("max_actions", config.plan_limit(checks).to_string());
     values.insert("chunk", config.chunk_actions.to_string());
+    // In Auto mode, a human-check skill that is on has the model solve an interactive check
+    // itself instead of waiting for the person's hand.
+    let solves_human_checks = human_checks(task);
     values.insert("stop_reasons", stop_reason_lines(task));
     // With someone there to act, a stop for the person's own hand on the page is a wait, not an end (`gate::hold_for_hand`).
     values.insert("hands", if config.answer_waits { "yes".to_string() } else { String::new() });
+    values.insert("hands_check_for_person", if config.answer_waits && !solves_human_checks { "yes".to_string() } else { String::new() });
+    values.insert("hands_check_for_model", if config.answer_waits && solves_human_checks { "yes".to_string() } else { String::new() });
     // A code or a link a site sends to the person's e-mail: taken from their connected mail when the run can read it
     // (`Kind::MailCode`), else a stop for them.
     let mail = profile.vault.field(crate::vault::MAIL_CODE_KEY).is_some();
@@ -66,6 +71,9 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     let auto = task.autonomy == Autonomy::Auto;
     values.insert("ask", if auto { String::new() } else { "yes".to_string() });
     values.insert("auto", if auto { "yes".to_string() } else { String::new() });
+    // In Auto mode, a human-check skill that is on lets the model solve the check itself.
+    values.insert("human_checks", if solves_human_checks { "yes".to_string() } else { String::new() });
+    values.insert("no_human_checks", if solves_human_checks { String::new() } else { "yes".to_string() });
     values.insert("survey", if task.survey { "yes".to_string() } else { String::new() });
     values.insert("checks", if checks { "yes".to_string() } else { String::new() });
     values.insert("hybrid", if task.hybrid() { "yes".to_string() } else { String::new() });
@@ -255,20 +263,27 @@ pub fn render(template: &str, values: &BTreeMap<&str, String>) -> String {
     filled
 }
 
+/// Whether the run solves an interactive human check itself: Auto mode with a verification skill on.
+fn human_checks(task: &Task) -> bool {
+    task.autonomy == Autonomy::Auto && task.skills.iter().any(|skill| crate::skill::verification::handles(&skill.name))
+}
+
 /// One line per reason the model may stop for under this task's policy.
 fn stop_reason_lines(task: &Task) -> String {
+    let human_checks = human_checks(task);
     let mut lines: Vec<String> = task
         .persistence
         .stop_for
         .iter()
-        .filter_map(|reason| stop_reason_text(*reason, task.autonomy).map(|text| format!("- reason \"{}\": {text}", reason_name(*reason))))
+        .filter_map(|reason| stop_reason_text(*reason, task.autonomy, human_checks).map(|text| format!("- reason \"{}\": {text}", reason_name(*reason))))
         .collect();
     lines.push("For any other reason, keep going: the harness sends such a stop back with a note.".to_string());
     lines.join("\n")
 }
 
-fn stop_reason_text(reason: StopReason, autonomy: Autonomy) -> Option<&'static str> {
+fn stop_reason_text(reason: StopReason, autonomy: Autonomy, human_checks: bool) -> Option<&'static str> {
     Some(match reason {
+        StopReason::Captcha if human_checks => "a CAPTCHA or another check that they are human that you could not solve yourself after following the verification skill that is on. A badge or notice saying the page is protected by such a service is not a check, and a check that only comes once the button is pressed is met then: press the button first.",
         StopReason::Captcha => "a CAPTCHA or another check that they are human, one that stands in the way (a box to tick, a puzzle to solve, a challenge over the page). A badge or notice saying the page is protected by such a service is not a check, and a check that only comes once the button is pressed is met then: press the button first.",
         StopReason::VerificationCode => "a code sent to their e-mail or phone that you were not given.",
         StopReason::VerificationLink => "a link in an e-mail they must open.",

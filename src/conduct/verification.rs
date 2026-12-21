@@ -1,5 +1,6 @@
-//! Auto mode observes the same tab without sending input, repeating a
-//! submission, or spending planner calls while a person is using the page.
+//! Auto mode observes the same tab without sending input, repeating a submission, or spending
+//! planner calls while the site runs its own check or a person is using the page. A check that
+//! asks to be solved is handed to the model when the skill that handles it is on.
 use super::{Journey, RunBrowser};
 use crate::{
     mission::{RunCommand, Told},
@@ -121,7 +122,7 @@ impl Watch {
         let told = journey.hand_told.take().is_some_and(|told| told == message);
         let start = Instant::now();
         let provider = self.initial.map(|c| c.skill).unwrap_or("unknown");
-        let mut paused = told || !watch || self.initial.is_none_or(|c| c.check != Check::Checking);
+        let paused = told || !watch || self.initial.is_none_or(|c| c.check != Check::Checking);
         if paused && !told {
             browser.tell(Told::Paused(message.into()));
         }
@@ -136,6 +137,20 @@ impl Watch {
         }
         let mut attempts = 0;
         let mut failures = 0;
+        // Ends the wait for the person's hand on a check and lets the run go on from the page
+        // it now shows: the check cleared, or it now asks to be solved by the model.
+        let release = |note: &str| {
+            let mut s = handle.lock().unwrap();
+            if s.awaiting
+                .as_ref()
+                .is_some_and(|a| a.hand && a.stop.reason == StopReason::Captcha)
+            {
+                s.awaiting = None;
+                s.wait_over = false;
+                s.forget_plan();
+                s.notes.push(note.to_string());
+            }
+        };
         loop {
             browser.check()?;
             // Long waits leave control with the person. Do not poll forever.
@@ -186,18 +201,7 @@ impl Watch {
             };
             failures = 0;
             if self.cleared(&obs) {
-                {
-                    let mut s = handle.lock().unwrap();
-                    if s.awaiting
-                        .as_ref()
-                        .is_some_and(|a| a.hand && a.stop.reason == StopReason::Captcha)
-                    {
-                        s.awaiting = None;
-                        s.wait_over = false;
-                        s.forget_plan();
-                        s.notes.push("The verification prompt cleared. Inspect the current page before continuing. Never repeat a previous submission without checking its result.".into());
-                    }
-                }
+                release("The verification prompt cleared. Inspect the current page before continuing. Never repeat a previous submission without checking its result.");
                 agent.diagnostic(
                     id,
                     json!({"phase":"verification.cleared","provider":provider,
@@ -208,16 +212,18 @@ impl Watch {
                 }
                 return Ok(None);
             }
-            // Keep waiting quietly as long as the site visibly runs its own check.
-            // An opaque frame cannot tell us that, so retain the bounded fallback.
+            // Keep waiting quietly as long as the site visibly runs its own check. In Auto mode
+            // with the skill on, a check that starts asking to be solved (or no longer says it
+            // is running) is handed back to the model, which solves it, not to the person. An
+            // opaque frame cannot tell us that, so retain the bounded fallback.
             let current = detect(&obs);
             let interactive = current.is_some_and(|c| c.check == Check::Interactive);
             if !paused && (interactive || (current.is_none() && start.elapsed() >= Duration::from_secs(8))) {
-                browser.tell(Told::Paused(message.into()));
-                agent.diagnostic(id, json!({"phase":"verification.handoff","provider":provider,
+                release("The site's verification now asks to be solved on the page. Read the verification skill that is on if you have not, solve the check it describes (tick its box, choose the pictures or type the characters), and press its verify button. Stop for the person only if it cannot be solved.");
+                agent.diagnostic(id, json!({"phase":"verification.solve","provider":provider,
                     "autonomy":autonomy,"reasonCode":if interactive { "interactive" } else { "unconfirmed" },
-                    "observations":attempts}));
-                paused = true;
+                    "observations":attempts,"elapsedMs":start.elapsed().as_millis()}));
+                return Ok(None);
             }
         }
     }

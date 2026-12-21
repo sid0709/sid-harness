@@ -47,6 +47,8 @@ fn the_built_in_skills_fit_the_limits_and_are_found_by_name() {
     assert_eq!((title("my-notes"), icon("my-notes"), group("my-notes")), ("my-notes".to_string(), "doc.text", "added"));
     for name in [CAPTCHA, HCAPTCHA, TURNSTILE] {
         assert!(built_in(name).unwrap().body.contains("reason captcha and no actions"));
+        assert!(built_in(name).unwrap().body.contains("In Auto mode, work the check yourself"), "{name}");
+        assert!(built_in(name).unwrap().description.contains("Auto mode"), "{name}");
         assert_eq!(group(name), "system");
         assert!(note(name).unwrap().contains("Auto mode"));
     }

@@ -1,10 +1,18 @@
-//! Block a pending plan before input can reach a visible verification prompt.
+//! Stop a plan for a verification prompt when the person must handle it. In Auto mode a
+//! verification skill that is turned on lets the agent solve an interactive check itself; a
+//! check the site is still running is waited on here.
 use super::*;
 use crate::skill::verification::{Check, detect};
 
 impl Agent {
     pub(super) fn verification_step(&self, s: &mut Session, obs: &Observation) -> Option<Step> {
         let check = detect(obs).filter(|c| c.blocked() && s.task.skill(c.skill).is_some())?;
+        // Auto mode with the matching skill on: let the model see the check and solve it
+        // (tick the box, choose the pictures, type the characters). It is still told it may
+        // stop for the person when the check cannot be solved.
+        if check.check == Check::Interactive && s.task.autonomy == crate::task::Autonomy::Auto {
+            return None;
+        }
         let ko = crate::conduct::checkpoint::korean(&s.task);
         let provider = check.provider();
         let automatic = self.config.answer_waits && s.task.autonomy == crate::task::Autonomy::Auto;

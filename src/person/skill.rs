@@ -228,7 +228,7 @@ pub fn group(name: &str) -> &'static str {
 pub fn note(name: &str) -> Option<String> {
     match name {
         CAPTCHA | HCAPTCHA | TURNSTILE => Some(
-            "Sid waits for the site to finish checking. Complete any interactive verification yourself. Auto mode resumes when the page shows the check has cleared.".into()
+            "In Auto mode Sid solves the check itself (ticks the box, chooses the pictures or types the characters) and goes on. In Ask and step-by-step modes, or when it cannot solve the check, you complete it and Sid goes on from the page. A check the site runs by itself is waited on.".into()
         ),
         _ => None,
     }

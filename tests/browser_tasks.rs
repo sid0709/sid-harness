@@ -56,11 +56,16 @@ impl Model for ReadingModel {
         let content = match self.goal {
             "price" => price(seen),
             "verification" => {
-                assert!(
-                    seen.contains("Local checkbox checked."),
-                    "planner called before the test control changed"
-                );
-                done("Local checkbox checked.", "Local checkbox checked.")
+                if seen.contains("Local checkbox checked.") {
+                    done("Local checkbox checked.", "Local checkbox checked.")
+                } else {
+                    let target = control(seen, "checkbox", "I am human")
+                        .expect("the local verification checkbox was not on the page map");
+                    working(
+                        "Ticking the local checkbox.",
+                        format!(r#"{{"kind":"click","target":{target}}}"#),
+                    )
+                }
             }
             "docs" => docs(seen),
             "order" => order(seen),
@@ -280,14 +285,11 @@ fn the_agent_fills_the_order_form_by_script_events_with_no_real_input() {
     );
 }
 
-/// Only the fixture simulates a click. No external service or network credentials are used.
+/// The agent ticks the local checkbox itself in Auto mode. The fixture simulates the state change;
+/// no external service or network credentials are used.
 #[test]
-fn verification_handoff_with_a_local_checkbox() {
-    use sid_harness::{
-        ports::Browser,
-        skill,
-        task::{Autonomy, StopReason},
-    };
+fn the_agent_solves_a_local_verification_check_in_auto_mode() {
+    use sid_harness::{ports::Browser, skill, task::Autonomy};
     let chromium = Chromium::launch(&root().join("tests/browser/browser.mjs")).unwrap();
     let base = chromium.serve(&root().join("tests/pages")).unwrap();
     let url = format!("{base}verification.html");
@@ -308,10 +310,11 @@ fn verification_handoff_with_a_local_checkbox() {
         }),
     );
     let id = agent.start(task, Profile::default());
-    let hand = agent.step(&id, browser.observe(false).unwrap()).unwrap();
-    assert_eq!(hand.hand.unwrap().reason, StopReason::Captcha);
-    assert!(hand.actions.is_empty());
-    browser.open(&format!("{url}#exercise")).unwrap();
+    let tick = agent.step(&id, browser.observe(false).unwrap()).unwrap();
+    assert!(tick.hand.is_none(), "Auto mode solves the check itself");
+    assert_eq!(tick.actions.len(), 1, "{:?}", tick.actions);
+    let results = browser.act(&tick.actions).unwrap();
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
     let step = agent.step(&id, browser.observe(false).unwrap()).unwrap();
     assert_eq!(step.status, Status::Done);
     assert_eq!(step.answer.as_deref(), Some("Local checkbox checked."));
