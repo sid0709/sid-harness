@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
+use crate::meter::Meter;
 use crate::ports::{Error, ErrorKind, Model, ModelRequest, ModelResponse, Role, Usage};
 use crate::recover;
 
@@ -81,6 +82,8 @@ pub struct OpenRouter {
     /// for this endpoint and cannot be disabled", which failed every run at its first call): the client's later calls
     /// ask for the lowest effort instead (`effort`).
     reasons_always: AtomicBool,
+    /// What the run that made the client counts its calls' cost on; none counts nothing.
+    meter: Option<Meter>,
 }
 
 impl OpenRouter {
@@ -95,7 +98,22 @@ impl OpenRouter {
             transport: Arc::from(transport),
             hedge_after: Some(HEDGE_AFTER),
             reasons_always: AtomicBool::new(false),
+            meter: None,
         }
+    }
+
+    /// The same client, each answer's cost added to `meter` (`crate::meter`).
+    pub fn metered(mut self, meter: Meter) -> Self {
+        self.meter = Some(meter);
+        self
+    }
+
+    /// An answer's cost, counted on the meter when the client has one.
+    fn counted(&self, answered: Result<ModelResponse, Error>) -> Result<ModelResponse, Error> {
+        if let (Some(meter), Ok(response)) = (&self.meter, &answered) {
+            meter.add(response.usage);
+        }
+        answered
     }
 
     /// The same client for OpenAI's own chat API (`https://api.openai.com/v1`, an OpenAI key).
@@ -227,10 +245,10 @@ impl Model for OpenRouter {
             return Err(Error::new(ErrorKind::BadRequest, "no OpenRouter API key"));
         }
         let effort = self.effort();
-        match self.call(&request, effort) {
+        self.counted(match self.call(&request, effort) {
             Err(error) if self.refused_none(effort, &error) => self.call(&request, LOWEST_REQUIRED_EFFORT),
             answered => answered,
-        }
+        })
     }
 
     fn complete_streaming(&self, request: ModelRequest, on_text: &mut dyn FnMut(&str)) -> Result<ModelResponse, Error> {
@@ -238,10 +256,10 @@ impl Model for OpenRouter {
             return Err(Error::new(ErrorKind::BadRequest, "no OpenRouter API key"));
         }
         let effort = self.effort();
-        match self.call_streaming(&request, effort, on_text) {
+        self.counted(match self.call_streaming(&request, effort, on_text) {
             Err(error) if self.refused_none(effort, &error) => self.call_streaming(&request, LOWEST_REQUIRED_EFFORT, on_text),
             answered => answered,
-        }
+        })
     }
 
     fn name(&self) -> &str {

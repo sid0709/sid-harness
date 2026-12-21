@@ -37,6 +37,8 @@ pub struct Drawing {
     pub answer: String,
     pub path: PathBuf,
     pub bytes: Vec<u8>,
+    /// What the provider says the picture cost, in dollars; nought when it says nothing.
+    pub cost: f64,
 }
 
 struct Drawn {
@@ -59,7 +61,8 @@ pub fn draw(
         if model.starts_with("dall-e") {
             body["response_format"] = json!("b64_json");
         }
-        read_images(&ask(drawer, "images/generations", &body)?)?
+        let answer = ask(drawer, "images/generations", &body)?;
+        (read_images(&answer)?, cost_of(&answer))
     } else {
         let body = json!({
             "model": model,
@@ -67,8 +70,10 @@ pub fn draw(
             "modalities": ["image", "text"],
             "usage": {"include": true},
         });
-        read(&ask(drawer, "chat/completions", &body)?)?
+        let answer = ask(drawer, "chat/completions", &body)?;
+        (read(&answer)?, cost_of(&answer))
     };
+    let (drawn, cost) = drawn;
     if cancelled.load(Ordering::Acquire) {
         return Err("Stopped.".into());
     }
@@ -82,7 +87,13 @@ pub fn draw(
         answer,
         path,
         bytes: drawn.bytes,
+        cost,
     })
+}
+
+/// What an answer says it cost: OpenRouter's `usage.cost`, which OpenAI's images API does not send.
+fn cost_of(answer: &Value) -> f64 {
+    answer["usage"]["cost"].as_f64().unwrap_or(0.)
 }
 
 /// One call to the provider's `path`, and its answer.

@@ -16,6 +16,7 @@ mod keyed;
 mod history;
 mod key_tools;
 mod host;
+mod metered;
 pub mod options;
 pub mod search;
 mod steps;
@@ -37,6 +38,7 @@ use steps::{check, in_view, note, read, tell, wait_for};
 use std::{
     path::Path,
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError},
     },
@@ -48,6 +50,7 @@ use crate::{
     chat::{Chat, Ending},
     grants,
     intake::{self, Sheet},
+    meter::Meter,
     mission::{Teller, Told, picture, talk},
     recipes,
     resource::MemoryUse,
@@ -84,6 +87,9 @@ fn conduct_in(
     run_id: String,
 ) -> Result<String, String> {
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
+    // Every model call of the run counts its cost on one meter, which its ending keeps.
+    let meter = Meter::default();
+    job.options.clients = Arc::new(metered::MeteredClients::new(job.options.clients.clone(), meter.clone()));
     // The person's memories go with their vault, read as the run starts (`memories`); with them, the person is no
     // longer one who gave nothing about themselves. Each entry of their Key Vault is a tool of the run, typed without
     // its value being read (`keys`).
@@ -198,6 +204,7 @@ fn conduct_in(
         run: &run_id,
         route,
         started,
+        meter: meter.clone(),
     };
     // Conversation with the agent, and a request about the person's connected apps, need no page.
     if matches!(route, Some(Route::Talk | Route::Apps)) {
@@ -270,6 +277,7 @@ fn conduct_in(
                 let drawer = job.options.clients.drawer()?;
                 picture::draw(&drawer, model, &job.goal, downloads, cancelled)
             })
+            .inspect(|drawing| meter.add(crate::ports::Usage { cost: drawing.cost, ..Default::default() }))
             .map_err(|why| phrase("The picture could not be made: {}", &[&why]));
         check(cancelled)?;
         let answer = drawing.map(|drawing| {
