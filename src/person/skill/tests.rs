@@ -58,23 +58,23 @@ fn a_list_keeps_the_skills_it_can_read_and_says_what_it_could_not() {
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("my-notes")).unwrap();
     std::fs::write(folder.join("my-notes").join(SKILL_FILE), TEXT).unwrap();
-    let list = r#"{"skills":[{"name":"captcha"},{"name":"my-notes","path":"my-notes"},{"name":"visual-browse","enabled":false},{"name":"off","enabled":false},{"name":"nowhere"},{"name":"my-notes","path":"my-notes"},{"name":"other","path":"my-notes"}]}"#;
+    let list = r#"{"skills":[{"name":"captcha","enabled":true},{"name":"my-notes","path":"my-notes"},{"name":"visual-browse","enabled":false},{"name":"off","enabled":false},{"name":"nowhere"},{"name":"my-notes","path":"my-notes"},{"name":"other","path":"my-notes"}]}"#;
     std::fs::write(folder.join(LIST_FILE), list).unwrap();
     let (skills, problems) = load_list(&folder.join(LIST_FILE));
     let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
-    // Every built-in skill but the one turned off, then the one added.
-    let mut wanted: Vec<&str> = built_in_names().filter(|name| *name != "visual-browse").collect();
+    // Only reCAPTCHA was explicitly enabled among the verification skills.
+    let mut wanted: Vec<&str> = built_in_names().filter(|name| !matches!(*name, "visual-browse" | HCAPTCHA | TURNSTILE)).collect();
     wanted.push("my-notes");
     assert_eq!(names, wanted);
     assert_eq!(problems.len(), 3, "{problems:?}");
     assert!(problems[0].contains("nowhere") && problems[0].contains("not a built-in skill"), "{problems:?}");
     assert!(problems[1].contains("listed twice"), "{problems:?}");
     assert!(problems[2].contains("is named \"other\" in the list"), "{problems:?}");
-    // No list is every built-in skill on, with nothing to say, and there is no limit on how many.
+    // Missing settings must never opt into human verification.
     let (every, said) = load_list(&folder.join("missing.json"));
     assert!(said.is_empty(), "{said:?}");
-    assert_eq!(every.len(), built_in_names().count());
-    assert!(every.iter().any(|skill| skill.name == CAPTCHA));
+    assert_eq!(every.len(), built_in_names().count() - 3);
+    assert!(!every.iter().any(|skill| matches!(skill.name.as_str(), CAPTCHA | HCAPTCHA | TURNSTILE)));
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -92,12 +92,12 @@ fn a_skill_is_imported_off_then_turned_on_and_off_and_removed() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::write(source.join(SKILL_FILE), TEXT).unwrap();
     let built_ins = built_in_names().count();
-    // Imported: in the library with its text, and off. Every built-in skill is on from the start.
+    // Imported: in the library with its text, and off. The library lists built-ins even when off.
     assert_eq!(import(&folder, &source).unwrap().name, "my-notes");
     assert!(import(&folder, &source.join(SKILL_FILE)).unwrap_err().contains("added already"));
     let (entries, problems) = library(&folder);
     assert!(problems.is_empty(), "{problems:?}");
-    assert!(entries.iter().filter(|entry| entry.built_in).all(|entry| entry.on), "a built-in skill starts on");
+    assert!(entries.iter().filter(|entry| entry.built_in).all(|entry| entry.on == !matches!(entry.skill.name.as_str(), CAPTCHA | HCAPTCHA | TURNSTILE)));
     let added: Vec<(&str, bool, bool)> = entries.iter().filter(|entry| !entry.built_in).map(|entry| (entry.skill.name.as_str(), entry.on, entry.built_in)).collect();
     assert_eq!(added, vec![("my-notes", false, false)]);
     // On and off: only the entry of the skill changes in the list.
@@ -105,14 +105,16 @@ fn a_skill_is_imported_off_then_turned_on_and_off_and_removed() {
     set_on(&folder, "my-notes", true).unwrap();
     set_on(&folder, "captcha", false).unwrap();
     let (skills, _) = load_list(&folder.join(LIST_FILE));
-    assert_eq!(skills.len(), built_ins, "every built-in skill but captcha, and the one added");
+    assert_eq!(skills.len(), built_ins - 2, "default skills and the one added");
     assert!(skills.iter().any(|skill| skill.name == "my-notes") && !skills.iter().any(|skill| skill.name == CAPTCHA));
     assert!(std::fs::read_to_string(folder.join(LIST_FILE)).unwrap().contains("\"other\""));
     set_on(&folder, "my-notes", false).unwrap();
-    assert_eq!(library(&folder).0.iter().filter(|entry| entry.on).count(), built_ins - 1);
+    assert_eq!(library(&folder).0.iter().filter(|entry| entry.on).count(), built_ins - 3);
     set_on(&folder, "captcha", true).unwrap();
-    assert_eq!(library(&folder).0.iter().filter(|entry| entry.on).count(), built_ins);
-    assert!(!std::fs::read_to_string(folder.join(LIST_FILE)).unwrap().contains(CAPTCHA), "on is no entry at all");
+    assert_eq!(library(&folder).0.iter().filter(|entry| entry.on).count(), built_ins - 2);
+    assert!(load_list(&folder.join(LIST_FILE)).0.iter().any(|skill| skill.name == CAPTCHA));
+    set_on(&folder, CAPTCHA, false).unwrap();
+    assert!(!std::fs::read_to_string(folder.join(LIST_FILE)).unwrap().contains(CAPTCHA));
     assert!(set_on(&folder, "nothing", true).unwrap_err().contains("no skill called"));
     // Removed: its folder and its entry go; a built-in skill stays.
     set_on(&folder, "my-notes", true).unwrap();
@@ -135,4 +137,40 @@ fn a_skill_named_like_a_built_in_one_is_not_imported_and_a_bad_one_says_why() {
     assert!(!folder.join(LIBRARY_FOLDER).exists());
     assert!(valid_name("my-notes") && !valid_name("My Notes") && !valid_name("-a") && !valid_name(""));
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn verification_skills_need_independent_explicit_opt_ins() {
+    let folder = fresh_folder("recaptcha-opt-in");
+    let file = folder.join(LIST_FILE);
+    std::fs::write(folder.join("shadow.md"), TEXT.replace("my-notes", CAPTCHA)).unwrap();
+    for input in [
+        "broken", "{}", r#"{"skills":[{"name":"captcha"}]}"#,
+        r#"{"skills":[{"name":"captcha","enabled":"true"}]}"#,
+        r#"{"skills":[{"name":"captcha","enabled":true},{"name":"captcha","enabled":false}]}"#,
+        r#"{"skills":[{"path":"shadow.md","enabled":true}]}"#,
+    ] {
+        std::fs::write(&file, input).unwrap();
+        let (skills, _) = load_list(&file);
+        let has = |name: &str| skills.iter().any(|skill| skill.name == name);
+        assert!(!has(CAPTCHA) && !has(HCAPTCHA) && !has(TURNSTILE), "{input}");
+    }
+    let handlers = [CAPTCHA, HCAPTCHA, TURNSTILE];
+    for selected in handlers {
+        for on in [true, true, false, false] {
+            set_on(&folder, selected, on).unwrap();
+            let (library, _) = library(&folder);
+            let (skills, _) = load_list(&file);
+            for name in handlers {
+                let expected = on && selected == name;
+                assert_eq!(library.iter().find(|item| item.skill.name == name).unwrap().on, expected);
+                assert_eq!(skills.iter().filter(|skill| skill.name == name).count(), usize::from(expected));
+            }
+        }
+    }
+    set_on(&folder, "visual-browse", false).unwrap();
+    assert!(!load_list(&file).0.iter().any(|skill| skill.name == "visual-browse"));
+    set_on(&folder, "visual-browse", true).unwrap();
+    assert!(load_list(&file).0.iter().any(|skill| skill.name == "visual-browse"));
+    let _ = std::fs::remove_dir_all(folder);
 }

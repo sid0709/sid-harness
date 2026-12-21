@@ -5,7 +5,7 @@
 // person. `page.js` calls this as `input(args, kit)` for its `input` operation; the harness puts the two together
 // (`page::SCRIPT`). The input is the harness's `browse::Input`, in viewport pixels: a mouse event at a point, the wheel
 // at a point, a key chord, or text for what has the focus. Answers `true`, or `{error}`.
-(args, {active, tag, role}) => {
+(args, {active, tag, role, label, editable, secretField}) => {
     const view = el => el?.ownerDocument?.defaultView || window;
     // An event of the element's own window, which bubbles and may be cancelled; false when the page cancelled it.
     const fire = (el, type, kind, init = {}) => {
@@ -135,6 +135,17 @@
         return true;
     };
 
+    // Recover only a lost focus after a real click. Never redirect an existing selection,
+    // click a second time, change a value, or focus a field behind an overlay.
+    if (args.type === "refocus") {
+        const el = globalThis.sidNodes?.[args.id];
+        if (!el?.isConnected || !field(el) || !(editable(el) || secretField(el))
+            || role(el) !== args.role || !args.name || label(el) !== args.name
+            || el.matches(":disabled,[aria-disabled=true],[aria-readonly=true]") || active()) return false;
+        if (at(args.x, args.y)?.el !== el) return false;
+        el.focus({preventScroll: true});
+        return active() === el;
+    }
     // A native dropdown (a select that shows one option): the one a click lands on, the node `id` of the map or the
     // point `x`, `y`, is given the keyboard as the click would give it, without the list a click opens, which on a Mac
     // is a native menu that holds the browser while it is open (`browse/tab/dropdown.rs`). With neither, whether the

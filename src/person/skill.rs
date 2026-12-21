@@ -256,12 +256,30 @@ fn is_disabled(entry: &Value) -> bool {
     entry.get("enabled").and_then(Value::as_bool) == Some(false)
 }
 
-/// Reads the list of the skills (`skills.json`): `{"skills": [{"name": "captcha", "enabled": false}, {"name": "my-notes", "path": "my-notes"}]}`.
-/// Every built-in skill is on, with no entry for it, unless an entry with its name says `"enabled": false`. An entry with a `path` adds
-/// a skill: the folder holds a `SKILL.md` (or the path is the file), a relative path is the list's folder's, and a name in the entry
-/// must be the file's. `"enabled": false` leaves such an entry out.
-/// Gives the skills, and a line for each entry that could not be used: a skill that is wrong is left out and never ends a run.
-/// No list is every built-in skill, and nothing to say; a list that cannot be read is said so, and the built-in skills stand.
+/// All human verification skills require separate opt-in, including in standalone runs.
+fn list_default(name: &str) -> bool {
+    !matches!(name, CAPTCHA | HCAPTCHA | TURNSTILE)
+}
+
+/// Only an explicit boolean overrides a built-in default. A conflicting off entry wins.
+fn listed_builtin(entries: &[Value], name: &str) -> bool {
+    let mut on = list_default(name);
+    for entry in entries {
+        if entry.get("path").is_some() || entry.get("name").and_then(Value::as_str).map(str::trim) != Some(name) {
+            continue;
+        }
+        match entry.get("enabled").and_then(Value::as_bool) {
+            Some(false) => return false,
+            Some(true) => on = true,
+            None => {}
+        }
+    }
+    on
+}
+
+/// Reads skills.json. A missing or unreadable file uses built-in defaults. To opt in to reCAPTCHA use
+/// `{"skills":[{"name":"captcha","enabled":true}]}`. A path imports a custom skill relative to the list.
+/// Invalid entries are reported separately so the remaining skills can still be used.
 pub fn load_list(file: &Path) -> (Vec<Skill>, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     let entries: Vec<Value> = match std::fs::read_to_string(file) {
@@ -279,8 +297,7 @@ pub fn load_list(file: &Path) -> (Vec<Skill>, Vec<String>) {
         }
     };
     let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
-    let turned_off = |name: &str| entries.iter().any(|entry| is_disabled(entry) && entry.get("path").is_none() && entry.get("name").and_then(Value::as_str).map(str::trim) == Some(name));
-    let mut skills: Vec<Skill> = built_in_names().filter(|name| !turned_off(name)).filter_map(built_in).collect();
+    let mut skills: Vec<Skill> = built_in_names().filter(|name| listed_builtin(&entries, name)).filter_map(built_in).collect();
     for entry in &entries {
         if is_disabled(entry) {
             continue;
@@ -295,13 +312,14 @@ pub fn load_list(file: &Path) -> (Vec<Skill>, Vec<String>) {
                     Err(format!("is named {named:?} in the list and {:?} in its file", skill.name))
                 }
             }),
-            // A built-in skill with no `path` is on already: the entry only restates that.
+            // Built-in switches were resolved above, independently of custom paths.
             None if built_in(named).is_some() => continue,
             None => Err(format!("{named:?} is not a built-in skill (they are: {})", built_in_names().collect::<Vec<_>>().join(", "))),
         };
         let label = if named.is_empty() { path.unwrap_or("an entry").to_string() } else { named.to_string() };
         match read {
             Ok(skill) if skills.iter().any(|have| have.name == skill.name) => problems.push(format!("skill {label}: {:?} is listed twice; the first stands", skill.name)),
+            Ok(skill) if built_in(&skill.name).is_some() => problems.push(format!("skill {label}: {:?} is a reserved built-in name", skill.name)),
             Ok(skill) => skills.push(skill),
             Err(why) => problems.push(format!("skill {label}: {why}")),
         }
@@ -387,9 +405,7 @@ fn is_entry_of(entry: &Value, name: &str) -> bool {
     folder.and_then(Path::file_name).is_some_and(|last| last == name)
 }
 
-/// Turns a skill on or off: its entry in `skills.json` is added or taken out, and nothing else in the file is touched. A built-in skill
-/// is on with no entry, so turning it off adds `{"name": …, "enabled": false}` and turning it on takes that out; a skill the person added
-/// is on while the list names it. Any number can be on: a run is told a line of each.
+/// Store only overrides of the built-in defaults. Custom skills are enabled by listing their path.
 pub fn set_on(data_dir: &Path, name: &str, on: bool) -> Result<(), String> {
     let (entries, _) = library(data_dir);
     let entry = entries.iter().find(|entry| entry.skill.name == name).ok_or_else(|| format!("there is no skill called {name:?}"))?;
@@ -399,8 +415,8 @@ pub fn set_on(data_dir: &Path, name: &str, on: bool) -> Result<(), String> {
     let mut listed = take_entries(&mut object);
     listed.retain(|known| !is_entry_of(known, name));
     if entry.built_in {
-        if !on {
-            listed.push(json!({"name": name, "enabled": false}));
+        if on != list_default(name) {
+            listed.push(json!({"name": name, "enabled": on}));
         }
     } else if on {
         if data_dir.join(LIBRARY_FOLDER).join(name).join(SKILL_FILE).is_file() {

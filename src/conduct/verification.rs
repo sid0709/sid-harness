@@ -37,6 +37,15 @@ impl Watch {
         }
     }
 
+    fn disabled(&self, task: &crate::task::Task, captcha: bool) -> bool {
+        // A named provider always requires its own switch. The generic captcha
+        // skill covers checks with no provider. Codes and sign-ins are independent.
+        match self.initial {
+            Some(c) => task.skill(c.skill).is_none(),
+            None => captcha && task.skill(crate::skill::CAPTCHA).is_none(),
+        }
+    }
+
     fn cleared(&mut self, obs: &Observation) -> bool {
         if obs.tab_here() != self.tab
             || !obs.viewport.has_size()
@@ -97,38 +106,46 @@ impl Watch {
             return Err("Session ended.".into());
         };
         let _waiting = crate::ending::waiting(message);
-        let (auto, watch) = {
+        let (autonomy, disabled) = {
             let s = handle.lock().unwrap();
-            let on_its_own = s.task.autonomy == Autonomy::Auto;
-            let known = self
-                .initial
-                .is_some_and(|c| s.task.skill(c.skill).is_some());
-            (on_its_own && known, on_its_own && !known)
+            // A model can request a handoff even when the provider skill was
+            // omitted from the run. Do not turn that into an automatic watcher.
+            let captcha = s.awaiting.as_ref().is_some_and(|a| a.stop.reason == StopReason::Captcha);
+            (s.task.autonomy, self.disabled(&s.task, captcha))
         };
-        if watch {
+        let auto = autonomy == Autonomy::Auto;
+        let watch = auto && !disabled;
+        if watch && self.initial.is_none() {
             return watch_hand(agent, id, browser, commands, message, journey);
         }
         let told = journey.hand_told.take().is_some_and(|told| told == message);
         let start = Instant::now();
         let provider = self.initial.map(|c| c.skill).unwrap_or("unknown");
-        let mut paused = told || !auto || self.initial.is_none_or(|c| c.check != Check::Checking);
+        let mut paused = told || !watch || self.initial.is_none_or(|c| c.check != Check::Checking);
         if paused && !told {
             browser.tell(Told::Paused(message.into()));
         }
         agent.diagnostic(
             id,
-            json!({"phase":"verification.wait","provider":provider,"auto":auto}),
+            json!({"phase":"verification.wait","provider":provider,"auto":auto,"autonomy":autonomy,
+                "watch":watch,"managed":self.initial.is_some_and(|c| c.check == Check::Checking)}),
         );
+        if paused && !told && watch {
+            agent.diagnostic(id, json!({"phase":"verification.handoff","provider":provider,
+                "autonomy":autonomy,"reasonCode":"interactive"}));
+        }
         let mut attempts = 0;
         let mut failures = 0;
         loop {
             browser.check()?;
             // Long waits leave control with the person. Do not poll forever.
-            if !auto || start.elapsed() >= Duration::from_secs(180) || failures >= 3 {
+            if !watch || start.elapsed() >= Duration::from_secs(180) || failures >= 3 {
                 if !paused {
                     browser.tell(Told::Paused(message.into()));
                 }
-                let reason = if !auto {
+                let reason = if disabled {
+                    "skill_disabled"
+                } else if !auto {
                     if self.initial.is_none() {
                         "unknown_widget"
                     } else {
@@ -142,7 +159,7 @@ impl Watch {
                 agent.diagnostic(
                     id,
                     json!({
-                        "phase": "verification.manual", "provider": provider, "reasonCode": reason,
+                        "phase": "verification.manual", "provider": provider, "autonomy":autonomy, "reasonCode": reason,
                         "observations": attempts, "elapsedMs": start.elapsed().as_millis(),
                     }),
                 );
@@ -191,11 +208,15 @@ impl Watch {
                 }
                 return Ok(None);
             }
-            if !paused
-                && (start.elapsed() >= Duration::from_secs(8)
-                    || detect(&obs).is_some_and(|c| c.check == Check::Interactive))
-            {
+            // Keep waiting quietly as long as the site visibly runs its own check.
+            // An opaque frame cannot tell us that, so retain the bounded fallback.
+            let current = detect(&obs);
+            let interactive = current.is_some_and(|c| c.check == Check::Interactive);
+            if !paused && (interactive || (current.is_none() && start.elapsed() >= Duration::from_secs(8))) {
                 browser.tell(Told::Paused(message.into()));
+                agent.diagnostic(id, json!({"phase":"verification.handoff","provider":provider,
+                    "autonomy":autonomy,"reasonCode":if interactive { "interactive" } else { "unconfirmed" },
+                    "observations":attempts}));
                 paused = true;
             }
         }
@@ -222,8 +243,11 @@ fn watch_hand(
         browser.tell(Told::Paused(message.into()));
         agent.diagnostic(
             id,
-            json!({"phase":"verification.wait","provider":"unknown","auto":false,"watch":true}),
+            json!({"phase":"verification.wait","provider":"unknown","auto":true,"watch":true,
+                "autonomy":Autonomy::Auto,"managed":false}),
         );
+        agent.diagnostic(id, json!({"phase":"verification.handoff","provider":"unknown",
+            "autonomy":Autonomy::Auto,"reasonCode":"unrecognized_or_manual_step"}));
         journey.hand_told = Some(message.to_owned());
     }
     let start = Instant::now();
@@ -247,7 +271,7 @@ fn watch_hand(
             };
             agent.diagnostic(
                 id,
-                json!({"phase":"verification.manual","provider":"unknown","reasonCode":reason,
+                json!({"phase":"verification.manual","provider":"unknown","autonomy":Autonomy::Auto,"reasonCode":reason,
                     "elapsedMs":start.elapsed().as_millis()}),
             );
             let command = commands.recv().map_err(|_| "Stopped.".to_string())?;

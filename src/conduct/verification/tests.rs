@@ -194,7 +194,8 @@ fn auto_continues_after_the_local_checkbox_changes_or_a_managed_page_clears() {
     let ready = page(&[("text", "The result")]);
     for (frames, pauses) in [
         (vec![checkbox(), checkbox(), clicked], 1),
-        (vec![managed, ready.clone(), ready], 0),
+        (vec![managed, ready.clone(), ready.clone()], 0),
+        (vec![page(&[("text", "hCaptcha"), ("text", "Verifying you are human")]), ready.clone(), ready], 0),
     ] {
         let (model, calls) = Sequenced::new(&[DONE]);
         let agent = Agent::new(
@@ -266,7 +267,7 @@ fn run_alone(
 }
 
 #[test]
-fn a_challenge_no_skill_reads_is_watched_and_the_run_goes_on_once_the_person_is_done() {
+fn an_unidentified_challenge_is_watched_with_the_generic_skill_enabled() {
     // A form's own image challenge, no provider's widget: the run of 2026-12-21 waited for the person's word after they
     // had passed it, and went on only when they told it to.
     let challenge = page(&[
@@ -291,6 +292,7 @@ fn a_challenge_no_skill_reads_is_watched_and_the_run_goes_on_once_the_person_is_
     let agent = Agent::new(config, model);
     // The page map and the picture, as the app runs: what changed is read off the map.
     let mut hybrid = task();
+    hybrid.skills.push(skill::built_in(skill::CAPTCHA).unwrap());
     hybrid.mode = crate::task::Mode::Hybrid;
     let id = agent.start(hybrid, Profile::default());
     let browser = LocalPage {
@@ -362,4 +364,41 @@ fn a_hand_the_page_never_shows_done_keeps_the_run_waiting() {
         1
     );
     assert_eq!(calls.lock().unwrap().len(), 1, "only the stop");
+}
+
+#[test]
+fn managed_checks_defer_to_the_person_outside_auto() {
+    for mode in [Autonomy::Ask, Autonomy::Steps] {
+        let (model, calls) = Sequenced::new(&[DONE]);
+        let agent = Agent::new(Config {answer_waits:true,..Config::default()},model);
+        let id = agent.start(task().with_autonomy(mode), Profile::default());
+        let check = page(&[("text", "hCaptcha"), ("text", "Verifying you are human")]);
+        let mut browser = LocalPage {frames:vec![check.clone()].into(),events:Mutex::new(vec![])};
+        let (sender, commands) = mpsc::channel();
+        drop(sender);
+        assert!(Watch::new(&check).wait(&agent, &id, &mut browser, &commands, "verification", &mut Journey::default()).is_err());
+        assert!(matches!(browser.events.lock().unwrap().as_slice(), [Told::Paused(_)]));
+        assert!(calls.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn verification_watchers_only_use_their_own_enabled_skill() {
+    let widgets = [
+        (skill::CAPTCHA, page(&[("checkbox", "I'm not a robot")])),
+        (HCAPTCHA, checkbox()),
+        (TURNSTILE, page(&[("text", "Cloudflare"), ("text", "Checking your browser")])),
+    ];
+    let unknown = Watch::new(&page(&[("img", "Image challenge")]));
+    for enabled in [None, Some(skill::CAPTCHA), Some(HCAPTCHA), Some(TURNSTILE)] {
+        let mut task = task();
+        task.skills = enabled.into_iter().filter_map(skill::built_in).collect();
+        for (name, obs) in &widgets {
+            let watch = Watch::new(obs);
+            assert_eq!(watch.initial.unwrap().skill, *name);
+            assert_eq!(watch.disabled(&task, true), enabled != Some(*name));
+        }
+        assert_eq!(unknown.disabled(&task, true), enabled != Some(skill::CAPTCHA));
+        assert!(!unknown.disabled(&task, false), "unrelated handoffs keep their own policy");
+    }
 }

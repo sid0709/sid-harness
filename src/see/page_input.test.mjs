@@ -191,3 +191,36 @@ test('a dropdown a click lands on takes the keyboard with no event, so no list o
     assert.equal(page(button).run({type: 'dropdown', x: 1, y: 1}).dropdown, false);
     assert.equal(page(button, button).run({type: 'dropdown'}).dropdown, false);
 });
+
+test('repairing lost focus requires the same visible named input and never inserts text', () => {
+    let hit, calls = 0;
+    const document = {activeElement: null, elementFromPoint: () => hit, readyState: 'complete'};
+    const window = {document};
+    document.defaultView = window;
+    const field = {
+        ownerDocument: document, localName: 'input', type: 'text', isConnected: true, value: 'unchanged',
+        getAttribute: key => key === 'aria-label' ? 'City' : null,
+        getRootNode: () => document, matches: () => false,
+        getBoundingClientRect: () => ({x: 10, y: 15, width: 30, height: 20}),
+        focus() { calls++; document.activeElement = this; },
+    };
+    const run = runInNewContext(`(${script})`, {
+        document, window, sidNodes: [null, field], location: {href: 'https://example.test/'},
+        innerWidth: 800, innerHeight: 600, scrollX: 0, scrollY: 0,
+    });
+    const request = {type: 'refocus', id: 1, name: 'City', role: 'textbox', x: 20, y: 20};
+    hit = {};
+    assert.equal(run('input', request), false);
+    hit = field;
+    assert.equal(run('input', {...request, name: 'Other'}), false);
+    field.disabled = true;
+    assert.equal(run('input', request), false);
+    field.disabled = false;
+    document.activeElement = {localName: 'input'};
+    assert.equal(run('input', request), false);
+    document.activeElement = null;
+    assert.equal(run('input', request), true);
+    assert.equal(run('measure').focusId, 1);
+    assert.equal(calls, 1);
+    assert.equal(field.value, 'unchanged');
+});

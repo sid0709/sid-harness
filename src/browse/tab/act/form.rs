@@ -1,0 +1,122 @@
+//! Local recovery for a plain click followed by typing into the same named control.
+//! Never replay input: all repairs happen before the first keystroke.
+use super::*;
+use crate::action::Commit;
+use serde_json::Value;
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum FieldStep<'a> {
+    #[default]
+    Other,
+    Click,
+    Type(&'a Action),
+}
+
+fn pair(click: &Action, typing: &Action) -> bool {
+    matches!(&click.kind, Kind::Click { modifiers, .. } if modifiers.is_empty())
+        && matches!(typing.kind, Kind::Type { .. })
+        && [click, typing]
+            .iter()
+            .all(|a| !a.commits && a.commit == Commit::None && a.scroll_to.is_none())
+        && click.target.as_ref().is_some_and(|t| {
+            t.id != 0
+                && !t.name.trim().is_empty()
+                && matches!(t.role.as_str(), "textbox" | "searchbox" | "spinbutton")
+                && typing.target.as_ref().is_none_or(|other| other == t)
+        })
+}
+
+pub(super) fn step(actions: &[Action], i: usize) -> FieldStep<'_> {
+    if i > 0 && pair(&actions[i - 1], &actions[i]) {
+        FieldStep::Type(&actions[i - 1])
+    } else if actions
+        .get(i + 1)
+        .is_some_and(|next| pair(&actions[i], next))
+    {
+        FieldStep::Click
+    } else {
+        FieldStep::Other
+    }
+}
+
+impl Tab {
+    // An anchored text field needs no cursor animation delay. Still check the live
+    // page and dispatch its real mouse events; the next action verifies the focus.
+    pub(super) fn click_field(
+        &mut self,
+        action: &Action,
+        fallback: (f64, f64),
+    ) -> Result<(), String> {
+        let point = self.field_point(action, fallback)?;
+        if self.focus_dropdown(action, point)? {
+            return Ok(());
+        }
+        self.ensure_current_field(&self.measured()?)?;
+        self.send_click(point, "left", 1, 0)
+    }
+
+    fn field_point(&self, action: &Action, fallback: (f64, f64)) -> Result<(f64, f64), String> {
+        let Some(target) = action.target.as_ref() else {
+            return self.point(action, fallback);
+        };
+        match self.point(action, fallback) {
+            Err(error) if error == COVERED => {
+                // A control can be inside the viewport but clipped by a nested scroll pane.
+                self.scroll(0., 0., true, Some(target.id))?;
+                self.measured()?;
+                let point = self.point(action, fallback);
+                self.diagnostic(
+                    json!({"phase":"form.reveal","action":action.id,"ok":point.is_ok()}),
+                );
+                point
+            }
+            result => result,
+        }
+    }
+
+    pub(super) fn check_field(&self, click: &Action, mut state: Value) -> Result<Value, String> {
+        let Some(target) = click.target.as_ref() else {
+            return Ok(state);
+        };
+        let expected = u64::from(target.id);
+        // Older page adapters do not report an id; retain their editable/secret checks.
+        let Some(id) = state["focusId"].as_u64() else {
+            return Ok(state);
+        };
+        self.ensure_current_field(&state)?;
+        if id == expected {
+            return Ok(state);
+        }
+        if id == 0 && state["editable"] != true && state["secretField"] != true {
+            let (x, y) = self.point(click, (-1., -1.))?;
+            self.page.script(PageId::Run, "input", json!({
+                "type":"refocus","id":target.id,"role":target.role,"name":target.name,"x":x,"y":y
+            }))?;
+            state = self.measured()?;
+            self.diagnostic(json!({"phase":"form.refocus","action":click.id,
+                "ok":state["focusId"].as_u64() == Some(expected)}));
+            self.ensure_current_field(&state)?;
+            if state["focusId"].as_u64() == Some(expected) {
+                return Ok(state);
+            }
+        }
+        if state["editable"] != true && state["secretField"] != true {
+            return Err("No editable field has focus.".into());
+        }
+        Err("Focus moved to another control. No text was sent.".into())
+    }
+
+    pub(super) fn ensure_current_field(&self, state: &Value) -> Result<(), String> {
+        self.check()?;
+        if self.pace.taken() != self.taken_at_look
+            || state["revision"]
+                .as_u64()
+                .is_some_and(|r| r != self.look.layout_revision())
+        {
+            return Err(
+                "The page changed while locating the field. A fresh look is needed.".into(),
+            );
+        }
+        Ok(())
+    }
+}

@@ -89,7 +89,7 @@ impl Page for Embedding {
                 "focus": {"tag": "select", "label": "Month", "options": ["January"], "x": 20, "y": 100, "w": 120, "h": 40}
             }),
             "measure" => json!({"url": "https://signin.example/widget?app=1", "hasFocus": true, "editable": false,
-                "secretField": false, "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40},
+                "secretField": false, "focusId": 2, "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40},
                 "viewport": {"width": width, "height": height, "scrollX": 0, "scrollY": 0}}),
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
@@ -212,6 +212,7 @@ fn what_the_page_measures_names_the_control_that_has_the_keyboard_in_the_frame()
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     let state = framed.script(PageId::Run, "measure", Value::Null).unwrap();
     assert_eq!(state["editable"], json!(false));
+    assert_eq!(state["focusId"], 5);
     assert_eq!(state["focusBox"], json!({"x": 122.0, "y": 303.0, "w": 120, "h": 40}));
     assert_eq!(state["url"], json!("https://account.example/create"));
 }

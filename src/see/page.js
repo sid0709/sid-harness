@@ -74,6 +74,8 @@
             pageWidth: document.scrollingElement?.scrollWidth || innerWidth,
             pageHeight: document.scrollingElement?.scrollHeight || innerHeight,
         },
+        // Identity only. The actual contents of the focused input never travel with a measurement.
+        focusId: Math.max(0, (globalThis.sidNodes || []).indexOf(active())),
         editable: editable(active()),
         offscreenEditor: (() => {
             const el = active();
@@ -92,7 +94,7 @@
 
     if (operation === "measure") return measure();
     // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function).
-    if (operation === "input") return input(args, {active, tag, role});
+    if (operation === "input") return input(args, {active, tag, role, label, editable, secretField});
     if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);

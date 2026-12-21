@@ -111,6 +111,10 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
                 Check::Interactive
             },
         )
+    } else if (hcaptcha || recaptcha) && waiting && !verify && !passed && !cloudflare {
+        // An explicitly running, managed verification can finish on its own.
+        // A provider badge alone is still not a reason to pause the plan.
+        (if hcaptcha { HCAPTCHA } else { CAPTCHA }, Check::Checking)
     } else if hcaptcha && (verify || passed) {
         (
             HCAPTCHA,

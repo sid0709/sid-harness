@@ -154,6 +154,12 @@ impl Framed {
             for key in ["editable", "secretField", "offscreenEditor"] {
                 state[key] = inner[key].clone();
             }
+            // The id in a child document is local to it. A focus outside the joined map
+            // has no matching id; never compare its local number against the parent.
+            state["focusId"] = json!(part.as_ref().and_then(|part| {
+                number(&inner["focusId"]).filter(|n| *n > 0 && *n <= part.count)
+                    .and_then(|n| part.base.checked_add(n))
+            }).unwrap_or(0));
             // Without the frame's place the whole frame stays the focused box: more is painted over, never less.
             if let Some(placed) = part.and_then(|part| self.placed(page, &part)) {
                 state["focusBox"] = shifted(&inner["focusBox"], placed.x, placed.y);
@@ -374,6 +380,18 @@ impl Page for Framed {
             "paste" => {
                 let id = number(&args["target"]["id"]);
                 self.on_node(page, operation, args, id, |args, local| args["target"]["id"] = json!(local))
+            }
+            "input" if args["type"] == "refocus" => {
+                if let Some((part, local)) = number(&args["id"]).and_then(|id| self.holder(page, id)) {
+                    let Some(place) = self.placed(page, &part) else { return Ok(json!(false)) };
+                    let mut args = args;
+                    args["id"] = json!(local);
+                    args["x"] = json!(args["x"].as_f64().unwrap_or(-1.) - place.x);
+                    args["y"] = json!(args["y"].as_f64().unwrap_or(-1.) - place.y);
+                    self.inner.frame_script(page, &part.frame, operation, args)
+                } else {
+                    self.inner.script(page, operation, args)
+                }
             }
             // The dropdown a click names is given the keyboard in the frame that holds it (`tab/dropdown.rs`).
             "input" if args["type"] == "dropdown" && args["id"].is_u64() => {

@@ -8,6 +8,7 @@
 //! way, the driving model looks and decides. The driving model is the only one that ever plans
 //! or recovers: the checker only says yes or no.
 
+mod fields;
 mod plan;
 mod replay;
 

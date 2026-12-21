@@ -31,6 +31,7 @@ struct Scripted {
     started: Arc<(Mutex<usize>, Condvar)>,
     /// Whether a click lands on a native dropdown and one has the keyboard (`dropdown.rs`).
     dropdown: bool,
+    field: Option<form::Field>,
 }
 
 impl Scripted {
@@ -43,6 +44,7 @@ impl Scripted {
             research: Mutex::default(),
             started: Arc::default(),
             dropdown: false,
+            field: None,
         };
         (page, asked)
     }
@@ -81,6 +83,12 @@ impl Page for Scripted {
     }
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
         let url = self.url_of(page);
+        if let Some(field) = &self.field
+            && let Some(value) = field.reply(operation, &args)
+        {
+            self.note(format!("field {operation} {args}"));
+            return Ok(value);
+        }
         Ok(match operation {
             "input" if args["type"] == "dropdown" => {
                 self.note(format!("script input {args}"));
@@ -478,3 +486,5 @@ fn a_choice_gives_its_dropdown_the_keyboard_before_it_chooses() {
     assert!(!asked.iter().any(|ask| ask.contains("Pressed")), "no press, so no native list: {asked:#?}");
 }
 
+
+mod form;

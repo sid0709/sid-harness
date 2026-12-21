@@ -42,7 +42,7 @@ impl Browser for Tab {
         if !actions.is_empty() {
             self.hold_pickers();
         }
-        for action in actions {
+        for (index, action) in actions.iter().enumerate() {
             self.check().map_err(browser_error)?;
             let mut result = ActionResult {
                 id: action.id.clone(),
@@ -80,6 +80,12 @@ impl Browser for Tab {
                 stopped = Some(why);
                 results.push(result);
                 continue;
+            }
+            let field = form::step(actions, index);
+            // A gate can reject the click without setting fresh_look. Its typing
+            // must not run (or restore focus) without that authorized click.
+            if matches!(field, FieldStep::Type(_)) && !results.last().is_some_and(|r| r.ok) && !layout_changed {
+                fresh_look = true;
             }
             if action.hold_on_change
                 && !fresh_look
@@ -145,7 +151,7 @@ impl Browser for Tab {
                     }
                     self.diagnostic(event);
                 }
-                match self.act_one(action) {
+                match self.act_one(action, field) {
                     Ok(detail) => {
                         result.ok = true;
                         result.detail = detail;
