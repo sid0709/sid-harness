@@ -293,7 +293,11 @@ impl Tab {
                     Kind::TripleClick { .. } => ("left", 3),
                     _ => ("left", 1),
                 };
-                self.click(point, button, clicks, crate::browse::modifiers(modifiers))?;
+                // A native dropdown takes the keyboard without its list (`dropdown.rs`).
+                let plain = (button, clicks) == ("left", 1) && modifiers.is_empty();
+                if !(plain && self.focus_dropdown(action, point)?) {
+                    self.click(point, button, clicks, crate::browse::modifiers(modifiers))?;
+                }
             }
             Kind::Hover { x, y, modifiers } => {
                 let point = self.point(action, (*x, *y))?;
@@ -379,6 +383,7 @@ impl Tab {
             }
             Kind::Key { keys } => {
                 for chord in keys.split_whitespace() {
+                    self.dropdown_key(chord)?;
                     self.input(Input::Key {
                         chord: chord.to_owned(),
                     })?;

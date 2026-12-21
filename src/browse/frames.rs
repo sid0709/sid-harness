@@ -413,6 +413,11 @@ impl Page for Framed {
                 let id = number(&args["target"]["id"]);
                 self.on_node(page, operation, args, id, |args, local| args["target"]["id"] = json!(local))
             }
+            // The dropdown a click names is given the keyboard in the frame that holds it (`tab/dropdown.rs`).
+            "input" if args["type"] == "dropdown" && args["id"].is_u64() => {
+                let id = number(&args["id"]);
+                self.on_node(page, operation, args, id, |args, local| args["id"] = json!(local))
+            }
             _ => self.inner.script(page, operation, args),
         }
     }

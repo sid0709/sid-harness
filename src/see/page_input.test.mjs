@@ -175,3 +175,19 @@ test('the offline fixture changes the checked state seen in the page map', () =>
     assert.equal(status.textContent, 'Local checkbox checked.');
     assert.equal(read().states.includes('checked'), true);
 });
+
+test('a dropdown a click lands on takes the keyboard with no event, so no list opens; one with the keyboard says so', () => {
+    const select = element('select', {multiple: false, size: 0, disabled: false, isConnected: true, nodeType: 1});
+    const {document, run} = page(select);
+    select.ownerDocument = document;
+    select.focus = () => { document.activeElement = select; };
+    assert.equal(run({type: 'dropdown', x: 40, y: 20}).dropdown, true);
+    assert.equal(document.activeElement, select, 'the dropdown has the keyboard');
+    assert.deepEqual(select.seen, [], 'no press, so no list');
+    assert.equal(run({type: 'dropdown'}).dropdown, true, 'the control with the keyboard is a dropdown');
+    const listBox = element('select', {multiple: true, isConnected: true, nodeType: 1});
+    assert.equal(page(listBox).run({type: 'dropdown', x: 1, y: 1}).dropdown, false, 'a list box opens no menu');
+    const button = element('button', {isConnected: true, nodeType: 1, closest: () => null});
+    assert.equal(page(button).run({type: 'dropdown', x: 1, y: 1}).dropdown, false);
+    assert.equal(page(button, button).run({type: 'dropdown'}).dropdown, false);
+});

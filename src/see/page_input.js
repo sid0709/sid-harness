@@ -135,6 +135,20 @@
         return true;
     };
 
+    // A native dropdown (a select that shows one option): the one a click lands on, the node `id` of the map or the
+    // point `x`, `y`, is given the keyboard as the click would give it, without the list a click opens, which on a Mac
+    // is a native menu that holds the browser while it is open (`browse/tab/dropdown.rs`). With neither, whether the
+    // control that has the keyboard is such a dropdown. Answers `{dropdown}`.
+    if (args.type === "dropdown") {
+        const one = el => tag(el || {}) === "select" && !el.multiple && !(el.size > 1) && !el.disabled;
+        if (args.id == null && args.x == null) return {dropdown: one(active())};
+        const node = args.id != null ? (globalThis.sidNodes || [])[args.id] : at(args.x, args.y)?.el;
+        const el = node?.nodeType === 3 ? node.parentElement : node;
+        const select = el?.closest?.("select");
+        if (!select?.isConnected || !one(select)) return {dropdown: false};
+        select.focus({preventScroll: true});
+        return {dropdown: true};
+    }
     if (args.type === "mouse") {
         const {event, x, y, button, held, clicks, modifiers} = args;
         if (event === "moved" && held) {

@@ -5,6 +5,7 @@
 //! (docs/agent-core.md H3.4 in the app).
 
 mod act;
+mod dropdown;
 mod handed;
 mod research;
 mod session;
