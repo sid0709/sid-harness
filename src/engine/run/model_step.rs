@@ -248,6 +248,10 @@ impl Agent {
         let mut stronger_tried = false;
         let mut driving_error: Option<Error> = None;
         let mut stronger_answered = false;
+        // A human check that the run solves itself is planned by the CAPTCHA model when one is chosen:
+        // it reads the picture and handles the box or the pictures, and the driving model goes on after.
+        let captcha = self.captcha.as_ref().filter(|_| self.human_check_to_solve(s, &obs));
+        let mut captcha_failed = false;
         let answer = if let Some((replayed, _)) = replay {
             replayed
         } else { loop {
@@ -271,8 +275,10 @@ impl Agent {
             // A driving model that failed (a request nothing answers, a reply that never fits) leaves the step to the
             // stronger model, once, in place of ending a run that has another model to ask.
             let stands_in = !escalated && !stronger_tried && self.escalation.is_some();
-            let planner: &(dyn Model + Send + Sync) = match (&self.escalation, escalated) {
-                (Some(stronger), true) => stronger.as_ref(),
+            let using_captcha = captcha.is_some() && !captcha_failed && !escalated;
+            let planner: &(dyn Model + Send + Sync) = match (captcha, using_captcha, &self.escalation, escalated) {
+                (Some(captcha), true, _, _) => captcha.as_ref(),
+                (_, _, Some(stronger), true) => stronger.as_ref(),
                 _ => self.model.as_ref(),
             };
             match recover::ask(planner, messages, REPLY_SCHEMA_NAME, schema.clone()) {
@@ -280,6 +286,19 @@ impl Agent {
                     stronger_answered = escalated;
                     calls.extend(driving(&answer.calls));
                     break answer;
+                }
+                // A CAPTCHA model that failed (no answer, a reply that never fits) leaves the step to the
+                // driving model, so a check is never left unsolved for a route that could not be reached.
+                Err(recover::AskError::Model { calls: made, .. }) if using_captcha => {
+                    calls.extend(driving(&made));
+                    captcha_failed = true;
+                    continue;
+                }
+                Err(recover::AskError::Reply { usage, calls: made, .. }) if using_captcha => {
+                    s.usage.add(usage);
+                    calls.extend(driving(&made));
+                    captcha_failed = true;
+                    continue;
                 }
                 // The stronger model failed (a provider that does not know it, a reply that does not fit): the
                 // driving model plans the step, as it would have. Not when the driving model failed first: the step has

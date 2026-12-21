@@ -5,6 +5,14 @@ use super::*;
 use crate::skill::verification::{Check, detect};
 
 impl Agent {
+    /// Whether this look shows an interactive human check that the run solves itself: Auto mode
+    /// with the skill that handles it on. The step's model is the CAPTCHA model when one is chosen
+    /// (`with_captcha_model`), else the driving model.
+    pub(super) fn human_check_to_solve(&self, s: &Session, obs: &Observation) -> bool {
+        s.task.autonomy == crate::task::Autonomy::Auto
+            && detect(obs).is_some_and(|c| c.check == Check::Interactive && s.task.skill(c.skill).is_some())
+    }
+
     pub(super) fn verification_step(&self, s: &mut Session, obs: &Observation) -> Option<Step> {
         let check = detect(obs).filter(|c| c.blocked() && s.task.skill(c.skill).is_some())?;
         // Auto mode with the matching skill on: let the model see the check and solve it
@@ -16,11 +24,15 @@ impl Agent {
         let ko = crate::conduct::checkpoint::korean(&s.task);
         let provider = check.provider();
         let automatic = self.config.answer_waits && s.task.autonomy == crate::task::Autonomy::Auto;
-        let problem = match (ko, check.check) {
-            (true, Check::Checking) => format!("{provider}에서 확인 중입니다."),
-            (true, _) => format!("{provider}에서 사람 인증이 필요합니다."),
-            (false, Check::Checking) => format!("{provider} is checking this page."),
-            (false, _) => format!("{provider} needs human verification."),
+        let problem = if check.generic {
+            if ko { "이 페이지는 사람 인증이 필요합니다.".to_string() } else { "This page needs human verification.".to_string() }
+        } else {
+            match (ko, check.check) {
+                (true, Check::Checking) => format!("{provider}에서 확인 중입니다."),
+                (true, _) => format!("{provider}에서 사람 인증이 필요합니다."),
+                (false, Check::Checking) => format!("{provider} is checking this page."),
+                (false, _) => format!("{provider} needs human verification."),
+            }
         };
         let action = match (ko, automatic) {
             (true, true) => {

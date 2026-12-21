@@ -80,6 +80,24 @@ fn visible_widgets_are_distinct_from_badges_and_codes() {
 }
 
 #[test]
+fn a_picture_challenge_or_a_pages_own_image_field_is_detected() {
+    // A page's own picture and box for the characters, as an account form has.
+    let inline = page(&[("img", "Image challenge"), ("textbox", "Type the characters in the image")]);
+    let found = detect(&inline).unwrap();
+    assert_eq!((found.skill, found.check, found.generic), (skill::CAPTCHA, Check::Interactive, true));
+    // A provider's picture challenge opened inside its frame, after its checkbox is ticked or gone.
+    let mut recap = page(&[("frame", "reCAPTCHA challenge"), ("text", "Select all images with traffic lights"), ("button", "Verify")]);
+    recap.page.as_mut().unwrap().nodes[1].frame = 1;
+    let found = detect(&recap).unwrap();
+    assert_eq!((found.skill, found.check), (skill::CAPTCHA, Check::Interactive));
+    let mut hcap = page(&[("frame", "hCaptcha"), ("text", "Please click each image containing a bus")]);
+    hcap.page.as_mut().unwrap().nodes[1].frame = 1;
+    assert_eq!(detect(&hcap).unwrap().skill, HCAPTCHA);
+    // The same words on the page itself, away from a provider's frame, are not a check.
+    assert!(detect(&page(&[("frame", "hCaptcha"), ("text", "Select all images with cars")])).is_none());
+}
+
+#[test]
 fn no_automatic_resume_from_a_blank_wrong_tab_or_a_disappearing_frame() {
     let mut watch = Watch::new(&checkbox());
     let ready = page(&[("text", "The result")]);
@@ -325,7 +343,8 @@ fn an_unidentified_challenge_is_watched_with_the_generic_skill_enabled() {
         ("textbox", "Type the characters in the image"),
         ("button", "Continue"),
     ]);
-    assert!(detect(&challenge).is_none(), "no provider's widget");
+    let found = detect(&challenge).expect("the page's own image field is a challenge");
+    assert_eq!((found.skill, found.generic), (skill::CAPTCHA, true), "no provider's widget");
     // The next step of the form, once the person typed the characters and pressed Continue: the screen changed too.
     let mut next = page(&[
         ("heading", "Verify your email address"),

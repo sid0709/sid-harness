@@ -322,6 +322,9 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
     let mut agent = Agent::new(config, watched(options.driver(model)))
         .with_trace_dir(folder)
         .with_decider(options.decider());
+    if let Some(captcha) = options.captcha().filter(|captcha| *captcha != model) {
+        agent = agent.with_captcha_model(watched(options.client(captcha)));
+    }
     if let Some(writer) = options.summary().filter(|writer| *writer != model) {
         agent = agent.with_summarizer(options.client(writer));
     }

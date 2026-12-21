@@ -63,7 +63,8 @@ For a live UI, call `agent.step(&id, observation)` after each look and include t
 
 ## Human verification
 
-- The built-in skills `captcha`, `hcaptcha` and `cloudflare-turnstile` are off by default and turned on one at a time. When the skill for a check is on and the task runs in Auto mode, the harness lets the model solve an interactive check itself instead of handing it to the person: the model sees the box or challenge on its look, ticks the box, chooses the pictures or types the characters, and presses the verify button. The skill text says how.
+- The built-in skills `captcha`, `hcaptcha` and `cloudflare-turnstile` are off by default and turned on one at a time. When the skill for a check is on and the task runs in Auto mode, the harness lets the model solve an interactive check itself instead of handing it to the person: the model sees the box or challenge on its look, ticks the box, chooses the pictures or types the characters, and presses the verify button. The skill text says how. The check may be a provider's widget or a page's own picture and characters field.
+- The step whose look shows such a check can use its own model: give `Models::captcha` (or `Agent::with_captcha_model`). It reads the picture and acts on the check, while the driving model plans the steps around it; if that model fails, the driving model takes the step. Sid chooses it in Settings under the `captcha` role, defaulting to `openai/gpt-6.3-astra`.
 - A check the site says it is still running is waited on without a model call. If it turns into an interactive challenge (or stops saying it is running), the page goes back to the model with a note so it can solve it.
 - In Ask and step-by-step modes, or when the model cannot solve the check, a stop with reason `captcha` hands it to the person as before, and the run resumes when the check clears. The check's form input is kept throughout.
 
