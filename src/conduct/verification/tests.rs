@@ -132,8 +132,22 @@ impl Browser for LocalPage {
         Ok(self.frames[0].clone())
     }
     fn act(&mut self, a: &[Action]) -> Result<Vec<ActionResult>, Error> {
-        assert!(a.is_empty(), "the agent must not interact with a check");
-        Ok(vec![])
+        // A pause, and a scroll that brings what the person must do into view, are all that go out while the run waits.
+        assert!(
+            a.iter().all(|a| matches!(
+                a.kind,
+                crate::action::Kind::Scroll { .. } | crate::action::Kind::Wait { .. }
+            )),
+            "the agent must not interact with a check: {:?}",
+            a.iter().map(|a| &a.kind).collect::<Vec<_>>()
+        );
+        Ok(a.iter()
+            .map(|a| ActionResult {
+                id: a.id.clone(),
+                ok: true,
+                ..Default::default()
+            })
+            .collect())
     }
 }
 impl RunBrowser for LocalPage {
@@ -227,4 +241,125 @@ fn auto_continues_after_the_local_checkbox_changes_or_a_managed_page_clears() {
             "no model calls while waiting"
         );
     }
+}
+
+const STOPS_FOR_A_CHALLENGE: &str = r#"{"status":"need_person","message":"The form has an image challenge.","stop":{"reason":"captcha","problem":"The form has an image challenge only a person can read.","action":"Type the characters in the image and press Continue."},"actions":[]}"#;
+
+/// Runs `agent` on `browser` until it ends or eight seconds pass, with no word from the person.
+fn run_alone(
+    agent: Agent,
+    id: String,
+    mut browser: LocalPage,
+) -> (LocalPage, Result<String, String>) {
+    let (sender, commands) = mpsc::channel();
+    let mut journey = Journey::default();
+    let running = std::thread::spawn(move || {
+        let result = execution::run(&agent, &id, &mut browser, &commands, &NoTools, &mut journey);
+        (browser, result)
+    });
+    let start = Instant::now();
+    while !running.is_finished() && start.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(sender);
+    running.join().unwrap()
+}
+
+#[test]
+fn a_challenge_no_skill_reads_is_watched_and_the_run_goes_on_once_the_person_is_done() {
+    // A form's own image challenge, no provider's widget: the run of 2026-12-21 waited for the person's word after they
+    // had passed it, and went on only when they told it to.
+    let challenge = page(&[
+        ("textbox", "First Name"),
+        ("img", "Image challenge"),
+        ("textbox", "Type the characters in the image"),
+        ("button", "Continue"),
+    ]);
+    assert!(detect(&challenge).is_none(), "no provider's widget");
+    // The next step of the form, once the person typed the characters and pressed Continue: the screen changed too.
+    let mut next = page(&[
+        ("heading", "Verify your email address"),
+        ("textbox", "Code"),
+    ]);
+    next.screenshot = crate::change::test_screenshot(80, 60, true);
+    let (model, calls) = Sequenced::new(&[STOPS_FOR_A_CHALLENGE, DONE]);
+    let config = Config {
+        answer_waits: true,
+        stop_passes: 0,
+        ..Config::default()
+    };
+    let agent = Agent::new(config, model);
+    // The page map and the picture, as the app runs: what changed is read off the map.
+    let mut hybrid = task();
+    hybrid.mode = crate::task::Mode::Hybrid;
+    let id = agent.start(hybrid, Profile::default());
+    let browser = LocalPage {
+        frames: vec![challenge.clone(), challenge.clone(), challenge, next].into(),
+        events: Mutex::new(vec![]),
+    };
+    let (browser, result) = run_alone(agent, id, browser);
+    assert_eq!(
+        result.unwrap(),
+        "Visible result.",
+        "the run went on by itself"
+    );
+    let events = browser.events.lock().unwrap();
+    let count = |paused: bool| {
+        events
+            .iter()
+            .filter(|e| {
+                if paused {
+                    matches!(e, Told::Paused(_))
+                } else {
+                    matches!(e, Told::Resumed)
+                }
+            })
+            .count()
+    };
+    assert_eq!(
+        (count(true), count(false)),
+        (1, 1),
+        "one pause for the whole wait: {events:?}"
+    );
+    // The model stopped on the challenge, and was asked nothing more until the page had moved on.
+    let calls = calls.lock().unwrap();
+    assert!(calls[0].contains("Image challenge"), "{}", calls[0]);
+    assert!(
+        calls.len() >= 2
+            && calls[1..]
+                .iter()
+                .all(|text| !text.contains("Image challenge")),
+        "a model call while waiting: {calls:#?}"
+    );
+}
+
+#[test]
+fn a_hand_the_page_never_shows_done_keeps_the_run_waiting() {
+    let challenge = page(&[
+        ("img", "Image challenge"),
+        ("textbox", "Type the characters in the image"),
+    ]);
+    let (model, calls) = Sequenced::new(&[STOPS_FOR_A_CHALLENGE, DONE]);
+    let config = Config {
+        answer_waits: true,
+        stop_passes: 0,
+        ..Config::default()
+    };
+    let agent = Agent::new(config, model);
+    let id = agent.start(task(), Profile::default());
+    let browser = LocalPage {
+        frames: vec![challenge].into(),
+        events: Mutex::new(vec![]),
+    };
+    let (browser, result) = run_alone(agent, id, browser);
+    assert!(result.is_err(), "stopped while it waited: {result:?}");
+    let events = browser.events.lock().unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Told::Paused(_)))
+            .count(),
+        1
+    );
+    assert_eq!(calls.lock().unwrap().len(), 1, "only the stop");
 }

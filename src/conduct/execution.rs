@@ -132,6 +132,7 @@ pub fn run(
             }
         };
         browser.check()?;
+        super::verification::resumed(browser, journey, &step);
         // A scheduled run has a number of tokens to use, summed over its steps.
         if let Some(left) = &mut journey.tokens_left {
             // Step usage is cumulative, including parallel readers.
@@ -266,8 +267,9 @@ pub fn run(
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| step.message.clone());
             journey.waiting = Some(message.clone());
-            if step.hand.as_ref().is_some_and(|stop| stop.reason == StopReason::Captcha) {
-                let command = verification.wait(agent, id, browser, commands, &message)?;
+            // The person's hand on the page: watched until it is done (`verification.rs`).
+            if step.hand.is_some() {
+                let command = verification.wait(agent, id, browser, commands, &message, journey)?;
                 journey.waiting = None;
                 if let Some(command) = command {
                     apply(agent, id, command, &mut asked, tools, browser, journey)?;

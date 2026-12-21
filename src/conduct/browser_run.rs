@@ -60,6 +60,9 @@ pub struct Journey {
     pub last: Option<Step>,
     /// What the run waits for the person to do, while it does.
     pub waiting: Option<String>,
+    /// The pause told for the person's hand on the page while the run watches it (`verification.rs`): told once for the
+    /// whole wait, however many looks the run answers meanwhile.
+    pub(super) hand_told: Option<String>,
     /// Where a yes the person gives is kept, and the request it is given for.
     keeping: Option<(PathBuf, String)>,
     /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
