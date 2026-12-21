@@ -18,7 +18,7 @@ pub(super) const OPENS_LIST: &str = "Enter, Space and the up and down arrows ope
 impl Tab {
     /// Gives the keyboard to the native dropdown a plain left click lands on, in place of the click: true when it did,
     /// and the click is done. Only where the platform has real input, whose click opens the list: the page script's
-    /// own click opens none.
+    /// own click opens none. A page script that cannot answer leaves the click as it was.
     pub(super) fn focus_dropdown(
         &mut self,
         action: &Action,
@@ -32,7 +32,9 @@ impl Tab {
             Some(target) if target.role != "seen" => json!({"type": "dropdown", "id": target.id}),
             _ => json!({"type": "dropdown", "x": point.0, "y": point.1}),
         };
-        let answer = self.page.script(PageId::Run, "input", args)?;
+        let Ok(answer) = self.page.script(PageId::Run, "input", args) else {
+            return Ok(false);
+        };
         if answer["dropdown"].as_bool() != Some(true) {
             return Ok(false);
         }
@@ -40,15 +42,16 @@ impl Tab {
         Ok(true)
     }
 
-    /// Refuses a key that opens the list of the native dropdown that has the keyboard, before it is sent.
+    /// Refuses a key that opens the list of the native dropdown that has the keyboard, before it is sent. A page script
+    /// that cannot answer lets the key go.
     pub(super) fn dropdown_key(&self, chord: &str) -> Result<(), String> {
         if !self.page.real_input() || !opens_list(chord) {
             return Ok(());
         }
         let answer = self
             .page
-            .script(PageId::Run, "input", json!({"type": "dropdown"}))?;
-        if answer["dropdown"].as_bool() == Some(true) {
+            .script(PageId::Run, "input", json!({"type": "dropdown"}));
+        if answer.is_ok_and(|answer| answer["dropdown"].as_bool() == Some(true)) {
             return Err(OPENS_LIST.into());
         }
         Ok(())
