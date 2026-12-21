@@ -87,8 +87,9 @@ impl Page for Embedding {
                 "required": [{"label": "First Name", "answered": false, "y": 30}],
                 "focus": {"tag": "select", "label": "Month", "options": ["January"], "x": 20, "y": 100, "w": 120, "h": 40}
             }),
-            "measure" => json!({"hasFocus": true, "editable": false, "secretField": false,
-                "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40}}),
+            "measure" => json!({"url": "https://signin.example/widget?app=1", "hasFocus": true, "editable": false,
+                "secretField": false, "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40},
+                "viewport": {"width": width, "height": height, "scrollX": 0, "scrollY": 0}}),
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
             "read" => json!("Month"),

@@ -19,6 +19,9 @@ use crate::action::Kind;
 
 /// How far a frame's document may be from the size of the frame element it is matched with, in CSS pixels.
 const SIZE_SLACK: f64 = 2.0;
+/// The most frames of other sites joined to one map, the biggest first: a page full of advertisements' frames costs no
+/// more than a few reads at each look.
+const MOST_JOINED: usize = 4;
 
 /// The platform's page, with the frames of other sites joined to its map.
 pub(super) struct Framed {
@@ -68,13 +71,23 @@ impl Framed {
         })
     }
 
-    /// The page's map, with the frames of other sites the platform reads joined to it.
+    /// The page's map, with the frames of other sites the platform reads joined to it. Nothing is asked of a frame
+    /// when the map holds no frame element of another site; then each frame is measured (its size and address) and
+    /// only those that fit a frame element are read whole.
     fn snapshot(&self, page: PageId) -> Result<Value, PageError> {
         let mut parts = Vec::new();
         let map = self.inner.script(page, "snapshot", Value::Null).map(|mut map| {
             let frames = self.inner.frames(page).unwrap_or_default();
-            if !frames.is_empty() {
-                parts = join(&mut map, &frames, |frame| self.inner.frame_script(page, &frame.id, "snapshot", Value::Null).ok());
+            let sealed = map.pointer("/page/nodes").and_then(Value::as_array).is_some_and(|nodes| nodes.iter().any(|node| node["sealed"].is_object()));
+            if sealed && !frames.is_empty() {
+                let measured: Vec<(ChildFrame, Value)> = frames
+                    .into_iter()
+                    .filter_map(|frame| {
+                        let state = self.inner.frame_script(page, &frame.id, "measure", Value::Null).ok()?;
+                        Some((frame, state))
+                    })
+                    .collect();
+                parts = join(&mut map, &measured, |frame| self.inner.frame_script(page, &frame.id, "snapshot", Value::Null).ok());
             }
             map
         });
@@ -232,12 +245,13 @@ struct Host {
     origin: String,
 }
 
-/// Joins the maps of `frames`, each read by `read`, to the page's own `map`: each under the frame element whose box
-/// fits it (the same size, of the same site when several do), its nodes moved to where the frame is on the page,
-/// numbered after the page's own, and cut to the frame's box; the fields it requires join the page's, and the control
-/// that has the keyboard in it becomes the page's focus when the page passed the keyboard on to it. A frame that fits
-/// no frame element (one the page hides, one of a frame of another site) is left out.
-fn join(map: &mut Value, frames: &[ChildFrame], read: impl Fn(&ChildFrame) -> Option<Value>) -> Vec<Part> {
+/// Joins the maps of `frames`, each measured (its size and address) and read by `read`, to the page's own `map`: each
+/// under the frame element whose box fits it (the same size, of the same site when several do), its nodes moved to
+/// where the frame is on the page, numbered after the page's own, and cut to the frame's box; the fields it requires
+/// join the page's, and the control that has the keyboard in it becomes the page's focus when the page passed the
+/// keyboard on to it. A frame that fits no frame element (one the page hides, one of a frame of another site) is left
+/// out, and so are all but the `MOST_JOINED` biggest.
+fn join(map: &mut Value, frames: &[(ChildFrame, Value)], read: impl Fn(&ChildFrame) -> Option<Value>) -> Vec<Part> {
     let Some(nodes) = map.pointer("/page/nodes").and_then(Value::as_array).cloned() else {
         return Vec::new();
     };
@@ -266,18 +280,25 @@ fn join(map: &mut Value, frames: &[ChildFrame], read: impl Fn(&ChildFrame) -> Op
     let focus_in_frame = map["focus"]["tag"] == "iframe";
     let mut focus_from: Option<bool> = None;
     let mut under: HashMap<usize, Vec<Value>> = HashMap::new();
-    for frame in frames {
-        let Some(child) = read(frame) else { continue };
-        let (width, height) = (at(&child["viewport"], "width"), at(&child["viewport"], "height"));
+    let mut matched: Vec<(&ChildFrame, usize)> = Vec::new();
+    for (frame, measured) in frames {
+        let (width, height) = (at(&measured["viewport"], "width"), at(&measured["viewport"], "height"));
         if width <= 0.0 || height <= 0.0 {
             continue;
         }
-        let url = child["url"].as_str().unwrap_or(frame.url.as_str());
+        let url = measured["url"].as_str().unwrap_or(frame.url.as_str());
         let fits: Vec<usize> = (0..hosts.len())
             .filter(|&i| !used[i] && (hosts[i].w - width).abs() <= SIZE_SLACK && (hosts[i].h - height).abs() <= SIZE_SLACK)
             .collect();
         let Some(&i) = fits.iter().find(|&&i| hosts[i].origin == origin(url)).or(fits.first()) else { continue };
         used[i] = true;
+        matched.push((frame, i));
+    }
+    matched.sort_by(|(_, a), (_, b)| (hosts[*b].w * hosts[*b].h).total_cmp(&(hosts[*a].w * hosts[*a].h)));
+    matched.truncate(MOST_JOINED);
+    matched.sort_by_key(|(_, i)| hosts[*i].at);
+    for (frame, i) in matched {
+        let Some(child) = read(frame) else { continue };
         let host = &hosts[i];
         let own = child.pointer("/page/nodes").and_then(Value::as_array).cloned().unwrap_or_default();
         let count = own.iter().filter_map(|node| number(&node["id"])).max().unwrap_or(0);
