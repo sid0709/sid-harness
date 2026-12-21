@@ -28,3 +28,11 @@ Always applied; mirrors AGENTS.md and .cursor/rules/policy.mdc.
 - Keep `lib.rs` focused on the crate API and `main.rs` (if any) on startup.
 - Start with private functions and types. Use `pub(crate)` for internal
   sharing and `pub` for intentional cross-crate APIs.
+
+## Releases
+
+- CI (`.github/workflows/ci.yml`) compiles the crate. When a merge into
+  `main` brings a version that crates.io does not have, CI publishes it and
+  tags it `v<version>`. A published version cannot be taken back.
+- So raise `version` in `Cargo.toml` and `Cargo.lock` only in a change that
+  is meant to be released, and merge it only with the owner's yes.
