@@ -61,6 +61,27 @@ fn an_interactive_check_in_auto_mode_is_planned_by_the_captcha_model() {
     assert_eq!(calls.lock().unwrap().len(), 1, "the CAPTCHA model planned the check");
 }
 
+fn image_challenge_look() -> Observation {
+    let mut obs = look("frame", "reCAPTCHA challenge");
+    let page = obs.page.as_mut().unwrap();
+    page.nodes.push(PageNode { id: 2, role: "text".into(), name: "Select all images with traffic lights".into(), x: 2., y: 20., w: 40., h: 10., frame: 1, ..Default::default() });
+    page.nodes.push(PageNode { id: 3, role: "button".into(), name: "Verify".into(), x: 2., y: 40., w: 20., h: 10., frame: 1, ..Default::default() });
+    obs
+}
+
+#[test]
+fn an_image_selection_challenge_is_planned_and_acted_on_by_the_captcha_model() {
+    let (captcha, calls) = Sequenced::new(&[r#"{"status":"working","message":"Choosing the traffic lights.","actions":[{"kind":"click","x":10,"y":10,"label":"traffic light"}]}"#]);
+    let agent = Agent::new(Config::default(), Box::new(Never)).with_captcha_model(captcha);
+    let mut task = captcha_task();
+    task.skills = vec![crate::skill::built_in(crate::skill::CAPTCHA).unwrap()];
+    let id = agent.start(task, Profile::default());
+    let step = agent.step(&id, image_challenge_look()).unwrap();
+    assert_eq!(step.status, Status::Working);
+    assert!(matches!(step.actions.first().map(|a| &a.kind), Some(Kind::Click { .. })), "{:?}", step.actions);
+    assert_eq!(calls.lock().unwrap().len(), 1, "the CAPTCHA model planned the picture selection");
+}
+
 #[test]
 fn a_captcha_model_that_fails_leaves_the_step_to_the_driving_model() {
     let (driving, calls) = Sequenced::new(&[DONE]);
