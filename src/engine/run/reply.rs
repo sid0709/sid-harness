@@ -192,6 +192,13 @@ impl Agent {
                 s.read_skill(name);
             }
         }
+        // A CAPTCHA picture the model asks the CAPTCHA model to read comes with its next look.
+        let (kept, captcha_read) = if reply.status == Status::Working {
+            self.take_captcha_reads(s, obs, planned)
+        } else {
+            (planned, false)
+        };
+        planned = kept;
         // A plan kept at an unsure check goes on where it stopped when the model says resume.
         let (kept, resume) = without_resume(planned);
         planned = kept;
@@ -317,7 +324,7 @@ impl Agent {
             let plan = std::mem::take(&mut s.plan);
             self.send_batch(s, plan, dropped)
         } else {
-            if planned.is_empty() && !survey_asked && !recalled && !skill_read {
+            if planned.is_empty() && !survey_asked && !recalled && !skill_read && !captcha_read {
                 // A working run with nothing valid to do waits and looks again, and is told so (`idle_note`).
                 dropped.push("no usable action; waiting before the next look".to_string());
                 planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 1000 }));
@@ -354,7 +361,7 @@ impl Agent {
         let survey = reply.status == Status::Working && self.survey_next(s, survey_asked);
         // A step that calls a tool does nothing to the page, and is no stall: the answer it brings is the progress. The same call
         // asked for again and again is what ends such a run (`tool_repeats`, `run::look`).
-        s.last_plan_read_only = waiting_for_tool || (actions.is_empty() && (skill_read || recalled))
+        s.last_plan_read_only = waiting_for_tool || (actions.is_empty() && (skill_read || recalled || captcha_read))
             || (!actions.is_empty() && actions.iter().all(|a| a.kind.screen_independent()));
         // Background scripts can mutate remote state without changing the visible page.
         if !actions.is_empty() && (!s.last_plan_read_only || actions.iter().any(|a| matches!(a.kind, Kind::Eval { .. }))) {

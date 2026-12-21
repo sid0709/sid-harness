@@ -247,7 +247,7 @@ impl Agent {
         let local_fields = fields::exact(s, obs, &expect);
         let outcome = if local_fields {
             s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().into(),
-                reason: "the page confirmed every typed field exactly".into(), ..Default::default() });
+                reason: "the page confirmed every field value exactly".into(), ..Default::default() });
             Outcome::Continue
         } else if verified_navigation(s, obs, &expect) && !next_cannot_be_taken_back(&s.plan) {
             s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().to_string(), reason: "the browser confirmed the loaded page's exact address".into(), ..Default::default() });

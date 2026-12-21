@@ -381,8 +381,10 @@
         const el = active();
         const wanted = clean(args).toLowerCase();
         if (!wanted || tag(el || {}) !== "select" || el.disabled) return null;
-        const option = Array.from(el.options).find(option => !option.matches(":disabled")
-            && [option.label, option.value].some(text => clean(text).toLowerCase() === wanted));
+        // Visible labels take precedence over internal codes (including zero-based dates).
+        const options = Array.from(el.options).filter(o => !o.matches(":disabled"));
+        const option = options.find(o => clean(o.label).toLowerCase() === wanted)
+            || options.find(o => clean(o.value).toLowerCase() === wanted);
         if (!option) return null;
         if (el.multiple) option.selected = true;
         else el.selectedIndex = option.index;

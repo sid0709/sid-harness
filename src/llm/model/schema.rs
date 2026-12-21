@@ -68,6 +68,9 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     };
     let plain = |kind: &str, extra: Vec<(&str, Value)>| -> Value {
         let mut fields = vec![("kind", kind_enum(&[kind]))];
+        if dom && matches!(kind, "type" | "choose") {
+            fields.push(("target", null_integer.clone()));
+        }
         fields.extend(extra);
         if checks {
             fields.push(("check", null_string.clone()));
@@ -149,6 +152,12 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     // Only a run that was given skills (`Task::skills`), which is so from its start.
     if skills {
         shapes.push(plain("skill", vec![("name", string.clone())]));
+        // A picture the CAPTCHA model reads: its answer comes with the next look.
+        let mut fields = vec![("kind", kind_enum(&["captcha"])), ("target", null_integer.clone()), ("question", null_string.clone())];
+        if survey {
+            fields.insert(1, ("screen", null_integer.clone()));
+        }
+        shapes.push(object(fields));
     }
     if dom {
         shapes.push(plain("read", vec![("target", integer.clone())]));

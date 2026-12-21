@@ -272,9 +272,11 @@ impl Agent {
                 s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
             });
             let quiet = left_alone && undrawn.is_none() && s.loaded_look.as_ref() == Some(&here);
-            let loading = if unmapped {
+            let local = asked && s.task.dom_mode() && undrawn.is_none() && self.checks_on(s);
+            let shell = local && s.hollow_waits < 4 && forms::shell(page);
+            let loading = if unmapped || shell {
                 Some(true)
-            } else if quiet {
+            } else if quiet || (local && forms::ready(obs, page)) {
                 Some(false)
             } else if asked {
                 self.page_loading(s, obs, page)
@@ -307,7 +309,8 @@ impl Agent {
             } else if s.hollow_waits < self.config.hollow_waits {
                 s.hollow_waits += 1;
                 let ms = (self.config.hollow_wait_ms * s.hollow_waits as u64).min(self.config.hollow_wait_max_ms);
-                self.log_stream(s, crate::ask::STREAM_STALLS, serde_json::json!({"kind": "loading_wait", "ms": ms, "wait": s.hollow_waits}));
+                let ms = if shell { ms.min(250) } else { ms };
+                self.log_stream(s, crate::ask::STREAM_STALLS, serde_json::json!({"kind": "loading_wait", "local":shell, "ms": ms, "wait": s.hollow_waits}));
                 s.carried = results.clone();
                 s.last_plan_read_only = false;
                 s.last_plan_sent_back = false;

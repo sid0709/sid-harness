@@ -375,6 +375,7 @@ pub(crate) fn describe(action: &Action) -> String {
         Kind::Resume => "resume the kept plan".to_string(),
         Kind::Recall { key } => format!("recall {key}"),
         Kind::Skill { name } => format!("read the skill {name}"),
+        Kind::Captcha { .. } => "ask the CAPTCHA model".to_string(),
         Kind::Upload { x, y, file_name, .. } if !file_name.is_empty() => format!("upload {file_name} at {x:.0},{y:.0}"),
         other => {
             let name = match other {

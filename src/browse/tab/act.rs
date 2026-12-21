@@ -142,7 +142,7 @@ impl Tab {
         Ok(())
     }
 
-    fn act_one(&mut self, action: &Action, field: FieldStep<'_>) -> Result<String, String> {
+    fn act_one(&mut self, action: &Action, field: FieldStep<'_>, measured: Option<serde_json::Value>) -> Result<String, String> {
         if action.kind.is_tab() {
             if !self.tabs {
                 return Err("Tab actions are unavailable in this run.".into());
@@ -261,9 +261,10 @@ impl Tab {
             _ => {}
         }
         self.look.ready_to_act()?;
-        let state = self.measured()?;
+        let state = match measured { Some(state) => state, None => self.measured()? };
         let state = match field {
             FieldStep::Type(click) => self.check_field(click, state)?,
+            _ if matches!(action.kind, Kind::Type { .. }) => self.direct_field(action, state)?,
             _ => state,
         };
         if action.point().is_some()
@@ -446,7 +447,7 @@ impl Tab {
             }
             Kind::Choose { option, .. } => {
                 // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
-                self.focus_chosen(action);
+                self.focus_chosen(action)?;
                 let result = self.page.script(PageId::Run, "choose", json!(option))?;
                 return result.as_str().map(str::to_owned).ok_or_else(|| "The focused native menu did not contain that option. For a custom menu, open it and click the option.".into());
             }

@@ -21,6 +21,12 @@ impl Field {
                 *self.covered.lock().unwrap() = self.stays_covered;
                 json!(true)
             }
+            "input" if args["type"] == "focusField" => {
+                if focus != 99 {
+                    *self.focus.lock().unwrap() = args["id"].as_u64().unwrap() as u32;
+                }
+                json!(true)
+            }
             "input" if args["type"] == "refocus" => {
                 assert_eq!(args["id"], 1);
                 *self.focus.lock().unwrap() = 1;
@@ -95,5 +101,41 @@ fn covered_or_redirected_fields_never_receive_text() {
                 .count(),
             1
         );
+    }
+}
+
+#[test]
+fn direct_targets_move_focus_without_clicking_and_reject_redirects() {
+    for focus in [1, 99] {
+        let (mut page, log) = Scripted::new(true);
+        page.field = Some(Field {
+            covered: Mutex::new(false),
+            stays_covered: false,
+            focus: Mutex::new(focus),
+        });
+        let mut tab = tab_on(page);
+        tab.observe(false).unwrap();
+        let mut a = Action::new(
+            "t",
+            Kind::Type {
+                text: "Oak".into(),
+                secret: false,
+                vault: None,
+            },
+        );
+        a.target = Some(crate::action::Target {
+            id: 2,
+            role: "textbox".into(),
+            name: "City".into(),
+            ..Default::default()
+        });
+        let result = tab.act(&[a]).unwrap();
+        let events = log.lock().unwrap();
+        assert_eq!(result[0].ok, focus == 1, "{events:?}");
+        assert_eq!(
+            events.iter().filter(|s| s.contains("input Text")).count(),
+            usize::from(focus == 1)
+        );
+        assert!(!events.iter().any(|s| s.contains("Pressed")));
     }
 }

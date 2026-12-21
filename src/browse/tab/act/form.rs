@@ -74,6 +74,42 @@ impl Tab {
         }
     }
 
+    // A type carrying its own target can be the first action, or resume on a
+    // new look. It must never append to a different field that kept focus.
+    pub(super) fn direct_field(&self, action: &Action, state: Value) -> Result<Value, String> {
+        let Some(t) = action.target.as_ref() else {
+            return Ok(state);
+        };
+        if !matches!(t.role.as_str(), "textbox" | "searchbox" | "spinbutton") {
+            return Ok(state);
+        }
+        self.ensure_current_field(&state)?;
+        let expected = u64::from(t.id);
+        if expected == 0 || action.scroll_to.is_some() {
+            return Err("No live input target. Look again before typing.".into());
+        }
+        if state["focusId"].as_u64() == Some(expected) {
+            return Ok(state);
+        }
+        let (x, y) = self.field_point(action, (-1., -1.))?;
+        self.ensure_current_field(&self.measured()?)?;
+        let focused = self.page.script(
+            PageId::Run,
+            "input",
+            json!({
+                "type":"focusField","id":t.id,"role":t.role,"name":t.name,"x":x,"y":y
+            }),
+        )?;
+        let state = self.measured()?;
+        self.ensure_current_field(&state)?;
+        if focused != true || state["focusId"].as_u64() != Some(expected) {
+            return Err(
+                "The named field is not empty or did not take focus. No text was sent.".into(),
+            );
+        }
+        Ok(state)
+    }
+
     pub(super) fn check_field(&self, click: &Action, mut state: Value) -> Result<Value, String> {
         let Some(target) = click.target.as_ref() else {
             return Ok(state);

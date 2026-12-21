@@ -224,3 +224,37 @@ test('repairing lost focus requires the same visible named input and never inser
     assert.equal(calls, 1);
     assert.equal(field.value, 'unchanged');
 });
+
+test('direct field focus moves to an empty named box only and checks focus after page handlers', () => {
+    const first = {localName: 'input', value: 'River'};
+    const document = {activeElement: first};
+    const window = {document};
+    const field = {
+        ownerDocument: document, localName: 'input', type: 'text', isConnected: true, value: '',
+        getAttribute: key => key === 'aria-label' ? 'Destination' : null,
+        getRootNode: () => document, matches: () => false,
+        focus() { document.activeElement = this; },
+    };
+    const run = runInNewContext(`(${script})`, {document, window, sidNodes: [null, first, field]});
+    const request = {type: 'focusField', id: 2, name: 'Destination', role: 'textbox', x: 15, y: 20};
+    document.elementFromPoint = () => first;
+    assert.equal(run('input', request), false);
+    document.elementFromPoint = () => field;
+    field.value = 'already present';
+    assert.equal(run('input', request), false);
+    field.value = '';
+    assert.equal(run('input', request), true);
+    assert.equal(first.value, 'River');
+    assert.equal(document.activeElement, field);
+    field.focus = () => { document.activeElement = first; };
+    assert.equal(run('input', request), false);
+});
+
+test('a visible option label wins over a different option’s internal value', () => {
+    const options = ['3','4'].map((label, index) => ({index, label, value: String(index+4), matches: () => false}));
+    const select = element('select', {options});
+    const run = runInNewContext(`(${script})`, {document: {activeElement: select}, ...events});
+    assert.equal(run('choose', '4'), '4');
+    assert.equal(select.selectedIndex, 1);
+    assert.deepEqual(select.seen, ['input', 'change']);
+});

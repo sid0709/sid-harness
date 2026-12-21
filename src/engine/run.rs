@@ -4,6 +4,7 @@
 mod control;
 mod drafts;
 mod finish;
+mod forms;
 mod keyed;
 mod look;
 mod misfiled;
@@ -305,8 +306,8 @@ impl std::error::Error for StepError {}
 pub struct Agent {
     pub(crate) config: Config,
     pub(crate) model: Arc<dyn Model + Send + Sync>,
-    /// The model that solves a human check when one is on the page in Auto mode with its
-    /// verification skill on (`with_captcha_model`); the driving model takes the step when it fails.
+    /// The model that reads CAPTCHA pictures for the run (`with_captcha_model`), when the driving
+    /// model asks with the `captcha` action.
     pub(crate) captcha: Option<Arc<dyn Model + Send + Sync>>,
     /// The model that writes the handoff summary of what a fold takes away, when it is not the
     /// driving model (`with_summarizer`). Shared with the thread that writes it ahead.
@@ -352,8 +353,8 @@ impl Agent {
         self
     }
 
-    /// Wires in the model that handles a human check (a CAPTCHA picture, box or picture challenge)
-    /// when a verification skill is on in Auto mode, instead of the driving model.
+    /// Wires in the model that reads CAPTCHA pictures (the characters of an image, or what its
+    /// pictures show) for the run's `captcha` action.
     pub fn with_captcha_model(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
         self.captcha = Some(Arc::from(model));
         self
