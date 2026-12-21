@@ -84,10 +84,11 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// The run's browser on `page`, at `pace`, telling the person what it does by `teller`.
+    /// The run's browser on `page`, at `pace`, telling the person what it does by `teller`. The frames of other sites
+    /// the platform reads on the page are joined to its map (`frames.rs`).
     pub fn new(page: Box<dyn Page>, pace: Pace, teller: Teller) -> Self {
         Self {
-            page,
+            page: Box::new(super::frames::Framed::new(page)),
             pace,
             teller,
             look: Look::new(),

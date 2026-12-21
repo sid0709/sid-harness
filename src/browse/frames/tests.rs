@@ -1,0 +1,246 @@
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use super::*;
+
+/// A page with the kind of form Apple's sign-up page has: a frame of another site, its document 496 by 394 at (102, 203)
+/// of a page at its top. What was asked of it, of the page or of the frame, is written down.
+struct Embedding {
+    asked: Arc<Mutex<Vec<String>>>,
+    /// Whether the platform reads the frame at all.
+    reads_frames: bool,
+    /// The size of the frame's document, as its own script measures it.
+    frame_size: (u32, u32),
+    /// Whether the page passed the keyboard on to the frame.
+    focus_in_frame: bool,
+}
+
+impl Embedding {
+    fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true }, asked)
+    }
+
+    fn note(&self, what: String) {
+        self.asked.lock().unwrap().push(what);
+    }
+}
+
+fn page_map() -> Value {
+    json!({
+        "url": "https://account.example/create", "viewport": {"width": 1200, "height": 800, "scrollX": 0, "scrollY": 0},
+        "page": {"nodes": [
+            {"id": 1, "role": "heading", "name": "Create Your Account", "x": 100, "y": 120, "w": 400, "h": 40, "depth": 0, "frame": 0},
+            {"id": 2, "role": "frame", "name": "", "x": 100, "y": 200, "w": 500, "h": 400, "depth": 0, "frame": 0,
+             "sealed": {"dx": 2, "dy": 3, "w": 496, "h": 394, "src": "https://signin.example/widget?app=1"}},
+            {"id": 3, "role": "link", "name": "Privacy", "x": 100, "y": 700, "w": 60, "h": 20, "depth": 0, "frame": 0}
+        ]},
+        "required": [],
+        "focus": {"tag": "iframe", "label": ""}
+    })
+}
+
+impl Page for Embedding {
+    fn frame(&self, _page: PageId) -> Result<Frame, PageError> {
+        Ok(Frame::default())
+    }
+
+    fn ready(&self, _page: PageId) -> Result<(), PageError> {
+        Ok(())
+    }
+
+    fn script(&self, _page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
+        self.note(format!("page {operation} {args}"));
+        Ok(match operation {
+            "snapshot" => page_map(),
+            "measure" => json!({"url": "https://account.example/create", "editable": true, "secretField": false,
+                "focusBox": {"x": 100, "y": 200, "w": 500, "h": 400}, "sealedFocus": self.focus_in_frame}),
+            "frame_box" => json!({"x": 102, "y": 203, "w": 496, "h": 394, "vw": 1200, "vh": 800}),
+            "choose" => Value::Null,
+            "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
+            _ => json!(true),
+        })
+    }
+
+    fn frames(&self, _page: PageId) -> Result<Vec<ChildFrame>, PageError> {
+        Ok(if self.reads_frames {
+            vec![ChildFrame { id: "F1".into(), url: "https://signin.example/widget?app=1".into() }]
+        } else {
+            Vec::new()
+        })
+    }
+
+    fn frame_script(&self, _page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
+        self.note(format!("{frame} {operation} {args}"));
+        let (width, height) = self.frame_size;
+        Ok(match operation {
+            "snapshot" => json!({
+                "url": "https://signin.example/widget?app=1", "hasFocus": true,
+                "viewport": {"width": width, "height": height, "scrollX": 0, "scrollY": 0},
+                "page": {"nodes": [
+                    {"id": 1, "role": "textbox", "name": "First Name", "x": 20, "y": 30, "w": 200, "h": 40, "depth": 0, "frame": 0},
+                    {"id": 2, "role": "combobox", "name": "Month", "x": 20, "y": 100, "w": 120, "h": 40, "depth": 0, "frame": 0},
+                    {"id": 3, "role": "option", "name": "January", "x": 20, "y": 100, "w": 0, "h": 0, "depth": 1, "frame": 0},
+                    {"id": 4, "role": "text", "name": "Out of the frame's box", "x": 20, "y": 900, "w": 100, "h": 20, "depth": 0, "frame": 0}
+                ]},
+                "required": [{"label": "First Name", "answered": false, "y": 30}],
+                "focus": {"tag": "select", "label": "Month", "options": ["January"], "x": 20, "y": 100, "w": 120, "h": 40}
+            }),
+            "measure" => json!({"hasFocus": true, "editable": false, "secretField": false,
+                "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40}}),
+            "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
+            "choose" => json!("January"),
+            "read" => json!("Month"),
+            _ => json!(true),
+        })
+    }
+
+    fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
+        Err(PageError::new("no picture"))
+    }
+
+    fn real_input(&self) -> bool {
+        true
+    }
+
+    fn input(&self, _input: Input) -> Result<(), PageError> {
+        Ok(())
+    }
+
+    fn navigate(&self, _to: Navigation) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn tab_state(&self) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn tabs(&self) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn open_research(&self, _urls: Vec<String>) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn close_research(&self) {}
+
+    fn files(&self, _ask: FileAsk) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn session_fetch(&self, _request: SessionFetch) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn session_cookies(&self, _address: &str) -> Result<Value, PageError> {
+        Ok(Value::Null)
+    }
+
+    fn looked(&self) {}
+}
+
+fn ids(map: &Value) -> Vec<u64> {
+    map["page"]["nodes"].as_array().unwrap().iter().map(|node| node["id"].as_u64().unwrap()).collect()
+}
+
+fn node(map: &Value, id: u64) -> Value {
+    map["page"]["nodes"].as_array().unwrap().iter().find(|node| node["id"] == id).cloned().unwrap()
+}
+
+#[test]
+fn a_form_in_another_sites_frame_is_on_the_map_under_its_frame_numbered_after_the_page() {
+    let (page, _) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    // Under the frame element, in the page's order; the text below the frame's box is cut.
+    assert_eq!(ids(&map), [1, 2, 4, 5, 6, 3]);
+    let first = node(&map, 4);
+    assert_eq!((first["name"].as_str(), first["x"].as_f64(), first["y"].as_f64()), (Some("First Name"), Some(122.0), Some(233.0)));
+    assert_eq!((first["depth"].as_u64(), first["frame"].as_u64()), (Some(1), Some(1)));
+    assert_eq!(node(&map, 6)["depth"].as_u64(), Some(2));
+    assert_eq!(map["required"][0]["y"].as_f64(), Some(233.0));
+    assert_eq!((map["focus"]["tag"].as_str(), map["focus"]["y"].as_f64()), (Some("select"), Some(303.0)));
+}
+
+#[test]
+fn a_node_of_the_frame_is_found_by_its_own_script_and_pointed_at_where_the_frame_is() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    let point = framed.script(PageId::Run, "target", json!([5, true])).unwrap();
+    assert_eq!((point["x"].as_f64(), point["y"].as_f64()), (Some(182.0), Some(323.0)));
+    assert!(asked.lock().unwrap().contains(&"F1 target [2,true]".to_owned()));
+    // The page's own nodes are still the page's.
+    let heading = framed.script(PageId::Run, "target", json!([1, true])).unwrap();
+    assert_eq!(heading["y"].as_f64(), Some(140.0));
+}
+
+#[test]
+fn choose_reaches_the_dropdown_that_has_the_keyboard_in_the_frame() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(framed.script(PageId::Run, "choose", json!("January")).unwrap(), json!("January"));
+    assert!(asked.lock().unwrap().contains(&"F1 choose \"January\"".to_owned()));
+}
+
+#[test]
+fn what_the_page_measures_names_the_control_that_has_the_keyboard_in_the_frame() {
+    let (page, _) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    let state = framed.script(PageId::Run, "measure", Value::Null).unwrap();
+    assert_eq!(state["editable"], json!(false));
+    assert_eq!(state["focusBox"], json!({"x": 122.0, "y": 303.0, "w": 120, "h": 40}));
+    assert_eq!(state["url"], json!("https://account.example/create"));
+}
+
+#[test]
+fn read_and_scroll_go_to_the_frame_with_the_nodes_own_number() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(framed.script(PageId::Run, "read", json!(5)).unwrap(), json!("Month"));
+    framed.script(PageId::Run, "scroll", json!([0, 0, true, 4])).unwrap();
+    let asked = asked.lock().unwrap();
+    assert!(asked.contains(&"F1 read 2".to_owned()), "{asked:?}");
+    assert!(asked.contains(&"F1 scroll [0,0,true,1]".to_owned()), "{asked:?}");
+}
+
+#[test]
+fn a_page_with_no_frame_of_another_site_is_asked_as_it_came() {
+    let (mut page, asked) = Embedding::new();
+    page.reads_frames = false;
+    page.focus_in_frame = false;
+    let framed = Framed::new(Box::new(page));
+    let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(map, page_map());
+    framed.script(PageId::Run, "read", json!(5)).unwrap();
+    assert_eq!(framed.script(PageId::Run, "choose", json!("January")).unwrap(), Value::Null);
+    assert!(asked.lock().unwrap().iter().all(|asked| asked.starts_with("page ")));
+}
+
+#[test]
+fn a_frame_that_fits_no_frame_element_of_the_page_is_left_out() {
+    let (mut page, _) = Embedding::new();
+    page.frame_size = (300, 150);
+    let framed = Framed::new(Box::new(page));
+    let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    assert_eq!(ids(&map), [1, 2, 3]);
+    assert!(framed.holder(PageId::Run, 5).is_none());
+}
+
+#[test]
+fn a_file_control_in_the_frame_is_not_handed_to_the_page() {
+    let (page, _) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    let ask = FileAsk::Control { node: 4, role: "button".into(), name: "Upload".into() };
+    assert!(framed.files(ask).is_err());
+}

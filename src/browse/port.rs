@@ -170,6 +170,16 @@ pub struct SitePage {
     pub timeout_ms: u64,
 }
 
+/// A frame of the page that shows another site's document, which Chromium keeps in a process of its own: the page
+/// script of the main frame cannot enter it, and the platform runs the script there instead (`Page::frame_script`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChildFrame {
+    /// The platform's name for the frame, which `Page::frame_script` takes.
+    pub id: String,
+    /// The address of the frame's document, as the platform last heard it.
+    pub url: String,
+}
+
 /// The platform's page: one thing at a time, each answered or refused in its own words. Its answers that are no
 /// type of the harness's (the tab's state, the run's tabs) are the JSON the platform's window gives.
 pub trait Page: Send + Sync {
@@ -209,6 +219,17 @@ pub trait Page: Send + Sync {
     fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
         let _ = call;
         Err(PageError::new("This browser keeps no page of a site out of sight for a skill: use the site's own pages instead."))
+    }
+    /// The page's frames of other sites that the page script is ready in (`ready` makes it so in each). A platform that
+    /// runs the script in every frame from the main one has none.
+    fn frames(&self, page: PageId) -> Result<Vec<ChildFrame>, PageError> {
+        let _ = page;
+        Ok(Vec::new())
+    }
+    /// Runs the page script's `operation` in one of `frames`, as `script` runs it in the main frame.
+    fn frame_script(&self, page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
+        let _ = (page, frame, operation, args);
+        Err(PageError::new("This browser runs the page script in the main frame only."))
     }
     /// Tells the platform a look was taken, which it shows the person.
     fn looked(&self);
