@@ -174,9 +174,11 @@ impl Framed {
     fn target(&self, page: PageId, part: &Part, local: u32, reveal: bool) -> Result<Value, PageError> {
         let mut found = self.inner.frame_script(page, &part.frame, "target", json!([local, reveal]))?;
         let (Some(x), Some(y)) = (found["x"].as_f64(), found["y"].as_f64()) else {
+            crate::words::diagnostic("frames", &format!("frame {} gives node {local} no point: {found}", part.frame));
             return Ok(found);
         };
         let Some(mut placed) = self.placed(page, part) else {
+            crate::words::diagnostic("frames", &format!("frame {} has no place for node {local} (host {})", part.frame, part.host));
             return Ok(covered(found));
         };
         if reveal && !(0.0..placed.vh).contains(&(placed.y + y)) {
@@ -193,6 +195,7 @@ impl Framed {
             && py >= placed.y.max(0.0)
             && py < (placed.y + placed.h).min(placed.vh);
         if !shown {
+            crate::words::diagnostic("frames", &format!("node {local} of frame {} at {px:.0},{py:.0} is off {placed:?}", part.frame));
             return Ok(covered(found));
         }
         found["x"] = json!(px);
