@@ -7,6 +7,7 @@
 //! them, or on the control that has the keyboard there, to the frame that holds it. Every other ask goes to the
 //! platform as it came.
 
+mod place;
 #[cfg(test)]
 mod tests;
 
@@ -118,13 +119,6 @@ impl Framed {
         map
     }
 
-    /// Where the frame's document is on the screen now.
-    fn placed(&self, page: PageId, part: &Part) -> Option<Placed> {
-        let found = self.inner.script(page, "frame_box", json!(part.host)).ok()?;
-        let number = |key: &str| found[key].as_f64().filter(|n| n.is_finite());
-        Some(Placed { x: number("x")?, y: number("y")?, w: number("w")?, h: number("h")?, vw: number("vw")?, vh: number("vh")? })
-    }
-
     /// The frame of another site that has the keyboard, when the page passed it on to one (`sealedFocus` in what it
     /// measured), with what the page script measured there: the one whose document has the focus, else the one with a
     /// control that holds it (a window behind another app has the focus in none). Every frame the platform lists is
@@ -166,41 +160,6 @@ impl Framed {
             }
         }
         Ok(state)
-    }
-
-    /// Where a node of a joined frame is to be clicked, on the screen: the frame's script finds it in the frame's
-    /// document, and the point is moved by where the frame is. A frame taller than the screen holds nodes its own
-    /// script sees as shown that the screen does not: the page is scrolled to them when they are to be revealed.
-    fn target(&self, page: PageId, part: &Part, local: u32, reveal: bool) -> Result<Value, PageError> {
-        let mut found = self.inner.frame_script(page, &part.frame, "target", json!([local, reveal]))?;
-        let (Some(x), Some(y)) = (found["x"].as_f64(), found["y"].as_f64()) else {
-            crate::words::diagnostic("frames", &format!("frame {} gives node {local} no point: {found}", part.frame));
-            return Ok(found);
-        };
-        let Some(mut placed) = self.placed(page, part) else {
-            crate::words::diagnostic("frames", &format!("frame {} has no place for node {local} (host {})", part.frame, part.host));
-            return Ok(covered(found));
-        };
-        if reveal && !(0.0..placed.vh).contains(&(placed.y + y)) {
-            let by = placed.y + y - placed.vh / 2.0;
-            if self.inner.script(page, "scroll", json!([0.0, by, false, Value::Null])).is_ok()
-                && let Some(moved) = self.placed(page, part)
-            {
-                placed = moved;
-            }
-        }
-        let (px, py) = (placed.x + x, placed.y + y);
-        let shown = px >= placed.x.max(0.0)
-            && px < (placed.x + placed.w).min(placed.vw)
-            && py >= placed.y.max(0.0)
-            && py < (placed.y + placed.h).min(placed.vh);
-        if !shown {
-            crate::words::diagnostic("frames", &format!("node {local} of frame {} at {px:.0},{py:.0} is off {placed:?}", part.frame));
-            return Ok(covered(found));
-        }
-        found["x"] = json!(px);
-        found["y"] = json!(py);
-        Ok(found)
     }
 
     /// Chooses an option of the dropdown that has the keyboard: the page's own, else the one in the frame of another
@@ -421,6 +380,8 @@ impl Page for Framed {
                 let id = number(&args["id"]);
                 self.on_node(page, operation, args, id, |args, local| args["id"] = json!(local))
             }
+            // One clicked by its place is asked of the frame under the point when the page has none there (`place.rs`).
+            "input" if args["type"] == "dropdown" && args["x"].is_number() => self.dropdown_at(page, args),
             _ => self.inner.script(page, operation, args),
         }
     }

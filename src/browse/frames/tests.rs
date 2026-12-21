@@ -184,6 +184,19 @@ fn a_node_of_the_frame_is_found_by_its_own_script_and_pointed_at_where_the_frame
 }
 
 #[test]
+fn a_dropdown_asked_for_at_a_point_of_the_frame_is_asked_of_the_frame_at_the_point_inside_it() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    framed.script(PageId::Run, "input", json!({"type": "dropdown", "x": 182, "y": 323})).unwrap();
+    assert!(asked.lock().unwrap().contains(&r#"F1 input {"type":"dropdown","x":80.0,"y":120.0}"#.to_owned()));
+    // A point off the frame stays the page's.
+    asked.lock().unwrap().clear();
+    framed.script(PageId::Run, "input", json!({"type": "dropdown", "x": 50, "y": 50})).unwrap();
+    assert!(!asked.lock().unwrap().iter().any(|line| line.starts_with("F1 ")));
+}
+
+#[test]
 fn choose_reaches_the_dropdown_that_has_the_keyboard_in_the_frame() {
     let (page, asked) = Embedding::new();
     let framed = Framed::new(Box::new(page));
