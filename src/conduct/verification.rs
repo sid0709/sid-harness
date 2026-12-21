@@ -87,6 +87,7 @@ impl Watch {
         let Some(handle) = agent.session(id) else {
             return Err("Session ended.".into());
         };
+        let _waiting = crate::ending::waiting(message);
         let auto = {
             let s = handle.lock().unwrap();
             s.task.autonomy == Autonomy::Auto
