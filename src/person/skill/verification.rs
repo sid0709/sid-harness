@@ -10,6 +10,11 @@ pub(crate) enum Check {
     Passed,
 }
 
+/// Whether this skill name is one of the human-check handlers.
+pub(crate) fn handles(name: &str) -> bool {
+    matches!(name, CAPTCHA | HCAPTCHA | TURNSTILE)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Verification {
     pub skill: &'static str,
@@ -111,6 +116,10 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
                 Check::Interactive
             },
         )
+    } else if (hcaptcha || recaptcha) && waiting && !verify && !passed && !cloudflare {
+        // An explicitly running, managed verification can finish on its own.
+        // A provider badge alone is still not a reason to pause the plan.
+        (if hcaptcha { HCAPTCHA } else { CAPTCHA }, Check::Checking)
     } else if hcaptcha && (verify || passed) {
         (
             HCAPTCHA,

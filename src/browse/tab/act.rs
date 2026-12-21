@@ -2,7 +2,9 @@
 //! (scrolling, reading, choosing, pasting), what the browser does (going to a page, back, forward, finding), a session
 //! script, and the run's tabs. Moved from Sid's desktop browser (`browser/actions.rs`) as it was.
 
+mod form;
 mod port;
+use form::FieldStep;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +21,8 @@ use crate::{
     ports::{Browser, Error, ErrorKind},
     words::t,
 };
+
+const COVERED: &str = "The control is covered on the live page. Scroll to uncover it or use a different control.";
 
 impl Tab {
     pub(super) fn scroll(
@@ -109,7 +113,7 @@ impl Tab {
                             "The link is covered on the live page. Its verified destination is {href:?}. If the task only needs to read that page, open this address directly. Otherwise uncover the control first."
                         ));
                     }
-                    return Err("The control is covered on the live page. Scroll to uncover it or use a different control.".into());
+                    return Err(COVERED.into());
                 }
             }
             // "seen" entries come from a picture and have no live DOM node.
@@ -120,16 +124,14 @@ impl Tab {
         self.in_viewport(fallback.0, fallback.1)
     }
 
-    pub(super) fn click(
-        &mut self,
-        point: (f64, f64),
-        button: &str,
-        clicks: u8,
-        mods: u8,
-    ) -> Result<(), String> {
+    pub(super) fn click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
         self.move_cursor(point.0, point.1, false);
         self.wait(Duration::from_millis(165))?;
         self.measured()?;
+        self.send_click(point, button, clicks, mods)
+    }
+
+    fn send_click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
         self.mouse("mouseMoved", point, "none", 0, 0, mods)?;
         let held = if button == "right" { 2 } else { 1 };
         for count in 1..=clicks {
@@ -140,7 +142,7 @@ impl Tab {
         Ok(())
     }
 
-    fn act_one(&mut self, action: &Action) -> Result<String, String> {
+    fn act_one(&mut self, action: &Action, field: FieldStep<'_>) -> Result<String, String> {
         if action.kind.is_tab() {
             if !self.tabs {
                 return Err("Tab actions are unavailable in this run.".into());
@@ -260,6 +262,10 @@ impl Tab {
         }
         self.look.ready_to_act()?;
         let state = self.measured()?;
+        let state = match field {
+            FieldStep::Type(click) => self.check_field(click, state)?,
+            _ => state,
+        };
         if action.point().is_some()
             && action.target.is_none()
             && action.scroll_to.is_none()
@@ -286,6 +292,10 @@ impl Tab {
             | Kind::DoubleClick { x, y, modifiers }
             | Kind::TripleClick { x, y, modifiers }
             | Kind::RightClick { x, y, modifiers } => {
+                if matches!(field, FieldStep::Click) {
+                    self.click_field(action, (*x, *y))?;
+                    return Ok(String::new());
+                }
                 let point = self.point(action, (*x, *y))?;
                 let (button, clicks) = match action.kind {
                     Kind::RightClick { .. } => ("right", 1),
@@ -293,7 +303,11 @@ impl Tab {
                     Kind::TripleClick { .. } => ("left", 3),
                     _ => ("left", 1),
                 };
-                self.click(point, button, clicks, crate::browse::modifiers(modifiers))?;
+                // A native dropdown takes the keyboard without its list (`dropdown.rs`).
+                let plain = (button, clicks) == ("left", 1) && modifiers.is_empty();
+                if !(plain && self.focus_dropdown(action, point)?) {
+                    self.click(point, button, clicks, crate::browse::modifiers(modifiers))?;
+                }
             }
             Kind::Hover { x, y, modifiers } => {
                 let point = self.point(action, (*x, *y))?;
@@ -379,6 +393,7 @@ impl Tab {
             }
             Kind::Key { keys } => {
                 for chord in keys.split_whitespace() {
+                    self.dropdown_key(chord)?;
                     self.input(Input::Key {
                         chord: chord.to_owned(),
                     })?;
@@ -430,6 +445,8 @@ impl Tab {
                 });
             }
             Kind::Choose { option, .. } => {
+                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
+                self.focus_chosen(action);
                 let result = self.page.script(PageId::Run, "choose", json!(option))?;
                 return result.as_str().map(str::to_owned).ok_or_else(|| "The focused native menu did not contain that option. For a custom menu, open it and click the option.".into());
             }

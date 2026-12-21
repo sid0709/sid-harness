@@ -81,8 +81,10 @@ pub fn run(
                 browser.hide_cursor();
                 journey.waiting = Some(error.message.clone());
                 let waiting = Instant::now();
+                let held = crate::ending::waiting(&error.message);
                 browser.tell(Told::Paused(error.message));
                 let command = commands.recv().map_err(|_| "Stopped.".to_owned())?;
+                drop(held);
                 agent.timed(id, "observe.paused", waiting, None);
                 retried = false;
                 journey.waiting = None;
@@ -130,6 +132,7 @@ pub fn run(
             }
         };
         browser.check()?;
+        super::verification::resumed(browser, journey, &step);
         // A scheduled run has a number of tokens to use, summed over its steps.
         if let Some(left) = &mut journey.tokens_left {
             // Step usage is cumulative, including parallel readers.
@@ -228,12 +231,14 @@ pub fn run(
             browser.release_pickers();
             browser.hide_cursor();
             journey.waiting = Some(step.message.clone());
+            let held = crate::ending::waiting(&step.message);
             browser.tell(Told::Awaiting(question.clone()));
             let command = match commands.recv_timeout(ANSWER_WAIT) {
                 Ok(command) => Some(command),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return Err("Stopped.".into()),
             };
+            drop(held);
             journey.waiting = None;
             browser.tell(Told::Resumed);
             match command {
@@ -262,8 +267,9 @@ pub fn run(
                 .filter(|text| !text.is_empty())
                 .unwrap_or_else(|| step.message.clone());
             journey.waiting = Some(message.clone());
-            if step.hand.as_ref().is_some_and(|stop| stop.reason == StopReason::Captcha) {
-                let command = verification.wait(agent, id, browser, commands, &message)?;
+            // The person's hand on the page: watched until it is done (`verification.rs`).
+            if step.hand.is_some() {
+                let command = verification.wait(agent, id, browser, commands, &message, journey)?;
                 journey.waiting = None;
                 if let Some(command) = command {
                     apply(agent, id, command, &mut asked, tools, browser, journey)?;
@@ -276,6 +282,7 @@ pub fn run(
             if stopped && !journey.keeps_memories {
                 offer(agent, id, browser, &mut offered);
             }
+            let held = crate::ending::waiting(&message);
             browser.tell(Told::Paused(message));
             if let Some(question) = stopped_on_fact(&step) {
                 browser.tell(Told::Fact(question));
@@ -292,6 +299,7 @@ pub fn run(
                     command => break command,
                 }
             };
+            drop(held);
             journey.waiting = None;
             browser.tell(Told::Resumed);
             if stopped {

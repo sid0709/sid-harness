@@ -74,6 +74,8 @@
             pageWidth: document.scrollingElement?.scrollWidth || innerWidth,
             pageHeight: document.scrollingElement?.scrollHeight || innerHeight,
         },
+        // Identity only. The actual contents of the focused input never travel with a measurement.
+        focusId: Math.max(0, (globalThis.sidNodes || []).indexOf(active())),
         editable: editable(active()),
         offscreenEditor: (() => {
             const el = active();
@@ -86,12 +88,14 @@
         // Where the focused control is on the screen: what a private value typed into it is painted over at, in the
         // pictures the model is given.
         focusBox: (() => { const el = active(); return el?.getBoundingClientRect ? box(el) : null; })(),
+        ...frames("focus", active(), {tag}),
         load: { drawn: !!document.body && document.readyState !== "loading", idle: document.readyState === "complete" },
     });
 
     if (operation === "measure") return measure();
     // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function).
-    if (operation === "input") return input(args, {active, tag, role});
+    if (operation === "input") return input(args, {active, tag, role, label, editable, secretField});
+    if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);
         let cursor = globalThis.sidCursor;
@@ -104,31 +108,46 @@
             cursor.setAttribute("aria-hidden", "true");
             for (const [name, value] of Object.entries({
                 all: "initial", position: "fixed", left: "0", top: "0", "z-index": "2147483647",
-                "pointer-events": "none", width: "28px", height: "30px",
+                "pointer-events": "none", width: "40px", height: "40px",
                 transition: "transform 160ms cubic-bezier(.2,.75,.35,1)",
             })) cursor.style.setProperty(name, value, "important");
-            // Construct the drawing as DOM nodes so it also works under Trusted Types.
+            // Sid's cursor: a dark rounded arrow in a purple-to-blue glow, its tip at (9, 9), the drawing of Sid's
+            // `agent-cursor.svg`. Constructed as DOM nodes so it also works under Trusted Types.
             const shadow = cursor.attachShadow({mode: "closed"});
-            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            svg.setAttribute("viewBox", "0 0 28 30");
-            svg.style.cssText = "width:28px;height:30px;overflow:visible;filter:drop-shadow(0 2px 3px #18245880)";
-            function path(data, fill, stroke, width) {
-                const shape = document.createElementNS(svg.namespaceURI, "path");
-                shape.setAttribute("d", data);
-                shape.setAttribute("fill", fill);
-                shape.setAttribute("stroke", stroke);
-                shape.setAttribute("stroke-width", width);
-                shape.setAttribute("stroke-linejoin", "round");
-                svg.append(shape);
-                return shape;
-            }
-            globalThis.sidCursorRing = path("M 2,-8 a 10,10 0 1 0 0,20 a 10,10 0 1 0 0,-20", "none", "#547dff", "2");
-            globalThis.sidCursorRing.style.opacity = "0";
-            path("M2 2L4 24L10 17L16 27L21 24L15 14L24 13Z", "#3d6cf5", "#fff", "1.8");
-            shadow.append(svg);
+            const make = (tag, attributes, ...children) => {
+                const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+                for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+                node.append(...children);
+                return node;
+            };
+            const shape = "M9 13.02C8.31 10.64 10.06 8.1 12.51 8.68L27.04 14.12C29.87 15.23 30.03 19.57 26.59 20.31"
+                + "C23.48 20.94 20.78 21.89 19.3 25.69C18.09 29.18 14.65 29.23 13.91 27.02Z";
+            globalThis.sidCursorRing = make("circle", {
+                cx: "9", cy: "9", r: "11", fill: "none", stroke: "#9f94f7", "stroke-width": "2", opacity: "0",
+            });
+            shadow.append(make("svg", {viewBox: "0 0 40 40", width: "40", height: "40", style: "overflow:visible"},
+                make("defs", {},
+                    make("linearGradient", {id: "glow", x1: "8", y1: "24", x2: "32", y2: "14", gradientUnits: "userSpaceOnUse"},
+                        make("stop", {offset: "0", "stop-color": "#b86af2"}),
+                        make("stop", {offset: "0.5", "stop-color": "#9f94f7"}),
+                        make("stop", {offset: "1", "stop-color": "#79b6fa"})),
+                    make("filter", {id: "soft", x: "-50%", y: "-50%", width: "200%", height: "200%"},
+                        make("feGaussianBlur", {stdDeviation: "3"})),
+                    make("filter", {id: "rim", x: "-20%", y: "-20%", width: "140%", height: "140%"},
+                        make("feGaussianBlur", {stdDeviation: "0.45"}))),
+                globalThis.sidCursorRing,
+                make("path", {
+                    d: shape, fill: "url(#glow)", stroke: "url(#glow)", "stroke-width": "8",
+                    "stroke-linejoin": "round", filter: "url(#soft)",
+                }),
+                make("path", {
+                    d: shape, fill: "none", stroke: "#7d5ce0", "stroke-width": "1.2",
+                    "stroke-linejoin": "round", filter: "url(#rim)", opacity: "0.8",
+                }),
+                make("path", {d: shape, fill: "#262833"})));
         }
         const [x, y, click] = args;
-        cursor.style.setProperty("transform", `translate(${x - 2}px,${y - 2}px)`, "important");
+        cursor.style.setProperty("transform", `translate(${x - 9}px,${y - 9}px)`, "important");
         if (!cursor.isConnected) document.documentElement?.append(cursor);
         if (click && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
             globalThis.sidCursorRing.animate([{opacity: 0.95}, {opacity: 0}], {duration: 350});
@@ -138,6 +157,7 @@
     }
 
     const refs = globalThis.sidNodes || [];
+    if (operation === "frame_box") return frames(operation, args, {tag, box, refs});
     if (operation === "paste") {
         // `html`, `pieces` and `tables` are the Markdown of `text` as the host read it: what the editor is given, and the words of each
         // block and the cells of each table it must show after it. With `find`, the words are looked for in the page's fields and
@@ -434,6 +454,7 @@
                 states, value: fieldValue, kind,
                 href: tag(el) === "a" && /^https?:/.test(el.href) ? el.href : "",
                 ...(pane ? {scroll: {top: el.scrollTop, view: el.clientHeight, height: el.scrollHeight, label: clean(el.getAttribute("aria-label"))}} : {}),
+                ...frames("sealed", el, {tag}),
             });
             if (states.includes("required") && !states.includes("disabled") && name) {
                 const manual = kind === "password" || kind === "file";

@@ -224,9 +224,8 @@ impl Agent {
 
     /// Runs the next batch of the model's plan if the screen shows what the model expected,
     /// without calling the model. `None` means the model must look instead. `results` are the
-    /// results of every action sent since the model last looked. The decision model alone says whether the screen
-    /// shows it: what the page map holds of the controls the check names goes to it as evidence, and no word of the
-    /// map is compared with a word of the model's here. A screen the checker cannot confirm holds the plan back only
+    /// results of every action sent since the model last looked. Exact ordinary field batches and navigation
+    /// can be proved locally. A screen the checker cannot confirm holds the plan back only
     /// where the next batch cannot be taken back.
     pub(crate) fn continue_plan(&self, s: &mut Session, obs: &Observation, results: &[ActionResult], sig: &Signature, stale: u32) -> Option<Step> {
         if s.verify.is_empty() || !self.checks_on(s) {
@@ -245,7 +244,12 @@ impl Agent {
         let short_form = Check::parse(&expect).is_some() || Check::parse_combined(&expect).is_some();
         let mut pictured = false;
         let mut deferred = false;
-        let outcome = if verified_navigation(s, obs, &expect) && !next_cannot_be_taken_back(&s.plan) {
+        let local_fields = fields::exact(s, obs, &expect);
+        let outcome = if local_fields {
+            s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().into(),
+                reason: "the page confirmed every typed field exactly".into(), ..Default::default() });
+            Outcome::Continue
+        } else if verified_navigation(s, obs, &expect) && !next_cannot_be_taken_back(&s.plan) {
             s.last_check = Some(CheckTrace { expect: expect.clone(), matches: 1.0, outcome: Outcome::Continue.name().to_string(), reason: "the browser confirmed the loaded page's exact address".into(), ..Default::default() });
             Outcome::Continue
         } else if asked.unaskable {
@@ -307,6 +311,7 @@ impl Agent {
             serde_json::json!({
                 "outcome": outcome.name(),
                 "reason": match &outcome { Outcome::Look(reason) | Outcome::Unsure(reason) => reason.clone(), _ => String::new() },
+                "localFields": local_fields,
                 "deferred": deferred,
                 "picture": pictured,
                 "check": crate::ask::clip(&asked.words, 200),

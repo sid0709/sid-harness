@@ -19,9 +19,20 @@
 /// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
 /// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
 /// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
-/// with the script-event input of `page_input.js` it calls, put together here as `page_script.mjs` puts them together
-/// for their tests (`node --test`).
-pub const SCRIPT: &str = concat!("((input) => ", include_str!("page.js"), ")(", include_str!("page_input.js"), ")");
+/// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js` and the script page
+/// API of `page_eval.js` it calls, put together here as `page_script.mjs` puts them together for their tests
+/// (`node --test`).
+pub const SCRIPT: &str = concat!(
+    "((input, frames, evalPage) => ",
+    include_str!("page.js"),
+    ")(",
+    include_str!("page_input.js"),
+    ", ",
+    include_str!("page_frames.js"),
+    ", ",
+    include_str!("page_eval.js"),
+    ")"
+);
 
 mod panes;
 mod presentation;

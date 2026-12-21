@@ -38,6 +38,57 @@ impl crate::ports::Decider for ByPicture {
     }
 }
 
+/// A decider that answers each question as `map` lists it when it is shown text only and as `picture` lists it when it is
+/// shown a picture, and no to what its list leaves out.
+struct ByState {
+    map: &'static [(&'static str, f64)],
+    picture: &'static [(&'static str, f64)],
+}
+
+impl crate::ports::Decider for ByState {
+    fn decide(&self, decision: crate::ports::Decision) -> Result<crate::ports::Verdicts, crate::ports::Error> {
+        let pictures = decision.state.iter().filter(|part| matches!(part, Part::Image(_))).count();
+        let table = if pictures > 0 { self.picture } else { self.map };
+        let answers = decision
+            .questions
+            .keys()
+            .map(|key| {
+                let probability = table.iter().find(|(asked, _)| asked == key).map_or(0.0, |(_, probability)| *probability);
+                (key.clone(), crate::ports::Answer { probability: Some(probability), ..Default::default() })
+            })
+            .collect();
+        Ok(crate::ports::Verdicts { answers, ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "by-state"
+    }
+}
+
+#[test]
+fn what_covers_the_page_and_whether_it_loads_are_the_pictures_word_once_it_is_asked() {
+    // Apple's sign-up form in the debug relay's run of 2026-12-21 09:30: the map's checker took the form's image
+    // challenge further down the page for a wall, the picture saw nothing in the way.
+    let apple = ByState { map: &[(ASK_MATCHES, 1.0), (ASK_BLOCKED, 0.70)], picture: &[(ASK_MATCHES, 0.97), (ASK_BLOCKED, 0.01)] };
+    let t = Thresholds::default();
+    let expect = "the Last Name field shows Wang";
+    let (verdict, _, asked) = ask_screen(&apple, &t, "jpeg", Some("map"), "", expect, true, 0).unwrap();
+    assert!(asked, "the map did not settle it: the picture is asked");
+    assert_eq!((verdict.matches, verdict.blocked), (1.0, 0.01));
+    assert_eq!(judge(verdict, &t, 0), Outcome::Continue);
+    // A run with no picture to ask keeps the map's doubt.
+    let (verdict, _, asked) = ask_screen(&apple, &t, "jpeg", Some("map"), "", expect, false, 0).unwrap();
+    assert!(!asked);
+    assert!(matches!(judge(verdict, &t, 0), Outcome::Look(_)));
+    // A picture that sees a dialog over the page still says so, whatever the map holds.
+    let dialog = ByState { map: &[(ASK_MATCHES, 1.0), (ASK_BLOCKED, 0.30)], picture: &[(ASK_MATCHES, 0.95), (ASK_BLOCKED, 0.90)] };
+    let (verdict, _, _) = ask_screen(&dialog, &t, "jpeg", Some("map"), "", expect, true, 0).unwrap();
+    assert!(matches!(judge(verdict, &t, 0), Outcome::Look(_)), "{verdict:?}");
+    // A picture that shows the page still loading is waited for.
+    let loading = ByState { map: &[(ASK_MATCHES, 1.0), (ASK_BLOCKED, 0.21), (ASK_LOADING, 0.36)], picture: &[(ASK_MATCHES, 0.97), (ASK_BLOCKED, 0.12), (ASK_LOADING, 0.83)] };
+    let (verdict, _, _) = ask_screen(&loading, &t, "jpeg", Some("map"), "", expect, true, 0).unwrap();
+    assert_eq!(judge(verdict, &t, 0), Outcome::Wait);
+}
+
 /// A hybrid task: the model reads the page map, and the screenshot is there for what the map misses.
 fn hybrid() -> Task {
     let mut task = task();

@@ -8,6 +8,7 @@
 //! way, the driving model looks and decides. The driving model is the only one that ever plans
 //! or recovers: the checker only says yes or no.
 
+mod fields;
 mod plan;
 mod replay;
 
@@ -105,7 +106,7 @@ impl Outcome {
 
 /// Whether the page is blocked by something other than its content.
 fn blocked_question() -> Question {
-    Question::yes_no("Is the page blocked by something other than the content itself: a popup, dialog or overlay covering it, a CAPTCHA, a sign-in wall, or a page-level error such as 'something went wrong'? A small validation message beside a field does not count, and neither does a box asking for a code the person was sent (an emailed or texted verification code, even one worded 'to confirm you are a human'): entering it is the task, not a wall.")
+    Question::yes_no("Is the page blocked by something other than the content itself: a popup, dialog or overlay covering it, a CAPTCHA that covers the page or stands in its place, a sign-in wall, or a page-level error such as 'something went wrong'? A small validation message beside a field does not count, and neither does a box asking for a code the person was sent (an emailed or texted verification code, even one worded 'to confirm you are a human'): entering it is the task, not a wall. Nor does an image challenge that is one field of a form among its others, on the screen or further down the page: it covers nothing.")
 }
 
 /// Whether the page is still loading or changing.
@@ -168,9 +169,23 @@ fn ask_screen(decider: &(dyn Decider + Send + Sync), thresholds: &Thresholds, sc
             answered.usage.add(verdicts.usage);
             answered.latency += verdicts.latency;
             answered.attempts += verdicts.attempts;
-            Ok((if seen.matches >= verdict.matches { seen } else { verdict }, answered, true))
+            Ok((merged(verdict, seen), answered, true))
         }
         Err(_) => Ok((verdict, verdicts, false)),
+    }
+}
+
+/// The verdict of a check the map did not settle and the picture was asked in the same words: the picture's whole verdict
+/// when it is at least as sure the screen shows what was expected; else the map's word on the expectation, with the
+/// picture's on what covers the page and on loading, which only the screen shows. The map of Apple's sign-up form ends
+/// with the form's image challenge, further down the page, which the checker took for a wall: each checkpoint of the
+/// debug relay's run of 2026-12-21 09:30 was 1.00 match and 0.70 in the way from the map, 0.97 and 0.01 from the
+/// picture, the map's verdict was kept, and the driving model was called each time to look again.
+fn merged(map: Verdict, picture: Verdict) -> Verdict {
+    if picture.matches >= map.matches {
+        picture
+    } else {
+        Verdict { blocked: picture.blocked, loading: picture.loading, ..map }
     }
 }
 

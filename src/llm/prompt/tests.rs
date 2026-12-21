@@ -399,3 +399,33 @@ fn parallel_research_instructions_require_a_session_and_background_pages() {
         assert!(!system_prompt(&task,&Profile::default(),&Config::default(),true).contains("sid.check()"));
     }
 }
+
+#[test]
+fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself() {
+    for dom in [false, true] {
+        let mut task = Task::new("Apply.");
+        task.mode = if dom { crate::task::Mode::Dom } else { crate::task::Mode::Image };
+        task.skills = vec![crate::skill::built_in(crate::skill::HCAPTCHA).unwrap()];
+        let ask = system_prompt(&task, &Profile::default(), &Config::default(), false);
+        assert!(ask.contains("a check that they are human, a code sent to their phone"), "{ask}");
+        assert!(!ask.contains("solve it yourself as that skill says"), "{ask}");
+        let auto = system_prompt(&task.clone().with_autonomy(Autonomy::Auto), &Profile::default(), &Config::default(), false);
+        assert!(auto.contains("when the skill for its provider is listed under Skills (captcha, hcaptcha or cloudflare-turnstile): solve it yourself as that skill says"), "{auto}");
+        assert!(auto.contains("reason \"captcha\" only when the check will not pass or you cannot solve it"), "{auto}");
+        assert!(auto.contains("that you could not solve yourself after following the verification skill that is on"), "{auto}");
+        assert!(!auto.contains("a check that they are human, a code sent to"), "{auto}");
+        assert!(!auto.contains("{{"), "{auto}");
+        // A skill that is not for a human check does not tell the model to solve one.
+        let mut other_task = task.clone();
+        other_task.skills = vec![crate::skill::built_in("gmail").unwrap()];
+        let other = system_prompt(&other_task.with_autonomy(Autonomy::Auto), &Profile::default(), &Config::default(), false);
+        assert!(!other.contains("solve it yourself as that skill says"), "{other}");
+        // While the run waits for a person's hand, the hand paragraph no longer names the check as theirs.
+        let hands = Config { answer_waits: true, ..Config::default() };
+        let waited = system_prompt(&task.clone().with_autonomy(Autonomy::Auto), &Profile::default(), &hands, false);
+        assert!(!waited.contains("a check that they are a person, a code sent to them"), "{waited}");
+        assert!(waited.contains("a code sent to them, a sign-in only they can complete"), "{waited}");
+        let ask_waited = system_prompt(&task, &Profile::default(), &hands, false);
+        assert!(ask_waited.contains("a check that they are a person, a code sent to them"), "{ask_waited}");
+    }
+}

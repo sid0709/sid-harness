@@ -1,7 +1,7 @@
 //! The checks the model writes on an action in DOM mode in a short form instead of a sentence, and how they reach the
-//! decision model. The harness judges none of them: the decision model (Jev) reads each against the screen or the
-//! page map and says whether it holds (`verify.rs`). What this module does is read the short form, bind it to the
-//! control it names so that it holds on a later map, say it in words (`sentence`), and report what the page map holds
+//! decision model. Exact non-secret form batches can be proved locally (`verify/fields.rs`). Other checks go to
+//! the decision model (`verify.rs`). This module reads the short form, binds it to the
+//! control it names so that it holds on a later map, says it in words (`sentence`), and reports what the page map holds
 //! of the control it names (`reading`), as evidence to read, never as a verdict. A word the page map holds is not
 //! compared with a word the model wrote here: whether "Dubai" is what a box that reads "Dubai, Dubai Emirate" holds, or
 //! a checkbox the map gives no state is ticked, is a question for the decision model.

@@ -69,7 +69,7 @@ const MAX_OFFERED: usize = 12;
 pub fn conduct(job: Job, lines: &Lines) -> Result<String, String> {
     let started = Instant::now();
     let (folder, run_id) = run_folder(&job.runs, &job.goal)?;
-    let ending = crate::ending::Ending::begin(&folder);
+    let ending = crate::ending::Ending::begin_telling(&folder, lines.teller.clone());
     let result = conduct_in(job, lines, started, &folder, run_id);
     ending.end(&result, lines.cancelled.load(Ordering::Acquire));
     result

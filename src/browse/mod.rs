@@ -4,6 +4,7 @@
 //! it over this port and at the run's pace (`Pace`), so every platform reads and works a page alike.
 
 mod address;
+mod frames;
 mod look;
 pub mod markdown;
 mod pace;
@@ -18,5 +19,5 @@ pub use pace::{Hand, Pace};
 pub type Diagnostics = std::sync::Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 mod skill;
 pub use skill::{ResearchWrite, SkillRequest};
-pub use port::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage, modifiers};
+pub use port::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage, modifiers};
 pub use tab::{Judge, Preview, Previews, Tab};

@@ -119,7 +119,7 @@ Coordinates are pixels of the screenshot you are shown, from its top left. Write
 - back: no other field; the page before this one.
 - resume: no other field, and only when a note says the rest of your plan is kept: those actions run as planned.
 
-Every action except wait and survey also has "check": null, or a short description of what the screen should show once that action has run (the field shows the value you typed, the list is open). A cheap checker looks at the screenshot after an action with a check: if it shows what you described, your next planned actions run without you looking again; if not, you get the screenshot and decide. The checker can only confirm what is visible. Put a check on every field you fill, and otherwise after every 6 actions at most; actions planned after more than 6 actions with no check are not run.
+Every action except wait and survey also has "check": null, or a short description of what the screen should show once that action has run (the field shows the value you typed, the list is open). A cheap checker looks at the screenshot after an action with a check: if it shows what you described, your next planned actions run without you looking again; if not, you get the screenshot and decide. The checker can only confirm what is visible. Put a check on every field you fill, and otherwise after every 6 actions at most; actions planned after more than 6 actions with no check are not run. The fields you fill on one screen run as one batch with one check, and so do those of each screen after a scroll: plan a whole form in one answer, and the button that sends it last.
 
 # The person
 
