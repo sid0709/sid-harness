@@ -375,6 +375,12 @@ impl Look {
                 || state["viewport"]["width"].as_u64() != Some(u64::from(viewport.width))
                 || state["viewport"]["height"].as_u64() != Some(u64::from(viewport.height)))
         {
+            // The run of 2026-12-21 09:04 was told this once between two looks that saw the same address and size.
+            crate::words::diagnostic(
+                "look",
+                &format!("the tab changed after the look: {url} {}x{} then {} {}x{}", viewport.width, viewport.height,
+                    state["url"], state["viewport"]["width"], state["viewport"]["height"]),
+            );
             return Err("The tab changed after Sid looked. A fresh observation is needed.".into());
         }
         Ok(state)
