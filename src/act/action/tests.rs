@@ -213,3 +213,48 @@ fn an_action_serializes_flat_without_harness_fields() {
     assert_eq!(back.commit, Commit::Send);
     assert_eq!(back.label, "Send");
 }
+
+#[test]
+fn each_screen_of_a_form_is_filled_as_one_batch_with_one_check_and_the_commit_comes_last() {
+    let scroll = Action::new("s", Kind::Scroll { x: None, y: None, dx: 0.0, dy: 600.0, to: None, node: None });
+    let typed = |id: &str, check: &str| {
+        let mut a = Action::new(id, Kind::Type { text: "x".into(), secret: false, vault: None });
+        a.check = check.to_string();
+        a
+    };
+    // Apple's form, two screens of it: names on the first, the birthday's list and the e-mail on the second.
+    let plan = vec![
+        click("c1", ""),
+        typed("t1", "[1] value~=\"x\""),
+        click("c2", ""),
+        typed("t2", "[2] value~=\"x\""),
+        scroll,
+        click("o3", "the options open"),
+        chose("c3", "[3] value=\"No\""),
+        click("c4", ""),
+        typed("t4", "[4] value~=\"x\""),
+        committing("go", Commit::Next, "the next step opens"),
+    ];
+    let batches = split_plan_for_checks(plan, 6, true);
+    assert_eq!(ids_of(&batches), vec![vec!["c1", "t1", "c2", "t2"], vec!["s"], vec!["o3", "c3", "c4", "t4"], vec!["go"]]);
+    assert_eq!(batches[2].expect, format!("{COMBINED_CHECK_PREFIX}[3] value=\"No\"; [4] value~=\"x\""));
+    assert_eq!(batches[3].expect, "the next step opens");
+}
+
+#[test]
+fn after_an_upload_the_fields_are_checked_one_by_one_as_before() {
+    let upload = Action::new("u", Kind::Upload { x: 1.0, y: 2.0, resource: String::new(), file_name: String::new() });
+    let plan = vec![
+        click("c1", ""),
+        chose("t1", "[1] value=\"No\""),
+        click("c2", ""),
+        chose("t2", "[2] value=\"No\""),
+        upload,
+        click("c3", ""),
+        chose("t3", "[3] value=\"No\""),
+        click("c4", ""),
+        chose("t4", "[4] value=\"No\""),
+    ];
+    let batches = split_plan_for_checks(plan, 6, true);
+    assert_eq!(ids_of(&batches), vec![vec!["c1", "t1", "c2", "t2"], vec!["u"], vec!["c3", "t3"], vec!["c4", "t4"]]);
+}

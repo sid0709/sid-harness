@@ -149,7 +149,7 @@ Every action except wait also has "check": null, or what the page should show on
 - "url~=\"/results\"": the address holds that text (after a link, a Continue, a search).
 - "exists \"Thank you\"": some node on the page has that text in its name.
 
-The number names the node on this map; the harness remembers what it was, so the check holds on the next map however the numbers move. When none of these says it, write what the page should show in a short sentence, and a checker reads the map for it. If the check holds, your next planned actions run without you looking again; if not, you get the new map and decide. Put a check on every field you fill and every button you press, and otherwise after every 6 actions at most; actions planned after more than 6 actions with no check are not run.
+The number names the node on this map; the harness remembers what it was, so the check holds on the next map however the numbers move. When none of these says it, write what the page should show in a short sentence, and a checker reads the map for it. If the check holds, your next planned actions run without you looking again; if not, you get the new map and decide. Put a check on every field you fill and every button you press, and otherwise after every 6 actions at most; actions planned after more than 6 actions with no check are not run. The fields you fill on one screen run as one batch with one check, and so do those of each screen after a scroll; a field below the screen is brought into view by its number, with no scroll: plan a whole form in one answer, field by field, and the button that sends it last.
 
 # The person
 

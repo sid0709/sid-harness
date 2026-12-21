@@ -76,26 +76,45 @@ pub const MIN_FILLS_FOR_ONE_CHECK: usize = 2;
 /// expected screen. A check that fails with this prefix cannot say which field was wrong.
 pub const COMBINED_CHECK_PREFIX: &str = "The screen shows all of the following after the last actions: ";
 
-/// Cuts a plan into batches for a run whose screen is checked. When the actions before the first
-/// scroll or upload fill at least [`MIN_FILLS_FOR_ONE_CHECK`] fields, they run as one batch with
-/// one check, every check the model put on them combined; the rest of the plan is cut as
-/// [`split_plan`] cuts it. Scrolling belongs on the next look after a check, not in a batch that
-/// fills several fields, and neither does the click that commits: the fields are checked first.
+/// Cuts a plan into batches for a run whose screen is checked. Up to the first upload, tab action or click that
+/// commits, the plan fills a form screen by screen: the actions between two scrolls that fill at least
+/// [`MIN_FILLS_FOR_ONE_CHECK`] fields run as one batch with one check, every check the model put on them combined, and
+/// each scroll is a batch of its own between them. Scrolling belongs on the next look after a check, not in a batch that
+/// fills several fields, and neither does the click that commits: the fields are checked first. Actions between two
+/// scrolls that fill fewer fields, and everything from the first upload, tab action or commit on, are cut as
+/// [`split_plan`] cuts them. Found in a recorded run: only the fields before the first scroll were checked together,
+/// and each field of a form's second screen cost a look and a check of its own.
 pub fn split_plan_for_checks(mut actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<Batch> {
     drop_opening_checks(&mut actions);
-    let cut = actions.iter().position(|a| matches!(a.kind, Kind::Scroll { .. } | Kind::Upload { .. }) || a.kind.is_tab() || a.kind.is_mail() || a.commit != Commit::None).unwrap_or(actions.len());
+    let end = actions
+        .iter()
+        .position(|a| matches!(a.kind, Kind::Upload { .. }) || a.kind.is_tab() || a.kind.is_mail() || a.commit != Commit::None)
+        .unwrap_or(actions.len());
+    let rest = actions.split_off(end);
+    let mut out = Vec::new();
+    let mut screen = Vec::new();
+    for action in actions {
+        if matches!(action.kind, Kind::Scroll { .. }) {
+            out.extend(fills_of_a_screen(std::mem::take(&mut screen), limit, at_uploads));
+            out.extend(split_plan(vec![action], limit, at_uploads));
+        } else {
+            screen.push(action);
+        }
+    }
+    out.extend(fills_of_a_screen(screen, limit, at_uploads));
+    out.extend(split_plan(rest, limit, at_uploads));
+    out
+}
+
+/// The actions of one screen of a form: one batch with one check when they fill at least
+/// [`MIN_FILLS_FOR_ONE_CHECK`] fields and the model put a check on any of them, else cut as [`split_plan`] cuts them.
+fn fills_of_a_screen(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<Batch> {
     // A list chosen in is a field filled like a box typed in: it is read back by what it shows.
-    let fills = actions[..cut].iter().filter(|a| matches!(a.kind, Kind::Type { .. } | Kind::Choose { .. })).count();
+    let fills = actions.iter().filter(|a| matches!(a.kind, Kind::Type { .. } | Kind::Choose { .. })).count();
     if fills >= MIN_FILLS_FOR_ONE_CHECK {
-        let expect = combined_check(&actions[..cut]);
+        let expect = combined_check(&actions);
         if !expect.is_empty() {
-            let mut rest = actions;
-            let first: Vec<Action> = rest.drain(..cut).collect();
-            let mut out = vec![Batch { actions: first, expect, ..Default::default() }];
-            if !rest.is_empty() {
-                out.extend(split_plan(rest, limit, at_uploads));
-            }
-            return out;
+            return vec![Batch { actions, expect, ..Default::default() }];
         }
     }
     split_plan(actions, limit, at_uploads)
