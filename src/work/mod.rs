@@ -146,6 +146,7 @@ impl Workspace {
     /// The files kept in `folder`, which is made when the first one is written.
     pub fn open(folder: impl Into<PathBuf>) -> Self {
         let folder = folder.into();
+        copy::sweep(&folder);
         let files = std::fs::read(folder.join(LIST)).ok().and_then(|list| serde_json::from_slice(&list).ok()).unwrap_or_default();
         let workspace = Self { shelf: Arc::new(Shelf { folder, files: Mutex::new(files) }), part: None };
         workspace.changes();

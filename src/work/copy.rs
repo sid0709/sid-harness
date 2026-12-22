@@ -10,6 +10,8 @@ use std::{
 
 /// How much of two files is compared at a time.
 const COMPARED: usize = 256 * 1024;
+/// How the name of a copy begins that has no place yet; the number of the process that makes it comes next.
+const COMING: &str = ".coming-";
 
 /// A copy that stands in the folder under a name no list shows, until it is put in its place. Dropped before that, it is gone.
 pub(super) struct Coming(PathBuf);
@@ -20,7 +22,7 @@ impl Coming {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         fs::create_dir_all(folder)?;
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let coming = Self(folder.join(format!(".coming-{}-{number}", std::process::id())));
+        let coming = Self(folder.join(format!("{COMING}{}-{number}", std::process::id())));
         fs::copy(from, &coming.0)?;
         Ok(coming)
     }
@@ -38,6 +40,18 @@ impl Drop for Coming {
     fn drop(&mut self) {
         // Nothing is there any more once the copy has its place.
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Lets go of the copies that a process which is gone had begun: they may be large, and nobody will give them a place.
+pub(super) fn sweep(folder: &Path) {
+    let ours = format!("{COMING}{}-", std::process::id());
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(COMING) && !name.starts_with(&ours) {
+            let _ = fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -97,5 +111,20 @@ mod tests {
         assert!(Coming::copied(&folder.path().join("none"), &into).is_err());
         Coming::copied(&from, &into).unwrap().put(&into.join("a.txt")).unwrap();
         assert_eq!(fs::read_dir(&into).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_copy_begun_by_a_process_that_is_gone_goes_when_the_folder_is_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let from = folder.path().join("a.txt");
+        fs::write(&from, "words").unwrap();
+        let chat = folder.path().join("chat");
+        let ours = Coming::copied(&from, &chat).unwrap();
+        // No process has the number nought to give.
+        let left = chat.join(format!("{COMING}0-3"));
+        fs::write(&left, "half of a large").unwrap();
+        super::super::Workspace::open(&chat);
+        assert!(!left.exists());
+        assert!(ours.path().exists(), "one that is being made here stays");
     }
 }
