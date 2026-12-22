@@ -21,9 +21,8 @@ UNTOLD = ("id", "x", "y", "scrollTo", "pageHeight", "zone", "holdOnChange")
 def trace(task: str, outcome: dict) -> dict:
     """The run as `evaluation.judge_trace` takes it."""
     steps, pictures, places = [], [], []
-    folder = Path(outcome["folder"]) if outcome.get("folder") else None
     before: set[str] = set()
-    for leg in legs(folder):
+    for leg in legs(outcome):
         for entry in entries(leg):
             step = json.loads(entry.read_text())
             seen = shown(entry, step)
@@ -41,7 +40,7 @@ def trace(task: str, outcome: dict) -> dict:
     share = ALL_STEPS // max(len(steps), 1)
     return {
         "agent_task": task,
-        "final_result": answer(outcome, folder),
+        "final_result": answer(outcome),
         "agent_steps": [clipped(seen, max(share - len(told), 1_000)) + told for seen, told in steps],
         "ground_truth": None,
         "screenshots_b64": [base64.b64encode(picture.read_bytes()).decode() for picture in pictures],
@@ -52,9 +51,10 @@ def trace(task: str, outcome: dict) -> dict:
     }
 
 
-def legs(folder: Path | None) -> list[Path]:
+def legs(outcome: dict) -> list[Path]:
     """The browser runs of the request, in the order they began."""
-    if not folder or not folder.is_dir():
+    folder = Path(outcome.get("folder") or "")
+    if not outcome.get("folder") or not folder.is_dir():
         return []
 
     def began(leg: Path) -> str:
@@ -69,12 +69,12 @@ def entries(leg: Path) -> list[Path]:
     return sorted((path for path in leg.glob("*.json") if path.stem.isdigit()), key=lambda path: int(path.stem))
 
 
-def answer(outcome: dict, folder: Path | None) -> str:
+def answer(outcome: dict) -> str:
     """What the person was told at the end; for a run that was cut short, that it was and what it had said last."""
     if outcome["done"]:
         return outcome["answer"]
     said = ""
-    for leg in legs(folder):
+    for leg in legs(outcome):
         for entry in entries(leg):
             said = json.loads(entry.read_text()).get("message") or said
     return f"The run ended before it answered ({outcome['cut']}). {outcome['answer']}\nThe last thing it told the person: {said}".strip()

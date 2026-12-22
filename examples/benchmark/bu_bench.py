@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import importlib
 import json
 import os
@@ -119,6 +120,9 @@ async def carry_out(task: dict, folder: Path, asked: argparse.Namespace) -> dict
     if process.returncode:
         raise RuntimeError(f"the runner failed: see {folder / 'runner.log'}")
     outcome = json.loads(said)
+    # A run that never came to a page (no credit left, a key refused) says nothing of Sid: it is left to be done again.
+    if not outcome["done"] and not evidence.legs(outcome):
+        raise RuntimeError(f"the run did not begin: {outcome['answer']}")
     write(folder / "outcome.json", outcome)
     return outcome
 
@@ -163,7 +167,7 @@ def summary(results: list[dict]) -> dict:
         "scored": len(scores),
         "score": round(100 * statistics.mean(scores), 1) if scores else None,
         "whole": sum(score == 1 for score in scores),
-        "ended_by_itself": sum(result["done"] for result in ran),
+        "cut": dict(collections.Counter(result["cut"] for result in ran if result["cut"])),
         "cost": round(sum(result["cost"] for result in ran), 4),
         "cost_per_task": round(statistics.mean(result["cost"] for result in ran), 4) if ran else None,
         "median_seconds": round(statistics.median(result["seconds"] for result in ran), 1) if ran else None,

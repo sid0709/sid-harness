@@ -18,12 +18,12 @@ from pathlib import Path
 import bu_bench
 import evidence
 
-# The benchmark's module, as far as the script uses it: three tasks, and a judge that keeps what it was given.
+# The benchmark's module, as far as the script uses it: four tasks, and a judge that keeps what it was given.
 EVALUATION = '''
 import json
 CALLS = []
 def load_tasks(benchmark):
-    return [{"task_id": f"t{n}", "confirmed_task": f"What does kettle {n} cost?"} for n in (1, 2, 3)]
+    return [{"task_id": f"t{n}", "confirmed_task": f"What does kettle {n} cost?"} for n in (1, 2, 3, 4)]
 def create_judge(benchmark):
     return "the judge"
 async def judge_trace(task, trace, llm, benchmark, *, artifact_dir=None):
@@ -31,12 +31,15 @@ async def judge_trace(task, trace, llm, benchmark, *, artifact_dir=None):
     return {"score": 1.0 if task["task_id"] == "t1" else 0.5}
 '''
 
-# A runner that keeps a record as `record::trace` does. The third task's fails.
+# A runner that keeps a record as `record::trace` does. It fails at the third task, and the fourth never comes to a page.
 RUNNER = '''#!{python}
 import json, os, pathlib, sys
 asked = json.load(sys.stdin)
 if "kettle 3" in asked["task"]:
     sys.exit("no browser")
+if "kettle 4" in asked["task"]:
+    print(json.dumps({{"answer": "No credit is left.", "done": False, "cut": "ended", "seconds": 1.0, "cost": 0.0, "folder": asked["runs"]}}))
+    sys.exit()
 assert "OPENAI_API_KEY" not in os.environ
 with open(os.path.join(asked["runs"], "asked.jsonl"), "a") as kept:
     kept.write(json.dumps(asked) + "\\n")
@@ -152,9 +155,11 @@ class Benchmark(unittest.TestCase):
     def test_the_tasks_are_carried_out_scored_and_summed_up_and_a_failure_is_no_zero(self):
         self.assertEqual(self.run_it()[0], 0)
         told = json.loads((self.out / "results.json").read_text())
-        self.assertEqual((told["tasks"], told["carried_out"], told["scored"], told["whole"]), (3, 2, 2, 1))
+        self.assertEqual((told["tasks"], told["carried_out"], told["scored"], told["whole"], told["cut"]), (4, 2, 2, 1, {}))
         self.assertEqual((told["score"], told["cost"], told["median_seconds"]), (75.0, 0.5, 3.0))
         self.assertIn("runner failed", told["results"][2]["error"])
+        self.assertIn("did not begin: No credit is left.", told["results"][3]["error"])
+        self.assertFalse((self.out / "t4/outcome.json").exists(), "it is done again the next time")
         judged = {name: rest for name, *rest in sys.modules["evaluation"].CALLS}
         trace, judge, benchmark = judged["t1"]
         self.assertEqual((sorted(judged), judge, benchmark), (["t1", "t2"], "the judge", "BU_Bench_V2"))
@@ -179,7 +184,7 @@ class Benchmark(unittest.TestCase):
     def test_a_check_runs_nothing(self):
         code, said = self.run_it("--check")
         self.assertEqual(code, 0, said)
-        self.assertIn("3 tasks", said)
+        self.assertIn("4 tasks", said)
         self.assertIn("Everything is in place.", said)
         self.assertFalse(self.out.exists())
 
