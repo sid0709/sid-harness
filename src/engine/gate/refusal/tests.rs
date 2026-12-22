@@ -12,6 +12,7 @@ use crate::run::{Config, Step};
 use crate::task::{Autonomy, Mode, Task};
 use crate::testing::{Reads, Sequenced};
 
+mod around;
 mod cause;
 mod ending;
 mod words;
@@ -69,10 +70,14 @@ impl Run {
     }
 
     fn of(mut task: Task, replies: &[&str], reads: &[(&str, &[&str])]) -> Run {
+        task.mode = Mode::Dom;
+        Run::with(Config { max_stale: 100, ..Config::default() }, task, replies, reads)
+    }
+
+    fn with(config: Config, task: Task, replies: &[&str], reads: &[(&str, &[&str])]) -> Run {
         let [(model, told), (stronger, thought)] = Sequenced::two(replies);
         let (decider, asked) = Reads::of(reads);
-        let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(decider).with_escalation(stronger);
-        task.mode = Mode::Dom;
+        let agent = Agent::new(config, model).with_decider(decider).with_escalation(stronger);
         let id = agent.start(task, Profile::default());
         Run { agent, id, told, thought, asked, last: Step::default() }
     }
@@ -83,9 +88,14 @@ impl Run {
     }
 
     fn sees_at(&mut self, url: &str, page: PageMap) -> Step {
-        let results = self.last.actions.iter().map(|action| ActionResult { id: action.id.clone(), ok: true, ..Default::default() }).collect();
         let viewport = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
-        self.last = self.agent.step(&self.id, Observation { url: url.to_string(), page: Some(page), viewport, results, ..Default::default() }).unwrap();
+        self.sees_after(ActionResult { ok: true, ..Default::default() }, Observation { url: url.to_string(), page: Some(page), viewport, ..Default::default() })
+    }
+
+    /// The next look, with this result for each action that was sent at the look before.
+    fn sees_after(&mut self, result: ActionResult, mut seen: Observation) -> Step {
+        seen.results = self.last.actions.iter().map(|action| ActionResult { id: action.id.clone(), ..result.clone() }).collect();
+        self.last = self.agent.step(&self.id, seen).unwrap();
         self.last.clone()
     }
 
@@ -282,7 +292,7 @@ fn a_refusal_for_another_reason_stands_beside_every_look_and_is_thought_about_ag
         let told = if thinks { run.thought() } else { run.told() };
         assert!(told.contains(&format!("The page refused the click on \"Open account\", and still says: {NO_ACCOUNT:?}. It names no answer as wrong.\n")), "{told}");
         assert!(!told.contains("The page did not accept"), "told once: {told}");
-        assert!(!told.contains("did not change"), "{told}");
+        assert!(!told.contains("the screen looks the same"), "{told}");
         if thinks {
             thought.push(look);
         }
@@ -306,20 +316,6 @@ fn the_same_reason_twice_asks_for_the_end() {
     assert!(run.thought().contains("What was done between the two did not change its answer, so do not send it again as it is."), "{}", run.thought());
     let refusal = run.refusal().unwrap();
     assert_eq!((refusal.times, refusal.same, refusal.gone.len()), (2, 2, 0));
-}
-
-/// A plan that goes on past the click, because the checker saw what the model expected of it, ends the count of the refusals.
-#[test]
-fn a_plan_that_goes_on_past_the_click_ends_the_count() {
-    let on = r#"{"status":"working","message":"Going on.","actions":[{"kind":"click","target":4,"label":"Open account","commit":"next","check":"the next step is shown"},{"kind":"scroll","dy":100},{"kind":"wait","ms":100}]}"#;
-    let mut run = Run::new(&[SEND, TYPE, on, WAIT], &[("outcome", &["answers"]), ("line", &[CODE_WRONG]), ("matches", &["0.95"])]);
-    run.sees(form("k7f3", &[]));
-    run.sees(form("", &[("alert", CODE_WRONG, "", &[])]));
-    run.sees(form("k7f2", &[]));
-    assert_eq!(run.refusal().unwrap().times, 1);
-    run.sees(map(&[("heading", "Where do you live?", "", &[]), ("textbox", "Street", "", &[])]));
-    assert!(run.refusal().is_none());
-    assert_eq!(run.judged().len(), 1);
 }
 
 /// With no decision model, or one that cannot be asked, nothing is said of the click: the model looks at the page as before.

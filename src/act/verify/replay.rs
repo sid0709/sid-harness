@@ -135,6 +135,7 @@ impl Agent {
                 s.checker_failed();
                 s.last_check = Some(CheckTrace { expect, outcome: Outcome::Look(String::new()).name().to_string(), error: err.to_string(), ..Default::default() });
                 self.log_event(s, "checkpoint", serde_json::json!({"outcome": "model", "reason": "the checker could not be asked", "deferred": true, "error": err.to_string()}));
+                s.settle_pressed(false);
                 self.abandon(s, "The screen could not be checked, so the rest of your plan did not run.");
                 return;
             }
@@ -168,6 +169,7 @@ impl Agent {
                 "check": crate::ask::clip(&expect, 200),
             }),
         );
+        s.settle_pressed(matches!(outcome, Outcome::Continue));
         match outcome {
             Outcome::Continue | Outcome::Wait => {}
             Outcome::Look(reason) => self.abandon(

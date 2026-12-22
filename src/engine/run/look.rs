@@ -326,7 +326,7 @@ impl Agent {
         // The model's plan may go on without it: when the checker confirms the screen after a
         // batch, the next batch goes out here and the model is not asked.
         if let Some(step) = self.continue_plan(s, obs, &results, &sig, stale) {
-            s.went_past_pressed(&step);
+            s.went_past_pressed(&step, &results);
             return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, stale, step, trace::SOURCE_CHECK))));
         }
         // The model looks next. What became of the click that sent the page is read first, now that the page has settled

@@ -34,9 +34,12 @@ pub struct Pressed {
     /// The page it was made on: its address, without the fragment, and what it said just before.
     url: String,
     before: PageWords,
-    /// The click, as it is told (`the click on "Send"`), and its control, as it is found again.
+    /// The id of the click, the click as it is told (`the click on "Send"`), and its control, as it is found again.
+    id: String,
     click: String,
     control: String,
+    /// Whether the plan went on past it while the check of its batch is still being made (`Agent::defer_check`).
+    checking: bool,
     /// How many times the page was waited for because it was still at work on the click.
     waits: u32,
     /// What the page said when it was last asked about with nothing to tell.
@@ -84,19 +87,41 @@ impl Session {
         let url = self.last_look.as_ref().map(|look| without_fragment(&look.url).to_string());
         if let (Some(click), Some(url)) = (pressed, url) {
             let control = click.target.as_ref().map(|target| words::identity(&target.role, &target.name)).unwrap_or_default();
-            self.pressed = Some(Pressed { url, before: PageWords::of(before), click: told::the_click(click), control, waits: 0, read: None });
+            let (id, click) = (click.id.clone(), told::the_click(click));
+            self.pressed = Some(Pressed { url, before: PageWords::of(before), id, click, control, checking: false, waits: 0, read: None });
         } else if touched {
             self.pressed = None;
         }
     }
 
-    /// The plan goes on past the click with no look of the model's: the checker saw what the model expected of it, so the page
-    /// took it.
-    pub(crate) fn went_past_pressed(&mut self, step: &Step) {
+    /// The plan goes on past a click among these results, all since the model last looked, with no look of its own: the checker saw
+    /// what the model expected of the click, so the page took it. While that check is still being made, its answer says so
+    /// (`settle_pressed`).
+    pub(crate) fn went_past_pressed(&mut self, step: &Step, results: &[crate::observe::ActionResult]) {
         let waits = step.actions.iter().all(|action| matches!(action.kind, Kind::Wait { .. }));
-        if !waits && self.unsure_checks == 0 && self.pressed.take().is_some() {
-            self.refusal = None;
+        let Some(pressed) = self.pressed.as_mut().filter(|pressed| results.iter().any(|result| result.id == pressed.id)) else { return };
+        if waits || self.unsure_checks > 0 {
+            return;
         }
+        if self.pending_check.is_some() {
+            pressed.checking = true;
+        } else {
+            self.page_took_pressed();
+        }
+    }
+
+    /// Takes in the check that was made while the plan went on past the click. Anything but a "yes" leaves the click to be judged.
+    pub(crate) fn settle_pressed(&mut self, confirmed: bool) {
+        let went_past = self.pressed.as_mut().is_some_and(|pressed| std::mem::take(&mut pressed.checking));
+        if went_past && confirmed {
+            self.page_took_pressed();
+        }
+    }
+
+    /// The page took the click: there is nothing to judge, and the refusals before it are over.
+    fn page_took_pressed(&mut self) {
+        self.pressed = None;
+        self.refusal = None;
     }
 
     /// The refusal the page in view still stands by: it is on its address, and the sentence it gave still shows.
