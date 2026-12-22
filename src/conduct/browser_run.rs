@@ -331,8 +331,11 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
     if let Some(planner) = options.planning().filter(|planner| *planner != model) {
         agent = agent.with_planner(options.client(planner));
     }
-    if let Some(stronger) = options.escalation().filter(|stronger| stronger != model) {
-        agent = agent.with_escalation(watched(options.client(&stronger)));
+    if let Some(stronger) = options.stronger(model) {
+        agent = agent.with_escalation(watched(stronger));
+    }
+    if let Some(stand_in) = options.stand_in(model) {
+        agent = agent.with_stand_in(watched(stand_in));
     }
     agent
 }

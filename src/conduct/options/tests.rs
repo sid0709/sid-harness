@@ -1,6 +1,9 @@
 //! The run's options as the harness reads them, on clients that ask no provider.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use zeroize::Zeroizing;
 
@@ -14,6 +17,8 @@ use crate::{
 /// Clients that make models which reply at once, and ask no provider.
 struct Fixed {
     openrouter: bool,
+    /// The models asked for by a key, each with the effort it is to think with.
+    keyed: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Clients for Fixed {
@@ -27,6 +32,7 @@ impl Clients for Fixed {
         Replying::new(model).0
     }
     fn keyed(&self, model: &str, effort: &str) -> OpenRouter {
+        self.keyed.lock().unwrap().push((model.into(), effort.into()));
         OpenRouter::new("key", model, "https://openrouter.ai/api/v1", effort, Box::new(UreqTransport::default()))
     }
     fn openrouter(&self) -> bool {
@@ -48,7 +54,7 @@ impl Clients for Fixed {
 
 fn options(openrouter: bool, models: Models) -> RunOptions {
     RunOptions {
-        clients: Arc::new(Fixed { openrouter }),
+        clients: Arc::new(Fixed { openrouter, keyed: Arc::default() }),
         models,
         read_only: false,
         decides: false,
@@ -134,4 +140,27 @@ fn a_run_followed_step_by_step_checks_in_and_handing_the_decisions_over_wins() {
     assert_eq!(following.task("Book a table", Vec::new()).autonomy, Autonomy::Auto);
     following.read_only = true;
     assert_ne!(following.task("Read this page", Vec::new()).autonomy, Autonomy::Steps);
+}
+
+#[test]
+fn a_stuck_step_goes_to_the_driving_model_asked_to_think_and_a_failed_one_to_another_companys() {
+    let keyed = Arc::new(Mutex::new(Vec::new()));
+    let mut run = options(true, models(Depth::Auto));
+    run.clients = Arc::new(Fixed { openrouter: true, keyed: keyed.clone() });
+    let deepseek = "~deepseek/deepseek-flash-latest";
+    let asked = || keyed.lock().unwrap().drain(..).map(|(model, effort)| format!("{model} {effort}")).collect::<Vec<_>>();
+    assert_eq!(run.stronger_named(deepseek, None).expect("it thinks").name(), deepseek);
+    assert_eq!(asked(), ["~deepseek/deepseek-flash-latest high"]);
+    // A model named for it is asked as any other, unless it is the driving model; and none is none.
+    assert_eq!(run.stronger_named(deepseek, Some("another/model")).expect("the one named").name(), "replying");
+    assert!(asked().is_empty());
+    assert_eq!(run.stronger_named(deepseek, Some(deepseek)).expect("it thinks").name(), deepseek);
+    assert!(run.stronger_named(deepseek, Some("None")).is_none());
+    // The stand-in is of another company than the driving model: a provider that is down takes all its models with it.
+    for (driving, stand_in) in [(deepseek, "openai/gpt-6-luna"), ("openai/gpt-6-luna", deepseek), ("anthropic/claude-sonnet-5.5", deepseek)] {
+        assert_eq!(run.stand_in(driving).expect("one stands in").name(), stand_in);
+    }
+    // A key of one company, a plan and a server of the person's own reach no other: the run is as it was there.
+    let run = options(false, models(Depth::Auto));
+    assert!(run.stronger_named("driving", None).is_none() && run.stand_in("driving").is_none());
 }
