@@ -18,7 +18,6 @@ impl Agent {
         let checks = self.checks_available();
         let task = &s.task;
         let mut system = prompt::system_prompt(task, &s.profile, &self.config, checks);
-        system.push_str(&crate::tools::catalog_prompt(&task.tools));
         // The run's own part of a task that is worked on in parts: all before it is the same for every part.
         system.push_str(&prompt::own_part(task));
         let schema = model::reply_schema_with_browser(task.survey, checks, task.dom_mode(), task.hybrid(), &s.profile.vault, task.tabs, !task.milestones.is_empty(), !task.skills.is_empty(), task.browser);

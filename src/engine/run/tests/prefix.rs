@@ -146,3 +146,24 @@ fn the_last_word_of_a_run_is_asked_with_the_prompt_of_its_steps() {
     assert!(*same.last().unwrap() >= before.before_the_look(), "{same:?}");
     assert_eq!(before.marked().last(), last.marked().iter().rev().nth(1));
 }
+
+/// What a run comes to know of its task while it goes on (its request, read while it began by its tools; a yes of the person's) stands
+/// after the rules, the tools and what is known of the person, and those are read back all the same.
+#[test]
+fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
+    let calls = calls(config(), task(), 9, |agent, id, n| match n {
+        4 => {
+            let sheet = crate::intake::Sheet { done_when: "the form is sent".into(), requirements: vec!["the parcel is left at the door".into()], ..Default::default() };
+            agent.apply_checks(id, &sheet).unwrap();
+        }
+        7 => agent.session(id).unwrap().lock().unwrap().allow(Irreversible::Send, Allowance::Auto),
+        _ => {}
+    });
+    let same = told(&calls);
+    for (n, told) in [(4, "- the parcel is left at the door"), (7, "- send (submit, send, apply, place an order): allowed")] {
+        let [form, system, ..] = &calls[n - 1].0[..] else { panic!("no standing instruction") };
+        assert!(system.0.contains(told) && !calls[n - 2].0[1].0.contains(told), "{told}");
+        let before_the_task = form.0.len() + system.0.find("\n# The task\n").unwrap();
+        assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 8, "call {n}: {} of {before_the_task}", same[n - 2]);
+    }
+}

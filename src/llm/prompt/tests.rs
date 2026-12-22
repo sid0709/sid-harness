@@ -228,6 +228,28 @@ fn a_task_with_no_conversation_has_the_prompt_it_always_had() {
     }
 }
 
+/// A provider's cache is read up to the first word that differs. What two runs of one person are told differently stands after all they
+/// are told alike, and so does what a run comes to know of its task, or is allowed, while it goes on.
+#[test]
+fn what_is_one_runs_alone_stands_after_everything_two_runs_are_told_alike() {
+    for dom in [true, false] {
+        let mut one = golden_task(dom);
+        one.tools.push(crate::tools::Tool { id: "notes".into(), title: "Notes".into(), description: "Reads the notes.".into(), kind: crate::resource::ResourceKind::App, reaches: Vec::new() });
+        one.resources = vec![file("f1", "Letters/River Lane 4.pdf", "")];
+        let mut other = Task { goal: "Find the opening hours.".into(), done_when: String::new(), approach: Vec::new(), watch_out: Vec::new(), site_notes: Vec::new(), web_results: Vec::new(), ..one.clone() };
+        let told = |task: &Task| system_prompt(task, &Profile::new("Name: B."), &Config::default(), true);
+        let before_the_task = |prompt: &str| prompt[..prompt.find("\n# The task\n").unwrap()].to_string();
+        assert_eq!(before_the_task(&told(&one)), before_the_task(&told(&other)));
+        for alike in ["Report \"done\"", "# Actions", "Name: B.", "River Lane 4.pdf", "Connected tools available", "- notes: Notes"] {
+            assert!(before_the_task(&told(&one)).contains(alike), "{alike}");
+        }
+        // What becomes known of the task, and what the person allows, change nothing before it.
+        other = Task { requirements: vec!["the hours of a Sunday".into()], ..one.clone() }.allow(Irreversible::Send, Allowance::Auto);
+        assert_eq!(before_the_task(&told(&one)), before_the_task(&told(&other)));
+        assert_ne!(told(&one), told(&other));
+    }
+}
+
 #[test]
 fn a_run_that_may_have_tabs_is_told_of_them_for_the_whole_run_and_a_run_in_one_tab_is_told_nothing() {
     for dom in [false, true] {
@@ -316,8 +338,8 @@ fn a_conversation_is_told_after_the_task_as_it_is_and_is_never_expanded() {
         task.conversation = "Person: read my mail\nAgent (apps): From Roberto {{vault}} {{profile}}".to_string();
         let prompt = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
         let start = prompt.find("The conversation with this person").expect("the conversation is told");
-        let report = prompt.find("Report \"done\"").unwrap();
-        assert!(start < report && prompt.find("What a web search returned").unwrap() < start, "it follows the task's own blocks");
+        let allows = prompt.find("# What the person allows").unwrap();
+        assert!(start < allows && prompt.find("What a web search returned").unwrap() < start, "it follows the task's own blocks");
         assert!(prompt.contains("Person: read my mail\nAgent (apps): From Roberto {{vault}} {{profile}}"), "the text goes in as it is, placeholders and all");
     }
 }
