@@ -49,6 +49,10 @@ fn a_part_that_waits_gives_its_place_away_and_goes_on_at_the_person_s_word() {
     let other = at(&|told| matches!(told, Told::Piece(PieceId { piece: 2, .. }, piece) if piece.state == PieceState::Done));
     let paused = at(&|told| matches!(told, Told::Paused(_)));
     assert!(waits < other && other < paused, "{waits} {other} {paused}");
+    // The list shows that a word of the person's is waited for, as long as it is.
+    let word: Vec<bool> = played.told.iter().filter_map(|told| if let Told::Piece(PieceId { piece: 1, .. }, piece) = told { Some(piece.waits) } else { None }).collect();
+    assert!(word.contains(&true) && !word[0] && !word.last().unwrap(), "{word:?}");
+    assert!(played.told.iter().all(|told| !matches!(told, Told::Piece(_, piece) if piece.waits && piece.state != PieceState::NeedsPerson)));
     assert!(played.told[paused..].iter().any(|told| matches!(told, Told::Resumed)));
 }
 
@@ -57,9 +61,30 @@ fn nobody_who_comes_leaves_the_part_to_the_person_with_its_tab() {
     let show = Show::new("side-alone", carries(2), &[json!({"parts": parts(&["A", "B"])})], |part, _| if part == "Ask A." { STOPS.into() } else { done("Open.") });
     let played = show.play();
     assert_eq!(played.states(), [PieceState::NeedsPerson, PieceState::Done], "{}", played.table(0));
+    let last = played.told.iter().rev().find_map(|told| if let Told::Piece(PieceId { piece: 1, .. }, piece) = told { Some(piece.waits) } else { None });
+    assert_eq!(last, Some(false), "it is over, and no word of theirs moves it on");
     assert!(played.tabs.over.lock().unwrap().contains(&(1, true)), "its tab stays open");
     let table = played.table(0);
     assert!(table.contains("1 needs the person") && table.contains("Sign in on the page."), "{table}");
+    assert!(played.answer.is_ok(), "{:?}", played.answer);
+}
+
+#[test]
+fn a_part_whose_tab_the_person_closes_ends_alone_and_says_so() {
+    let show = Show::new("side-closed", carries(2), &[json!({"parts": parts(&["A", "B"])})], |part, turn| {
+        thread::sleep(Duration::from_millis(20));
+        if part == "Ask A." || turn < 3 { WAITS.into() } else { done("Open.") }
+    });
+    let tabs = show.tabs.clone();
+    let show = show.with_person(move |told| {
+        if matches!(told, Told::Piece(PieceId { piece: 1, .. }, piece) if piece.state == PieceState::Working) {
+            tabs.closed.lock().unwrap().push(1);
+        }
+        None
+    });
+    let played = show.play();
+    assert_eq!(played.states(), [PieceState::Failed, PieceState::Done], "{}", played.table(0));
+    assert!(played.table(0).contains("Its tab was closed."), "{}", played.table(0));
     assert!(played.answer.is_ok(), "{:?}", played.answer);
 }
 

@@ -137,6 +137,8 @@ struct Tabs {
     /// The parts in the order their tabs were opened, with their pages; and what became of each tab.
     begun: Mutex<Vec<(u32, String)>>,
     over: Mutex<Vec<(u32, bool)>>,
+    /// The parts whose tabs the person closed.
+    closed: Mutex<Vec<u32>>,
     /// The pages that do not open.
     broken: Vec<&'static str>,
 }
@@ -213,7 +215,7 @@ impl RunBrowser for PartPage {
         self.teller = Some(teller);
     }
     fn check(&self) -> Result<(), String> {
-        Ok(())
+        if self.tabs.closed.lock().unwrap().contains(&self.piece) { Err("Stopped.".into()) } else { Ok(()) }
     }
     fn wait(&self, _duration: Duration) -> Result<(), String> {
         Ok(())
@@ -280,6 +282,7 @@ impl Show {
             peak: AtomicUsize::new(0),
             begun: Mutex::default(),
             over: Mutex::default(),
+            closed: Mutex::default(),
             broken: set.broken,
         });
         lines.host = Box::new(Stage { seen: seen.clone(), tabs: tabs.clone(), piece: None });

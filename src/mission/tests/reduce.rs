@@ -287,7 +287,7 @@ fn a_file_is_seen_as_it_is_before_it_is_the_chats() {
 
 #[test]
 fn the_pieces_of_a_task_change_in_place_and_none_goes_on_after_the_run() {
-    let piece = |state: PieceState, said: &str| Piece { title: "One".into(), state, said: said.into(), page: String::new() };
+    let piece = |state: PieceState, said: &str| Piece { title: "One".into(), state, said: said.into(), ..Piece::default() };
     let crew = |script: &Script, at: usize| -> Vec<PieceState> {
         let crews: Vec<&Crew> = script.mission.lines.iter().filter_map(|line| if let Line::Crew { crew } = line { Some(crew) } else { None }).collect();
         crews[at].pieces.iter().map(|piece| piece.state).collect()
@@ -305,7 +305,17 @@ fn the_pieces_of_a_task_change_in_place_and_none_goes_on_after_the_run() {
     script.change(Change::Stopped { message: "Stopped.".into() });
     assert_eq!(crew(&script, 0), [PieceState::Done, PieceState::Left, PieceState::Left]);
     script.begun("Again").change(Change::Crew { crew: begun() });
+    let waits = |script: &Script| matches!(script.mission.lines.last(), Some(Line::Crew { crew }) if crew.waits());
+    script.change(Change::Piece { id: at(2), piece: Piece { waits: true, ..piece(PieceState::NeedsPerson, "Sign in") } });
+    assert!(waits(&script));
+    // It is over with the run, and no word of the person's moves it on any more.
+    let mut stopped = script.mission.clone();
+    let Some(Line::Crew { crew: last }) = stopped.lines.last_mut() else { panic!("the crew") };
+    last.end();
+    assert!(!last.waits() && last.pieces[1].state == PieceState::Left);
+    script.change(Change::Piece { id: at(2), piece: Piece::default() });
     script.change(Change::Piece { id: at(1), piece: piece(PieceState::NeedsPerson, "Sign in") });
+    assert!(!waits(&script), "it ended so");
     assert_eq!(crew(&script, 0)[0], PieceState::Done, "the crews of a later run are counted anew");
     assert_eq!(crew(&script, 1)[0], PieceState::NeedsPerson);
     let json = serde_json::to_string(&script.mission).unwrap();

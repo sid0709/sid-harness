@@ -21,10 +21,16 @@ impl Crew {
     }
 
     /// The run is over: no piece of it goes on, and none begins.
-    pub(super) fn end(&mut self) {
-        for piece in self.pieces.iter_mut().filter(|piece| !piece.state.is_over()) {
+    pub fn end(&mut self) {
+        for piece in self.pieces.iter_mut().filter(|piece| piece.waits || !piece.state.is_over()) {
             piece.state = PieceState::Left;
+            piece.waits = false;
         }
+    }
+
+    /// Whether one of them goes on once the person says that they did what it waits for (`Intent::Continue`).
+    pub fn waits(&self) -> bool {
+        self.pieces.iter().any(|piece| piece.waits)
     }
 }
 
@@ -34,6 +40,10 @@ impl Crew {
 pub struct Piece {
     pub title: String,
     pub state: PieceState,
+    /// It needs the person to do something on its page, and goes on at their word that they did. One that needs them and does
+    /// not wait asked them a question, or has ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
     /// What it does now, or how it ended, in a line.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub said: String,
@@ -50,7 +60,7 @@ pub enum PieceState {
     Waiting,
     Working,
     Done,
-    /// It ended where only the person can go on. Its tab is left open for them.
+    /// Only the person can move it on, now or, when it ended so, after the run. Its tab is left open for them.
     NeedsPerson,
     Failed,
     /// It was not done: enough of the others were, or the run ended first.

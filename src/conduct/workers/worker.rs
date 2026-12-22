@@ -7,7 +7,7 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::AtomicBool,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender},
     },
 };
@@ -30,7 +30,7 @@ use crate::{
     task::Task,
     tools::ToolGrant,
     work::Workspace,
-    words::phrase,
+    words::{phrase, t},
 };
 
 /// What all the parts are worked on with.
@@ -131,7 +131,14 @@ fn carried_out(task: Task, files: &Workspace, given: Given, beside: &Beside, com
     let tools = Abilities::new(&tools, &bench);
     let mut journey = Journey::default();
     journey.keeps_memories = options.keeping.is_some();
-    let result = run(&agent, &id, browser.as_mut(), commands, &tools, &mut journey);
+    let mut result = run(&agent, &id, browser.as_mut(), commands, &tools, &mut journey);
+    let done = journey.last.as_ref().is_some_and(|step| step.status == Status::Done);
+    // Stopped alone, while the run that gave it out goes on: the platform took its tab away, as it does when the person closes it.
+    if !done && browser.check().is_err() && !shared.cancelled.load(Ordering::Acquire) {
+        journey.last = None;
+        journey.waiting = None;
+        result = Err(t("Its tab was closed.").into());
+    }
     browser.release_pickers();
     browser.hide_cursor();
     count_keys(options, &agent, &id);

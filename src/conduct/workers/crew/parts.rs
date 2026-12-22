@@ -70,6 +70,7 @@ impl Going<'_> {
             part.piece.said = said;
         }
         part.piece.state = PieceState::NeedsPerson;
+        part.piece.waits = matches!(wait, Wait::Word(_));
         part.waits = Some(wait);
         part.spoken_to = false;
     }
@@ -77,6 +78,7 @@ impl Going<'_> {
     fn goes_on(&mut self, at: usize) {
         let part = &mut self.parts[at];
         part.piece.state = PieceState::Working;
+        part.piece.waits = false;
         let waited = part.waits.take();
         // It goes on of itself when its page moved on under the person's hand: what they did there (a sign-in, a check they
         // passed) most often holds for the whole site, and its other tabs do not show it yet.
@@ -102,6 +104,7 @@ impl Going<'_> {
         part.live = false;
         part.say = None;
         part.waits = None;
+        part.piece.waits = false;
         part.piece.state = came.state;
         part.piece.said = line(&came.said);
         if !came.page.is_empty() {
