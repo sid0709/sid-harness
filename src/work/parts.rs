@@ -64,6 +64,12 @@ impl Workspace {
         let part = |own: &String| Part { own: own.as_str().into(), others: folders.iter().filter(|folder| *folder != own).cloned().collect() };
         folders.iter().map(|own| Workspace { shelf: self.shelf.clone(), part: Some(part(own)) }).collect()
     }
+
+    /// The names of the files a part has in its own folder; none for whoever is no part.
+    pub(crate) fn of_the_part(&self) -> Vec<String> {
+        let Some(part) = &self.part else { return Vec::new() };
+        self.files().into_iter().map(|file| file.name).filter(|name| name.starts_with(part.own())).collect()
+    }
 }
 
 /// The folder a title gives: one part of a path, short enough to be read in a list.

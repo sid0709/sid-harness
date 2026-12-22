@@ -29,11 +29,13 @@ use super::{
     Job, Lines,
     abilities::{Abilities, Bench},
     allowed_phrase, check,
-    execution::run,
+    execution::run_heard,
+    inbox::Inbox,
     options::RunOptions,
     search::{self, DRAFT_WAIT},
     told_files::ToldFiles,
     watch::{Watch, Watched},
+    workers::{Crews, WithCrews},
 };
 use crate::{chat::Chat, mission::{DraftNote, Told}};
 
@@ -271,26 +273,14 @@ pub(super) fn browse(
         crate::keys::request::https(),
     );
     let tools = Abilities::new(&tools, bench);
-    let result = run(
-        &agent,
-        &id,
-        browser.as_mut(),
-        &lines.commands,
-        &tools,
-        &mut journey,
-    );
+    // What the person says is heard by the run, and by the parts of its task while it has them worked on side by side.
+    let inbox = Inbox::new(&lines.commands);
+    let tools = WithCrews { tools: &tools, crews: Crews::new(&agent, &id, &model, &job.options, bench, folder, lines, &inbox) };
+    let result = run_heard(&agent, &id, browser.as_mut(), &inbox, &tools, &mut journey);
     journey.tell_files(|told| lines.teller.tell(told));
     browser.release_pickers();
     browser.hide_cursor();
-    // The keys of the Key Vault the run typed are counted as used.
-    if let Some(folder) = &job.options.keeping {
-        let now = crate::diary::millis(crate::tools::clock::local_now());
-        for name in agent.keys_typed(&id) {
-            if let Err(error) = crate::keys::used(folder, &name, now) {
-                eprintln!("A use of the key {name:?} was not counted: {error}");
-            }
-        }
-    }
+    count_keys(&job.options, &agent, &id);
     agent.end(&id);
     if by == "browser" {
         lines.teller.tell(Told::Draft(DraftNote::Settled {
@@ -312,8 +302,19 @@ pub(super) fn browse(
     result
 }
 
+/// The keys of the Key Vault a run typed are counted as used.
+pub(super) fn count_keys(options: &RunOptions, agent: &Agent, id: &str) {
+    let Some(folder) = &options.keeping else { return };
+    let now = crate::diary::millis(crate::tools::clock::local_now());
+    for name in agent.keys_typed(id) {
+        if let Err(error) = crate::keys::used(folder, &name, now) {
+            eprintln!("A use of the key {name:?} was not counted: {error}");
+        }
+    }
+}
+
 /// The harness as the reference runner sets it up, with the models chosen in Settings.
-fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
+pub(super) fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
     let config = Config {
         history_tokens: history_budget(model),
         // Nobody is there to answer a scheduled run's question for a detail; and it has a clock.

@@ -16,11 +16,13 @@ pub(super) struct Inbox<'a> {
     held: RefCell<VecDeque<RunCommand>>,
     /// The questions whose asker is gone, by their ids: what they asked.
     orphaned: RefCell<HashMap<String, String>>,
+    /// The details the person gave privately, by their keys.
+    private: RefCell<Vec<(String, String)>>,
 }
 
 impl<'a> Inbox<'a> {
     pub(super) fn new(commands: &'a Receiver<RunCommand>) -> Self {
-        Self { commands, held: RefCell::default(), orphaned: RefCell::default() }
+        Self { commands, held: RefCell::default(), orphaned: RefCell::default(), private: RefCell::default() }
     }
 
     pub(super) fn try_recv(&self) -> Result<RunCommand, TryRecvError> {
@@ -79,6 +81,11 @@ impl<'a> Inbox<'a> {
         self.orphaned.borrow_mut().insert(id, asked);
     }
 
+    /// The details the person gave the run privately, by their keys, for the browsers of what it gives out (`workers`).
+    pub(super) fn private(&self) -> Vec<(String, String)> {
+        self.private.borrow().clone()
+    }
+
     /// The command as the run's loop is to hear it: none for one that tells it nothing.
     fn meant(&self, command: RunCommand) -> Option<RunCommand> {
         let orphaned = self.orphaned.borrow();
@@ -96,6 +103,10 @@ impl<'a> Inbox<'a> {
             }),
             RunCommand::Skip { id } => (!orphaned.contains_key(&id)).then_some(RunCommand::Skip { id }),
             // One given privately is kept for the browser to type, whoever asked for it.
+            RunCommand::Private { id, key, label, value } => {
+                self.private.borrow_mut().push((key.clone(), value.clone()));
+                Some(RunCommand::Private { id, key, label, value })
+            }
             command => Some(command),
         }
     }
@@ -166,5 +177,6 @@ mod tests {
         assert_eq!(said(), message("no (my answer to: North shop: which size?)"));
         assert_eq!(said(), answer("q4", "Blue", None), "the run's own questions are answered as ever");
         assert_eq!(said(), private, "and no private word becomes a message");
+        assert_eq!(inbox.private(), [("card".to_owned(), "1".to_owned())]);
     }
 }

@@ -148,6 +148,20 @@ fn words(shop: &dyn Workshop, from: &Path) -> Result<String, String> {
     read::words(shop, from).map(|document| document.words)
 }
 
+impl Workspace {
+    /// The rows of the table a file holds.
+    pub(crate) fn rows(&self, file: &WorkFile) -> Result<Vec<Vec<String>>, String> {
+        let from = self.folder().join(&file.name);
+        let what = kind::of(&from)?;
+        one(&tables(&from, what.shape, what.extension)?).cloned()
+    }
+
+    /// Writes a table as a file of words, beside the others: over none of them.
+    pub(crate) fn add_table(&self, name: &str, rows: &[Vec<String>], note: &str) -> Result<WorkFile, String> {
+        self.add(name, rows.iter().map(|row| sheets::line(row, ',')).collect::<String>().as_bytes(), Origin::Made, note)
+    }
+}
+
 /// The tables of a file: the sheets of a workbook, or the one table a file of words is.
 fn tables(from: &Path, shape: Shape, end: &str) -> Result<Vec<sheets::Table>, String> {
     let bytes = std::fs::read(from).map_err(|error| error.to_string())?;

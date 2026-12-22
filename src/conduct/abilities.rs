@@ -26,6 +26,12 @@ impl Bench {
         Self { files: chat.files_in(&folder.join("files")), shop: shop.unwrap_or_else(|| Arc::new(Nothing)), eyes: options.eyes() }
     }
 
+    /// The bench of one part of the run's task, which works beside others (`workers`): with files of its own, and someone of
+    /// its own to look at them.
+    pub(super) fn of_part(&self, files: Workspace, options: &RunOptions) -> Self {
+        Self { files, shop: self.shop.clone(), eyes: options.eyes() }
+    }
+
     /// The run's own tools, for its catalog.
     pub(super) fn catalog(&self) -> Vec<Tool> {
         vec![tool::tool(&*self.shop, self.eyes.is_some())]

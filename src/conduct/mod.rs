@@ -28,6 +28,7 @@ pub mod toolbox;
 mod unattended;
 mod verification;
 pub mod watch;
+mod workers;
 
 pub use browser_run::{DraftPage, Journey};
 pub use history::run_folder;
@@ -125,6 +126,10 @@ fn conduct_in(
     toolbox::servers::narrow(&mut task.tools, &job.goal);
     // The run's own tools work on the chat's files alone, so a run that only reads the web has them too.
     task.tools.extend(bench.catalog());
+    let carries = lines.host.carries();
+    if workers::offered(&job.options, carries) {
+        task.tools.push(workers::tool(carries));
+    }
     // What the person allowed on earlier runs: asking first, a kind of action they said yes to
     // on a site is not asked about again there.
     if let Some(path) = &job.grants {
