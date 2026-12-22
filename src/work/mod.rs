@@ -5,6 +5,7 @@
 //! work at the same time share it.
 
 mod convert;
+mod copy;
 mod kind;
 mod markup;
 mod media;
@@ -200,18 +201,23 @@ impl Workspace {
         self.copy(from, name, Origin::Saved, note)
     }
 
-    /// A copy of the file at `from`, beside the others. The same file of the same name is the one it has.
+    /// A copy of the file at `from`, beside the others. The same file of the same name is the one it has. A large one takes a
+    /// while to compare and to copy: the list is held only once it is there.
     fn copy(&self, from: &Path, name: &str, origin: Origin, note: &str) -> Result<WorkFile, String> {
         let name = self.named(name)?;
-        let mut files = self.held();
-        if let Some(same) = files.iter().find(|file| names::same(&file.name, &name) && same_bytes(&self.shelf.folder.join(&file.name), from)) {
-            return Ok(same.clone());
+        let namesake = self.held().iter().find(|file| names::same(&file.name, &name)).cloned();
+        if let Some(same) = namesake.filter(|file| copy::alike(&self.shelf.folder.join(&file.name), from)) {
+            return Ok(same);
         }
+        let failed = |error: std::io::Error| error.to_string();
+        let coming = copy::Coming::copied(from, &self.shelf.folder).map_err(failed)?;
+        let kind = kind::of_file(coming.path(), &name).map_err(failed)?;
+        let mut files = self.held();
         let name = names::free(&files, &name);
         let to = self.shelf.folder.join(&name);
         self.make_folder(&to)?;
-        std::fs::copy(from, &to).map_err(|error| error.to_string())?;
-        self.enter(&mut files, &name, origin, note.to_owned())
+        coming.put(&to).map_err(failed)?;
+        self.enter_as(&mut files, &name, kind, origin, note.to_owned())
     }
 
     /// Writes a file, over the one of that name when the run or a page made it; a file the person handed over stays, and the
@@ -309,9 +315,12 @@ impl Workspace {
 
     /// Puts the file on the list, or its new state in the place of the old one, and keeps the list.
     fn enter(&self, files: &mut Vec<WorkFile>, name: &str, origin: Origin, note: String) -> Result<WorkFile, String> {
-        let path = self.shelf.folder.join(name);
-        let kind = kind::of(&path)?;
-        let (bytes, changed) = stamp(&path).ok_or_else(|| format!("{name} is not there."))?;
+        let kind = kind::of(&self.shelf.folder.join(name))?;
+        self.enter_as(files, name, kind, origin, note)
+    }
+
+    fn enter_as(&self, files: &mut Vec<WorkFile>, name: &str, kind: FileKind, origin: Origin, note: String) -> Result<WorkFile, String> {
+        let (bytes, changed) = stamp(&self.shelf.folder.join(name)).ok_or_else(|| format!("{name} is not there."))?;
         let old = files.iter().position(|file| names::same(&file.name, name)).map(|at| files.remove(at));
         let note = if note.trim().is_empty() { old.map(|file| file.note).unwrap_or_default() } else { one_line(&note) };
         let file = WorkFile { name: name.to_owned(), media: kind.media.into(), called: kind.called.into(), bytes, origin, note, changed };
@@ -361,11 +370,6 @@ fn stamp(path: &Path) -> Option<(u64, u64)> {
     let about = std::fs::metadata(path).ok()?;
     let changed = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos() as u64;
     Some((about.len(), changed))
-}
-
-fn same_bytes(one: &Path, other: &Path) -> bool {
-    let size = |path: &Path| std::fs::metadata(path).map(|about| about.len()).ok();
-    size(one).is_some() && size(one) == size(other) && matches!((std::fs::read(one), std::fs::read(other)), (Ok(one), Ok(other)) if one == other)
 }
 
 fn one_line(note: &str) -> String {

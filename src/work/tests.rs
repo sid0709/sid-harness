@@ -121,3 +121,28 @@ fn runs_that_work_at_the_same_time_share_the_files() {
 fn a_size_is_said_as_a_person_says_it() {
     assert_eq!([size(12), size(1_001), size(84_000), size(3_240_000), size(2_000_000_000)], ["12 bytes", "2 KB", "84 KB", "3.2 MB", "2.0 GB"]);
 }
+
+#[test]
+fn the_other_files_are_not_held_up_while_a_large_one_is_taken_in() {
+    let (folder, workspace) = workspace();
+    // A disk keeps the empty part of such a file without room for it, and reads it as any other.
+    let large = folder.path().join("large.bin");
+    std::fs::File::create(&large).unwrap().set_len(600 << 20).unwrap();
+    let given = workspace.give(&large).unwrap();
+    // The same file again is compared with the one there to its end.
+    let taking = std::time::Instant::now();
+    let (again, waited) = std::thread::scope(|scope| {
+        let again = scope.spawn(|| workspace.give(&large).unwrap());
+        let mut waited = std::time::Duration::ZERO;
+        while !again.is_finished() {
+            let asked = std::time::Instant::now();
+            assert_eq!(workspace.files().len(), 1);
+            waited = waited.max(asked.elapsed());
+        }
+        (again.join().unwrap(), waited)
+    });
+    let took = taking.elapsed();
+    assert_eq!(again, given);
+    assert!(waited < took / 3, "the list was held {waited:?} of the {took:?} the file took");
+    assert_eq!(std::fs::read_dir(workspace.folder()).unwrap().count(), 2, "the file and the list");
+}

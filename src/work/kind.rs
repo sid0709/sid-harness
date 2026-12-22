@@ -92,17 +92,21 @@ const NAMED: &[(&[&str], FileKind)] = &[
 
 /// What the file at `path` is.
 pub fn of(path: &Path) -> Result<FileKind, String> {
-    let read = |error: std::io::Error| format!("{} could not be read: {error}", path.file_name().unwrap_or_default().to_string_lossy());
-    let mut file = File::open(path).map_err(read)?;
-    let size = file.metadata().map_err(read)?.len();
-    let mut head = Vec::with_capacity(HEAD);
-    file.by_ref().take(HEAD as u64).read_to_end(&mut head).map_err(read)?;
     let name = path.file_name().unwrap_or_default().to_string_lossy();
+    of_file(path, &name).map_err(|error| format!("{name} could not be read: {error}"))
+}
+
+/// What the file at `path` is, by the name it is to have.
+pub(super) fn of_file(path: &Path, name: &str) -> std::io::Result<FileKind> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut head = Vec::with_capacity(HEAD);
+    file.by_ref().take(HEAD as u64).read_to_end(&mut head)?;
     if head.starts_with(b"PK\x03\x04") && size <= LOOKED_INTO {
-        file.read_to_end(&mut head).map_err(read)?;
+        file.read_to_end(&mut head)?;
         return Ok(of_archive(&head));
     }
-    Ok(of_bytes(&head, &name))
+    Ok(of_bytes(&head, name))
 }
 
 /// What a file that starts with these bytes is, by the name it has.
