@@ -444,7 +444,7 @@ fn managed_checks_defer_to_the_person_outside_auto() {
         let mut browser = LocalPage {frames:vec![check.clone()].into(),events:Mutex::new(vec![])};
         let (sender, commands) = mpsc::channel();
         drop(sender);
-        assert!(Watch::new(&check).wait(&agent, &id, &mut browser, &commands, "verification", &mut Journey::default()).is_err());
+        assert!(Watch::new(&check).wait(&agent, &id, &mut browser, &Inbox::new(&commands), "verification", &mut Journey::default()).is_err());
         assert!(matches!(browser.events.lock().unwrap().as_slice(), [Told::Paused(_)]));
         assert!(calls.lock().unwrap().is_empty());
     }

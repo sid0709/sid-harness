@@ -15,7 +15,7 @@ use crate::{
 
 use crate::words::{phrase, t};
 
-use super::{DraftPage, Journey, RunBrowser, closing, watch::run_failure};
+use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
 /// How long a page the closing actions went to is given to draw before the screen is looked at.
@@ -38,6 +38,18 @@ pub fn run(
     id: &str,
     browser: &mut dyn RunBrowser,
     commands: &Receiver<RunCommand>,
+    tools: &dyn ToolPort,
+    journey: &mut Journey,
+) -> Result<String, String> {
+    run_heard(agent, id, browser, &Inbox::new(commands), tools, journey)
+}
+
+/// [`run`], for a run whose tools take up what the person says too (`inbox`).
+pub(super) fn run_heard(
+    agent: &Agent,
+    id: &str,
+    browser: &mut dyn RunBrowser,
+    commands: &Inbox<'_>,
     tools: &dyn ToolPort,
     journey: &mut Journey,
 ) -> Result<String, String> {

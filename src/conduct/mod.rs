@@ -18,6 +18,7 @@ mod keyed;
 mod history;
 mod key_tools;
 mod host;
+mod inbox;
 mod metered;
 pub mod options;
 pub mod search;
