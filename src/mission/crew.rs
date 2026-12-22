@@ -20,9 +20,24 @@ impl Crew {
         self.pieces.iter().filter(|piece| piece.state == state).count()
     }
 
+    /// How the piece `id` stands now. False when the crew has another number: the piece is not one of its own.
+    pub fn take(&mut self, id: PieceId, piece: &Piece) -> bool {
+        let at = usize::try_from(id.piece).ok().and_then(|piece| piece.checked_sub(1));
+        let is_its_own = self.number == id.crew;
+        if let Some(known) = at.filter(|_| is_its_own).and_then(|at| self.pieces.get_mut(at)) {
+            known.clone_from(piece);
+        }
+        is_its_own
+    }
+
+    /// Whether none of the pieces goes on any more, by itself or at the person's word.
+    pub fn is_over(&self) -> bool {
+        self.pieces.iter().all(Piece::is_over)
+    }
+
     /// The run is over: no piece of it goes on, and none begins.
     pub fn end(&mut self) {
-        for piece in self.pieces.iter_mut().filter(|piece| piece.waits || !piece.state.is_over()) {
+        for piece in self.pieces.iter_mut().filter(|piece| !piece.is_over()) {
             piece.state = PieceState::Left;
             piece.waits = false;
         }
@@ -50,6 +65,12 @@ pub struct Piece {
     /// The address of the page it is on.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub page: String,
+}
+
+impl Piece {
+    fn is_over(&self) -> bool {
+        self.state.is_over() && !self.waits
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

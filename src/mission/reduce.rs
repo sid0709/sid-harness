@@ -206,14 +206,10 @@ impl MissionSnapshot {
 
     /// The crews of a run are counted anew by each run: a piece is of the last crew of its number.
     fn piece(&mut self, id: PieceId, piece: &Piece) {
-        let crew = self.lines.iter_mut().rev().find_map(|line| match line {
-            Line::Crew { crew } if crew.number == id.crew => Some(crew),
-            _ => None,
+        self.lines.iter_mut().rev().any(|line| match line {
+            Line::Crew { crew } => crew.take(id, piece),
+            _ => false,
         });
-        let at = usize::try_from(id.piece).ok().and_then(|piece| piece.checked_sub(1));
-        if let Some(known) = crew.zip(at).and_then(|(crew, at)| crew.pieces.get_mut(at)) {
-            known.clone_from(piece);
-        }
     }
 
     fn draft(&mut self, note: &DraftNote) {
