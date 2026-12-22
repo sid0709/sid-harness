@@ -36,7 +36,8 @@ fn a_cause_the_page_does_not_state_comes_back_once_as_a_guess_and_stands_beside_
     assert!(audit.questions["cause"].instructions.contains(&format!("The page's own words about it: {NO_ACCOUNT:?}.")), "{}", audit.questions["cause"].instructions);
 }
 
-/// A model that keeps to what the page says is told nothing, and one with no page that refused it is not asked about a cause at all.
+/// A model that keeps to what the page says is told nothing, and one with no page that refused it, or none that still says so, is not asked
+/// about a cause at all.
 #[test]
 fn a_cause_is_only_asked_about_while_a_refusal_stands_and_one_the_page_states_is_no_guess() {
     let seeing = r#"{"status":"working","observation":"The page says it cannot open an account.","message":"Looking.","actions":[{"kind":"wait","ms":100}]}"#;
@@ -46,15 +47,23 @@ fn a_cause_is_only_asked_about_while_a_refusal_stands_and_one_the_page_states_is
     run.sees(refused());
     assert!(run.told().contains("The page refused the click") && !run.told().contains("a guess. "), "{}", run.told());
 
+    let last_audit = |run: &Run| {
+        let asked = run.asked.lock().unwrap();
+        asked.iter().rev().find(|decision| decision.rule == "audit").unwrap().questions.keys().cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(last_audit(&run), ["cause", "conflated", "supported"]);
+    run.sees(form("k7f2", &[]));
+    run.sees(form("k7f2", &[]));
+    assert_eq!(last_audit(&run), ["conflated", "supported"], "the page no longer says so");
+
     let mut run = Run::new(&[seeing], &[("supported", &["0.95"])]);
     run.sees(form("k7f2", &[]));
     run.sees(form("k7f2", &[]));
-    let asked = run.asked.lock().unwrap();
-    let audit = asked.iter().find(|decision| decision.rule == "audit").unwrap();
-    assert_eq!(audit.questions.keys().collect::<Vec<_>>(), ["conflated", "supported"]);
+    assert_eq!(last_audit(&run), ["conflated", "supported"]);
 }
 
-/// A step that reports nothing of the page is still read for a cause, and for nothing else.
+/// A step that reports nothing of the page is still read for a cause, and for nothing else. The guess stands beside a refused answer too,
+/// which has no line of its own at the looks after it.
 #[test]
 fn a_step_with_no_report_is_read_for_a_cause_alone() {
     let message = r#"{"status":"working","message":"The code was wrong again.","actions":[{"kind":"wait","ms":100}]}"#;
@@ -64,21 +73,65 @@ fn a_step_with_no_report_is_read_for_a_cause_alone() {
     run.sees(refused());
     assert!(run.told().contains("Keep it in your notes as a guess"), "{}", run.told());
     assert!(!run.told().contains("could not find what you wrote there"), "nothing was reported: {}", run.told());
+    assert!(run.told().contains(&format!("still says: {NO_ACCOUNT:?}. You gave this as the cause: {GUESS:?}. The page does not say so: it is a guess.\n")), "{}", run.told());
     let asked = run.asked.lock().unwrap();
     assert_eq!(asked.iter().find(|decision| decision.rule == "audit").unwrap().questions.keys().collect::<Vec<_>>(), ["cause"]);
 }
 
-/// The guess goes with the reason it was made about: once the page says something else, it is no longer held against the model.
+/// The guess goes with the reason it was made about: once the page says something else, it is no longer held against the model. Given the same
+/// reason again, it is told again.
 #[test]
 fn a_guess_goes_with_the_reason_it_was_about() {
-    let refusal = |said: &str| Refusal { url: FORM.into(), click: "the click on \"Open account\"".into(), times: 1, same: 1, other: true, said: said.into(), ..Default::default() };
-    let mut run = Run::new(&[SEND, SEND, WAIT], &[("outcome", &["other"]), ("line", &[NO_ACCOUNT, "Come back tomorrow."])]);
-    run.sees(form("k7f2", &[]));
-    run.sees(refused());
-    run.agent.session(&run.id).unwrap().lock().unwrap().refusal = Some(Refusal { guess: Some(GUESS.into()), guess_told: true, ..refusal(NO_ACCOUNT) });
-    run.sees(form("", &[("text", "Come back tomorrow.", "", &[])]));
+    let refused_again_with = |line: &str| {
+        let mut run = Run::new(&[SEND, SEND, WAIT], &[("outcome", &["other"]), ("line", &[NO_ACCOUNT, line])]);
+        run.sees(form("k7f2", &[]));
+        run.sees(refused());
+        {
+            let session = run.agent.session(&run.id).unwrap();
+            let mut session = session.lock().unwrap();
+            let refusal = session.refusal.as_mut().unwrap();
+            (refusal.guess, refusal.guess_told) = (Some(GUESS.into()), true);
+        }
+        run.sees(form("", &[("text", line, "", &[])]));
+        run
+    };
+    let run = refused_again_with("Come back tomorrow.");
     let now = run.refusal().unwrap();
     assert_eq!((now.times, now.same, now.guess, now.gone), (2, 1, None, vec![NO_ACCOUNT.to_string()]));
+    assert!(!run.thought().contains(GUESS), "{}", run.thought());
+
+    let run = refused_again_with(NO_ACCOUNT);
+    let now = run.refusal().unwrap();
+    assert_eq!((now.times, now.same, now.guess.as_deref()), (2, 2, Some(GUESS)));
+    assert!(run.thought().contains("Keep it in your notes as a guess"), "{}", run.thought());
+}
+
+/// A guess is told while the page stands by the refusal it is about, and not once the page no longer says so.
+#[test]
+fn a_guess_about_a_refusal_that_is_over_is_not_told() {
+    for (now, tells) in [(refused(), true), (form("", &[]), false)] {
+        let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["other"]), ("line", &[NO_ACCOUNT])]);
+        run.sees(form("k7f2", &[]));
+        run.sees(refused());
+        run.agent.session(&run.id).unwrap().lock().unwrap().note_guess(GUESS.into());
+        run.sees(now);
+        assert_eq!(run.told().contains("Keep it in your notes as a guess"), tells, "{}", run.told());
+    }
+}
+
+/// A sentence is taken for a guess only when it is likely that one of them gives a cause the page does not state, whichever it is.
+#[test]
+fn a_sentence_is_a_guess_only_when_that_is_likely() {
+    use crate::ports::{Answer, Verdicts};
+    let refusal = Refusal { url: FORM.into(), said: NO_ACCOUNT.into(), ..Default::default() };
+    let check = CauseCheck::of(Some(&refusal), "Trying again. The code was wrong again.", "", "").unwrap();
+    let read = |given: &[(&str, f64)]| {
+        let answer = Answer { probabilities: given.iter().map(|(option, p)| (option.to_string(), *p)).collect(), ..Default::default() };
+        check.read(&Verdicts { answers: [("cause".to_string(), answer)].into(), ..Default::default() })
+    };
+    assert_eq!(read(&[("c1", 0.1), ("c2", 0.5), ("none", 0.4)]), None);
+    assert_eq!(read(&[("c1", 0.35), ("c2", 0.4), ("none", 0.25)]).as_deref(), Some(GUESS));
+    assert_eq!(check.read(&Verdicts::default()), None, "it was not answered");
 }
 
 /// The sentences put to the decision model: the message and the report as they come, the notes from their end, with no mark of a list, each

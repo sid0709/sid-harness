@@ -116,7 +116,7 @@ impl Agent {
         let second = s.task.hybrid();
         let started = std::time::SystemTime::now();
         let handle = std::thread::spawn(move || ask_screen(decider.as_ref(), &thresholds, &screenshot, map.as_deref(), &evidence, &words, second, 0));
-        s.pending_check = Some(PendingCheck { expect: expect.to_string(), started, handle });
+        s.pending_check = Some(PendingCheck { expect: expect.to_string(), started, handle, past_click: false });
         Some(Outcome::Continue)
     }
 
@@ -125,7 +125,7 @@ impl Agent {
     /// that the batch after it ran before the answer came; a check that could not be made does the same. A check that could not
     /// tell holds nothing back: the next batch is checked on its own, with its own wait.
     pub(crate) fn settle_check(&self, s: &mut Session) {
-        let Some(PendingCheck { expect, started, handle }) = s.pending_check.take() else { return };
+        let Some(PendingCheck { expect, started, handle, past_click }) = s.pending_check.take() else { return };
         let looked = handle.join().unwrap_or_else(|_| Err(Error::new(ErrorKind::Server, "the check stopped")));
         s.pending_calls.push(ModelCall::decision(&format!("expected: {expect}"), looked.as_ref().map(|(_, verdicts, _)| verdicts), started));
         let (verdict, verdicts, pictured) = match looked {
@@ -135,7 +135,6 @@ impl Agent {
                 s.checker_failed();
                 s.last_check = Some(CheckTrace { expect, outcome: Outcome::Look(String::new()).name().to_string(), error: err.to_string(), ..Default::default() });
                 self.log_event(s, "checkpoint", serde_json::json!({"outcome": "model", "reason": "the checker could not be asked", "deferred": true, "error": err.to_string()}));
-                s.settle_pressed(false);
                 self.abandon(s, "The screen could not be checked, so the rest of your plan did not run.");
                 return;
             }
@@ -169,8 +168,8 @@ impl Agent {
                 "check": crate::ask::clip(&expect, 200),
             }),
         );
-        s.settle_pressed(matches!(outcome, Outcome::Continue));
         match outcome {
+            Outcome::Continue if past_click => s.page_took_pressed(),
             Outcome::Continue | Outcome::Wait => {}
             Outcome::Look(reason) => self.abandon(
                 s,

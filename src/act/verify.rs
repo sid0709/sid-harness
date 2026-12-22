@@ -40,6 +40,8 @@ pub struct PendingCheck {
     pub expect: String,
     pub started: std::time::SystemTime,
     pub handle: std::thread::JoinHandle<Result<(Verdict, Verdicts, bool), Error>>,
+    /// Whether that batch had the click that sends the page or goes on, which the page took if the answer is "yes" (`gate::refusal`).
+    pub past_click: bool,
 }
 
 /// What the checker made of a screenshot: the probability of each of its questions. "Matches"

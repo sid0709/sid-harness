@@ -37,6 +37,7 @@ fn sent_again_with(reads: &[(&str, &[&str])], page: &dyn Fn() -> PageMap) -> Run
     let looks = run.looks();
     let step = run.sees(page());
     assert!(run.looks() == looks && matches!(step.actions[0].kind, Kind::Scroll { .. }), "the plan goes on without the model: {step:?}");
+    assert!(run.agent.session(&run.id).unwrap().lock().unwrap().pending_check.is_some(), "the check is being made beside it");
     assert_eq!((run.judged().len(), run.refusal().map(|refusal| refusal.times)), (1, Some(1)), "nobody has said yet what became of the click");
     run
 }
@@ -62,16 +63,62 @@ fn a_plan_that_went_past_a_refused_click_has_it_judged_when_the_check_says_no() 
     assert!(run.thought().contains("did not accept the click on \"Open account\" 2 times in a row"), "{}", run.thought());
 }
 
-/// The checker could not tell: the plan goes on, and the click is judged at the model's next look.
+/// The checker could not tell, or found the page still loading: the plan goes on, and the click is judged at the model's next look.
 #[test]
-fn a_plan_that_goes_on_unsure_leaves_the_click_to_be_judged() {
+fn a_plan_that_goes_on_without_a_yes_leaves_the_click_to_be_judged() {
     let wrong = || form("", &[("alert", CODE_WRONG, "", &[])]);
-    let mut run = sent_again_with(&[("matches", &["0.5"])], &wrong);
-    let looks = run.looks();
-    run.sees(wrong());
-    assert_eq!((run.looks(), run.judged().len(), run.refusal().unwrap().times), (looks, 1, 1), "the click still waits to be judged");
-    run.sees(wrong());
-    assert_eq!((run.judged().len(), run.refusal().unwrap().times), (2, 2));
+    // The first "matches" is the check of the code typed before; the fourth "loading" is asked with the check of the click.
+    let unsure: [(&str, &[&str]); 1] = [("matches", &["0.95", "0.5"])];
+    let loading: [(&str, &[&str]); 2] = [("matches", &["0.95", "0.1"]), ("loading", &["0.0", "0.0", "0.0", "0.9", "0.0"])];
+    for reads in [&unsure[..], &loading[..]] {
+        let mut run = sent_again_with(reads, &wrong);
+        let looks = run.looks();
+        run.sees(wrong());
+        assert_eq!((run.looks(), run.judged().len(), run.refusal().unwrap().times), (looks, 1, 1), "the click still waits to be judged");
+        run.sees(wrong());
+        assert_eq!((run.judged().len(), run.refusal().unwrap().times), (2, 2));
+    }
+}
+
+/// The same where the check is waited for, which it is once one before it was unsure.
+#[test]
+fn a_check_that_is_waited_for_and_unsure_leaves_the_click_to_be_judged() {
+    let mut task = Task::new("open an account").with_autonomy(Autonomy::Auto);
+    task.mode = Mode::Dom;
+    let config = Config { max_stale: 100, defer_checks: false, ..Config::default() };
+    let mut run = Run::with(config, task, &[ON, WAIT], &[("outcome", &["answers"]), ("line", &[CODE_WRONG]), ("matches", &["0.5"])]);
+    let wrong = || form("", &[("alert", CODE_WRONG, "", &[])]);
+    run.sees(form("k7f3", &[]));
+    while run.looks() == 1 {
+        assert!(run.judged().is_empty());
+        run.sees(wrong());
+    }
+    assert_eq!(run.judged().len(), 1);
+}
+
+/// A page the checker finds loading is waited for, which is not going on past the click.
+#[test]
+fn a_page_the_checker_waits_for_has_not_taken_the_click() {
+    let on = r#"{"status":"working","message":"Going on.","actions":[{"kind":"click","target":4,"label":"Open account","commit":"next","check":"the next step is shown"},{"kind":"click","target":3,"label":"Code"},{"kind":"type","text":"k7f2"}]}"#;
+    let mut run = Run::new(&[on, WAIT], &[("outcome", &["other"]), ("line", &[NO_ACCOUNT]), ("matches", &["0.02"]), ("contradicted", &["0.97"]), ("loading", &["0.0", "0.9", "0.0"])]);
+    run.sees(form("k7f2", &[]));
+    let step = run.sees(refused());
+    assert!(run.looks() == 1 && matches!(step.actions[..], [Action { kind: Kind::Wait { .. }, .. }]), "{step:?}");
+    run.sees(refused());
+    assert_eq!((run.looks(), run.judged().len()), (2, 1));
+    assert!(run.told().contains(&format!("It says: {NO_ACCOUNT:?}.")), "{}", run.told());
+}
+
+/// Pages read out of sight leave the page as it was: the click made on it is still judged when the page answers.
+#[test]
+fn a_page_read_out_of_sight_does_not_let_the_click_go() {
+    let read = r#"{"status":"working","message":"Reading.","actions":[{"kind":"read_pages","urls":["https://example.test/help"]}]}"#;
+    let mut run = Run::new(&[SEND, read, WAIT], &[("outcome", &["other"]), ("line", &[NO_ACCOUNT])]);
+    run.sees(form("k7f2", &[]));
+    let step = run.sees(form("k7f2", &[]));
+    assert!(matches!(step.actions[..], [Action { kind: Kind::ReadPages { .. }, .. }]), "{step:?}");
+    run.sees(refused());
+    assert_eq!(run.judged().len(), 1);
 }
 
 /// A check of what was done later says nothing of a click the model has already seen the page keep silent about.

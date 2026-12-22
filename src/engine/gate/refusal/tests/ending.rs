@@ -55,6 +55,21 @@ fn a_stop_at_a_reason_that_is_new_goes_back_though_the_page_had_refused_before()
     assert_eq!(run.sees(refused()).status, Status::NeedPerson);
 }
 
+/// Every look at a page that stands by its refusal is counted, also one at which nobody can say what became of a click made since: the page
+/// was sent again, so a stop there stands, however long the decision model is down or the page is at work.
+#[test]
+fn a_stop_after_another_try_stands_though_that_try_could_not_be_judged() {
+    for outcome in ["fails", "working"] {
+        let mut run = Run::new(&[SEND, SEND, STOP], &[("outcome", &["other", outcome]), ("line", &[NO_ACCOUNT])]);
+        run.sees(form("k7f2", &[]));
+        run.sees(refused());
+        while run.looks() < 3 {
+            run.sees(refused());
+        }
+        assert_eq!((run.last.status, run.refusal().unwrap().looks), (Status::NeedPerson, 1), "{outcome}");
+    }
+}
+
 /// A site that has nothing for the run is not asked about again once it said so: the stop needs no other word than the site's.
 #[test]
 fn an_unavailable_stop_stands_on_the_sites_words() {
@@ -67,14 +82,33 @@ fn an_unavailable_stop_stands_on_the_sites_words() {
     assert!(run.asked.lock().unwrap().iter().all(|decision| decision.rule != "closed"), "the site has said it");
 }
 
+/// What a run with nobody beside it may stop for is as it was: a refusal does not make a stop stand that its rules do not allow.
+#[test]
+fn a_refusal_allows_no_stop_the_rules_of_the_run_do_not() {
+    let other = STOP.replace("account_rejected", "other");
+    for (autonomy, status) in [(Autonomy::Auto, Status::Working), (Autonomy::Ask, Status::NeedPerson)] {
+        let task = Task::new("open an account").with_autonomy(autonomy).allow(crate::task::Irreversible::CreateAccount, crate::task::Allowance::Auto);
+        assert_eq!(task.may_stop_for(StopReason::Other), autonomy == Autonomy::Ask);
+        let mut run = Run::of(task, &[SEND, WAIT, &other], &OTHER);
+        run.sees(form("k7f2", &[]));
+        run.sees(refused());
+        assert_eq!(run.sees(refused()).status, status);
+    }
+}
+
 /// A stop the person's own rules do not allow is sent back as before, and so is one at a refusal of an answer, which can be set again.
 #[test]
 fn a_stop_that_is_not_for_the_refusal_is_judged_as_before() {
-    let barred = STOP.replace("account_rejected", "decision");
-    let mut run = Run::new(&[SEND, WAIT, &barred], &OTHER);
-    run.sees(form("k7f2", &[]));
-    run.sees(refused());
-    assert_eq!(run.sees(refused()).status, Status::Working);
+    // A decision is no reason to stop with nobody beside the run; with the person there it is one, and the page is gone through first.
+    let decision = STOP.replace("account_rejected", "decision");
+    for autonomy in [Autonomy::Auto, Autonomy::Ask] {
+        let task = Task::new("open an account").with_autonomy(autonomy).allow(crate::task::Irreversible::CreateAccount, crate::task::Allowance::Auto);
+        let mut run = Run::of(task, &[SEND, WAIT, &decision], &OTHER);
+        run.sees(form("k7f2", &[]));
+        run.sees(refused());
+        assert_eq!(run.sees(refused()).status, Status::Working);
+        assert!(run.agent.session(&run.id).unwrap().lock().unwrap().stop_passes > 0);
+    }
 
     let mut run = Run::new(&[SEND, WAIT, STOP], &[("outcome", &["answers"]), ("line", &[CODE_WRONG])]);
     let wrong = || form("", &[("text", CODE_WRONG, "", &[])]);
@@ -85,7 +119,7 @@ fn a_stop_that_is_not_for_the_refusal_is_judged_as_before() {
     assert!(run.agent.session(&run.id).unwrap().lock().unwrap().stop_passes > 0);
 }
 
-/// The site's sentence is not put in twice, and a stop for something else keeps its own words.
+/// The site's sentence is not put in twice. A stop for something else keeps its own words, and so does one at a refused answer.
 #[test]
 fn the_sites_sentence_is_put_in_once_and_only_into_a_stop_for_the_refusal() {
     let quoted = STOP.replace("The site did not open the account.", NO_ACCOUNT);
@@ -100,6 +134,14 @@ fn the_sites_sentence_is_put_in_once_and_only_into_a_stop_for_the_refusal() {
     let here = Observation { url: FORM.to_string(), page: Some(refused()), ..Default::default() };
     session.quote_refusal(&here, &mut reply);
     assert_eq!(reply.stop.unwrap().problem, "A code was sent.");
+    drop(session);
+
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["answers"]), ("line", &[NO_ACCOUNT])]);
+    run.sees(form("k7f2", &[]));
+    run.sees(refused());
+    let mut reply = Reply { status: Status::NeedPerson, stop: Some(StopInfo { reason: StopReason::AccountRejected, problem: "It did not open.".into(), action: String::new() }), ..Default::default() };
+    run.agent.session(&run.id).unwrap().lock().unwrap().quote_refusal(&here, &mut reply);
+    assert_eq!(reply.stop.unwrap().problem, "It did not open.");
 }
 
 /// A refusal makes no "done" easier: what the request asks for is read on the page as ever, and a "done" it does not show is sent back.

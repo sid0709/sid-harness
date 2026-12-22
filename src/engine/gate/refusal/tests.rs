@@ -13,7 +13,9 @@ use crate::task::{Autonomy, Mode, Task};
 use crate::testing::{Reads, Sequenced};
 
 mod around;
+mod asked;
 mod cause;
+mod count;
 mod ending;
 mod words;
 
@@ -143,6 +145,7 @@ fn a_refusal_is_read_once_the_page_has_settled_and_told_with_what_came_and_what_
     let told = run.told();
     assert!(told.contains(&format!("The page did not accept the click on \"Open account\". It says: {CODE_WRONG:?}. It marks these fields as wrong: \"Code\".")), "{told}");
     assert!(!told.contains("It names no answer"), "{told}");
+    assert!(told.contains("s1a1 done"), "what the click did is told after the wait: {told}");
     assert_eq!(run.thought.lock().unwrap().len(), 0, "one refusal is no reason to think longer");
     // The model types the code again, which clears the message, and sends.
     run.sees(form("k7f2", &[]));
@@ -175,7 +178,8 @@ fn a_wrong_answer_is_set_again_and_sent_again_with_no_limit() {
     for time in 1..=12 {
         let step = run.sees(form("", &[("alert", CODE_WRONG, "", &[])]));
         assert_eq!(step.status, Status::Working);
-        assert_eq!(step.actions.len(), 2, "the click that sends is held for a look: {:?}", step.dropped);
+        assert_eq!(step.actions.len(), 2);
+        assert!(step.dropped.iter().any(|line| line.contains("was held back")), "the click that sends is held for a look: {:?}", step.dropped);
         assert_eq!(run.refusal().unwrap().times, time);
         let told = if time == 1 { run.told() } else { run.thought() };
         assert!(told.contains("Set each field it names again") && !told.contains("end now") && !told.contains("account_rejected\" when"), "{told}");
@@ -235,7 +239,7 @@ fn a_message_that_comes_late_is_still_read() {
 }
 
 /// A refusal that no words of the page bear out is not told: it is only what the decision model thinks. A field the page marks as wrong
-/// bears one out without a word.
+/// bears one out without a word, for an answer alone.
 #[test]
 fn a_refusal_is_told_only_on_what_the_page_shows() {
     let hint: Line = ("text", "Fields with a star are needed", "", &[]);
@@ -245,9 +249,16 @@ fn a_refusal_is_told_only_on_what_the_page_shows() {
     assert_eq!(run.judged().len(), 1);
     assert!(!run.told().contains("did not accept") && run.refusal().is_none(), "{}", run.told());
 
+    let marked = || map(&[("heading", "Open an account", "", &[]), ("textbox", "Email", "a@example.test", &["invalid"]), ("textbox", "Code", "k7f2", &[]), ("button", "Open account", "", &[])]);
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["other"])]);
+    run.sees(form("k7f2", &[]));
+    run.sees(marked());
+    assert_eq!(run.judged().len(), 1);
+    assert!(!run.told().contains("did not accept") && run.refusal().is_none(), "{}", run.told());
+
     let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["answers"])]);
     run.sees(form("k7f2", &[]));
-    run.sees(map(&[("heading", "Open an account", "", &[]), ("textbox", "Email", "a@example.test", &["invalid"]), ("textbox", "Code", "k7f2", &[]), ("button", "Open account", "", &[])]));
+    run.sees(marked());
     assert!(!run.judged()[0].questions.contains_key("line"), "there is no line to pick");
     assert!(run.told().contains("The page did not accept the click on \"Open account\". It still shows the form. It marks these fields as wrong: \"Email\"."), "{}", run.told());
 }
@@ -266,7 +277,7 @@ fn a_click_is_let_go_once_something_else_was_done_to_the_page() {
 #[test]
 fn a_page_that_stays_at_work_on_the_click_is_told_so_once_the_waits_run_out() {
     let busy = || form("k7f2", &[("status", "Sending your answers", "", &[])]);
-    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["working"])]);
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["working", "working", "working", "working", "working", "working", "working", "other"]), ("line", &["none", "none", "none", "none", "none", "none", "none", NO_ACCOUNT])]);
     run.sees(form("k7f2", &[]));
     let waits: Vec<Kind> = (0..6).map(|_| run.sees(busy()).actions[0].kind.clone()).collect();
     assert_eq!(waits, [500, 1000, 1500, 2000, 2500, 3000].map(|ms| Kind::Wait { ms }));
@@ -274,6 +285,8 @@ fn a_page_that_stays_at_work_on_the_click_is_told_so_once_the_waits_run_out() {
     run.sees(busy());
     assert_eq!(run.looks(), 2);
     assert!(run.told().contains("The page is still at work on the click on \"Open account\", though it was waited for. Do not make that click again"), "{}", run.told());
+    run.sees(form("", &[("text", NO_ACCOUNT, "", &[])]));
+    assert!(run.told().contains(&format!("It says: {NO_ACCOUNT:?}.")), "the answer is read when it comes: {}", run.told());
 }
 
 /// While the page stands by a refusal that no answer can put right, the line on it comes with every look, no line says that an unchanged
@@ -303,6 +316,21 @@ fn a_refusal_for_another_reason_stands_beside_every_look_and_is_thought_about_ag
     assert!(!run.told().contains("The page refused"), "{}", run.told());
 }
 
+/// A refusal of an answer is the run's to put right: it is told once, stands beside no look after, and brings no thinking on by itself.
+#[test]
+fn a_refusal_of_an_answer_is_told_once() {
+    let wrong = || form("", &[("alert", CODE_WRONG, "", &[])]);
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["answers"]), ("line", &[CODE_WRONG])]);
+    run.sees(form("k7f2", &[]));
+    run.sees(wrong());
+    assert!(run.told().contains("The page did not accept"), "{}", run.told());
+    for _ in 0..4 {
+        run.sees(wrong());
+        assert!(!run.told().contains("The page did not accept") && !run.told().contains("The page refused"), "{}", run.told());
+    }
+    assert_eq!((run.looks(), run.thought.lock().unwrap().len()), (6, 0));
+}
+
 /// The same reason twice: what was done between the two changed nothing, and the model is told to end unless the page gives another cause.
 #[test]
 fn the_same_reason_twice_asks_for_the_end() {
@@ -318,15 +346,32 @@ fn the_same_reason_twice_asks_for_the_end() {
     assert_eq!((refusal.times, refusal.same, refusal.gone.len()), (2, 2, 0));
 }
 
-/// With no decision model, or one that cannot be asked, nothing is said of the click: the model looks at the page as before.
+/// A page that was waited for as one that loads is not waited for as long again for the click.
+#[test]
+fn the_waits_for_a_page_that_loads_count_for_the_click() {
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["working"]), ("loading", &["0.0", "0.9"])]);
+    run.sees(form("k7f2", &[]));
+    let mut waits = 0;
+    while run.looks() == 1 {
+        run.sees(form("k7f2", &[("status", "Sending your answers", "", &[])]));
+        waits += 1;
+    }
+    assert_eq!((waits, run.judged().len()), (7, 1), "six waits for the page, then the look");
+    assert!(run.told().contains("The page is still at work on the click"), "{}", run.told());
+}
+
+/// With no decision model, or one that cannot be asked, nothing is said of the click: the model looks at the page as before. The click is
+/// asked about again at the next look.
 #[test]
 fn nothing_is_said_when_the_decision_model_cannot_be_asked() {
-    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["fails"])]);
+    let mut run = Run::new(&[SEND, WAIT], &[("outcome", &["fails", "other"]), ("line", &[NO_ACCOUNT])]);
     run.sees(form("k7f2", &[]));
     run.sees(form("", &[("alert", NO_ACCOUNT, "", &[])]));
     assert_eq!(run.looks(), 2);
     assert!(!run.told().contains("did not accept"), "{}", run.told());
     assert!(run.refusal().is_none());
+    run.sees(form("", &[("alert", NO_ACCOUNT, "", &[])]));
+    assert!(run.told().contains(&format!("It says: {NO_ACCOUNT:?}.")), "{}", run.told());
 
     let (model, told) = Sequenced::new(&[SEND, WAIT]);
     let agent = Agent::new(Config::default(), model);

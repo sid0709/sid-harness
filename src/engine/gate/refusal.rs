@@ -38,8 +38,6 @@ pub struct Pressed {
     id: String,
     click: String,
     control: String,
-    /// Whether the plan went on past it while the check of its batch is still being made (`Agent::defer_check`).
-    checking: bool,
     /// How many times the page was waited for because it was still at work on the click.
     waits: u32,
     /// What the page said when it was last asked about with nothing to tell.
@@ -67,8 +65,6 @@ pub struct Refusal {
     pub(super) guess_told: bool,
     /// How many looks the model had since the one it was told at.
     pub(super) looks: u32,
-    /// Whether a stop for it was sent back.
-    pub(super) sent_back: bool,
 }
 
 impl Session {
@@ -77,7 +73,7 @@ impl Session {
     pub(crate) fn note_pressed(&mut self, results: &[crate::observe::ActionResult], before: Option<&PageMap>) {
         let mut touched = false;
         let mut pressed = None;
-        for action in results.iter().filter(|result| result.ok && !result.held && !result.skipped).filter_map(|result| self.by_id.get(&result.id)) {
+        for action in results.iter().filter(|result| result.ok && !result.skipped).filter_map(|result| self.by_id.get(&result.id)) {
             if leaves_page(action.commit) {
                 pressed = Some(action);
             } else {
@@ -88,38 +84,29 @@ impl Session {
         if let (Some(click), Some(url)) = (pressed, url) {
             let control = click.target.as_ref().map(|target| words::identity(&target.role, &target.name)).unwrap_or_default();
             let (id, click) = (click.id.clone(), told::the_click(click));
-            self.pressed = Some(Pressed { url, before: PageWords::of(before), id, click, control, checking: false, waits: 0, read: None });
+            self.pressed = Some(Pressed { url, before: PageWords::of(before), id, click, control, waits: 0, read: None });
         } else if touched {
             self.pressed = None;
         }
     }
 
     /// The plan goes on past a click among these results, all since the model last looked, with no look of its own: the checker saw
-    /// what the model expected of the click, so the page took it. While that check is still being made, its answer says so
-    /// (`settle_pressed`).
+    /// what the model expected of the click, so the page took it. While that check is still being made, only its "yes" says so
+    /// (`Agent::settle_check`).
     pub(crate) fn went_past_pressed(&mut self, step: &Step, results: &[crate::observe::ActionResult]) {
         let waits = step.actions.iter().all(|action| matches!(action.kind, Kind::Wait { .. }));
-        let Some(pressed) = self.pressed.as_mut().filter(|pressed| results.iter().any(|result| result.id == pressed.id)) else { return };
-        if waits || self.unsure_checks > 0 {
+        let made = self.pressed.as_ref().is_some_and(|pressed| results.iter().any(|result| result.id == pressed.id));
+        if waits || !made || self.unsure_checks > 0 {
             return;
         }
-        if self.pending_check.is_some() {
-            pressed.checking = true;
-        } else {
-            self.page_took_pressed();
-        }
-    }
-
-    /// Takes in the check that was made while the plan went on past the click. Anything but a "yes" leaves the click to be judged.
-    pub(crate) fn settle_pressed(&mut self, confirmed: bool) {
-        let went_past = self.pressed.as_mut().is_some_and(|pressed| std::mem::take(&mut pressed.checking));
-        if went_past && confirmed {
-            self.page_took_pressed();
+        match self.pending_check.as_mut() {
+            Some(check) => check.past_click = true,
+            None => self.page_took_pressed(),
         }
     }
 
     /// The page took the click: there is nothing to judge, and the refusals before it are over.
-    fn page_took_pressed(&mut self) {
+    pub(crate) fn page_took_pressed(&mut self) {
         self.pressed = None;
         self.refusal = None;
     }
@@ -177,13 +164,10 @@ impl Agent {
         // Where the page can be read and has not a word more than before the click, there is nothing to judge yet.
         let mute = obs.page.is_some() && obs.notes.is_empty() && fresh.is_empty() && now.loud.is_empty() && now.marked.is_empty() && earlier.is_none();
         if mute || pressed.read.as_ref() == Some(&now) || !self.checks_on(s) {
-            s.pressed = Some(pressed);
-            self.follow_refusal(s, obs);
-            return None;
+            return self.keep_pressed(s, obs, pressed);
         }
         let Some((mut outcome, said)) = self.ask_pressed(s, obs, &pressed, &now, earlier.as_ref()) else {
-            s.pressed = Some(pressed);
-            return None;
+            return self.keep_pressed(s, obs, pressed);
         };
         self.log_event(s, "submit", serde_json::json!({"outcome": outcome.option(), "click": pressed.click, "said": said, "new": fresh.len(), "waits": pressed.waits, "refusedBefore": earlier.as_ref().map_or(0, |refusal| refusal.times)}));
         // A refusal is told on what the page says: one that no line of the map bears out, no field it marks as wrong and nothing the
@@ -199,8 +183,7 @@ impl Agent {
                 let waits = pressed.waits;
                 if waits > self.config.hollow_waits {
                     s.notes.push(told::still_working(&pressed.click));
-                    s.pressed = Some(pressed);
-                    return None;
+                    return self.keep_pressed(s, obs, pressed);
                 }
                 s.pressed = Some(pressed);
                 let ms = (self.config.hollow_wait_ms * waits as u64).min(self.config.hollow_wait_max_ms);
@@ -214,9 +197,7 @@ impl Agent {
             // An answer may still come: the click is asked about again when the page says something else.
             Outcome::Silent => {
                 pressed.read = Some(now);
-                s.pressed = Some(pressed);
-                self.follow_refusal(s, obs);
-                None
+                self.keep_pressed(s, obs, pressed)
             }
             Outcome::Answers | Outcome::Other => {
                 let refusal = Refusal { url: here, click: pressed.click, times: 1, same: 1, other: outcome == Outcome::Other, said, ..Default::default() };
@@ -224,6 +205,13 @@ impl Agent {
                 None
             }
         }
+    }
+
+    /// Keeps the click for a later look, when there is nothing to say of it at this one. The refusal before it is followed.
+    fn keep_pressed(&self, s: &mut Session, obs: &Observation, pressed: Pressed) -> Option<Action> {
+        s.pressed = Some(pressed);
+        self.follow_refusal(s, obs);
+        None
     }
 
     /// Puts the questions to the decision model: what became of the click, and which line of the page says so. Nothing when it
@@ -268,7 +256,7 @@ impl Agent {
         s.refusal = Some(refusal);
     }
 
-    /// Follows a refusal that stands from look to look of the model.
+    /// Follows a refusal that stands from look to look of the model: each one it was not told at is counted.
     fn follow_refusal(&self, s: &mut Session, obs: &Observation) {
         if s.refusal_here(obs).is_none() {
             return;

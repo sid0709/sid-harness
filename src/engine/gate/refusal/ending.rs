@@ -20,10 +20,8 @@ impl Session {
 
     /// The note that sends a stop for such a refusal back, when it comes at the very look the page first gave that reason at;
     /// later it stands, and the page need not be gone through for it.
-    pub(in crate::engine::gate) fn send_back_refused(&mut self) -> Option<String> {
-        let refusal = self.refusal.as_mut().filter(|refusal| refusal.same == 1 && refusal.looks == 0 && !refusal.sent_back)?;
-        refusal.sent_back = true;
-        Some(told::check_one_cause(refusal))
+    pub(in crate::engine::gate) fn send_back_refused(&self) -> Option<String> {
+        self.refusal.as_ref().filter(|refusal| refusal.same == 1 && refusal.looks == 0).map(told::check_one_cause)
     }
 
     /// Puts the page's sentence into what a stop reports, when the model left it out: the person reads what the site said, not
