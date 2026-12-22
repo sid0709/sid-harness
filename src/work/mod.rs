@@ -24,7 +24,10 @@ mod zip;
 
 pub use given::{Handed, Taken, Unfit, named};
 pub(crate) use given::own_words;
-pub use kind::{FileKind, Shape, extension};
+/// What the file at a path is, told from what is in it, and the words of a web page as they are read down the page: for a
+/// platform's `Workshop`, which opens the kinds the harness does not, and turns some of them into a page first.
+pub use kind::{FileKind, Shape, extension, of as kind_of};
+pub use markup::words_of_html as words_of_page;
 pub(crate) use workshop::Nothing;
 pub use workshop::{Document, End, Offers, Program, Ran, Workshop};
 

@@ -54,8 +54,8 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
         "html" | "htm" => files.write(&to, page_of(files, shop, file)?.as_bytes(), Origin::Made, &note),
         "pdf" => {
             let (name, pdf) = files.place(&to)?;
-            on_page(files, shop, file, |page| shop.print(page, &pdf))?;
-            files.wrote(&name, Origin::Made, &note)
+            let missing = on_page(files, shop, file, |page| shop.print(page, &pdf))?;
+            files.wrote(&name, Origin::Made, &without(note, &missing))
         }
         _ if shop.offers().writes.contains(&end) => {
             let (name, document) = files.place(&to)?;
@@ -95,9 +95,15 @@ fn named(file: &WorkFile, to: &str) -> Result<String, String> {
     Ok(format!("{stem}.{}", bare.to_lowercase()))
 }
 
+/// The note of a new file, with what its page names and could not be put in it: a picture that is not there leaves a hole
+/// nobody hears of otherwise.
+fn without(note: String, missing: &[String]) -> String {
+    if missing.is_empty() { note } else { format!("{note}, without what is not among the files: {}", missing.join(", ")) }
+}
+
 /// Does something with the file as a web page: the file itself when it is one, else a page made for it beside it, so that
 /// the pictures it names are found, and taken away after.
-fn on_page(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, work: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+fn on_page<T>(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, work: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let from = files.folder().join(&file.name);
     if kind::of(&from)?.shape == Shape::Page {
         return work(&from);
@@ -214,7 +220,7 @@ pub(super) fn picture(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, p
         return shop.draw(&from, page);
     }
     let pdf = beside(&from, "pdf");
-    let drawn = on_page(files, shop, file, |web| shop.print(web, &pdf)).and_then(|()| shop.draw(&pdf, page));
+    let drawn = on_page(files, shop, file, |web| shop.print(web, &pdf)).and_then(|_| shop.draw(&pdf, page));
     let _ = std::fs::remove_file(&pdf);
     drawn
 }

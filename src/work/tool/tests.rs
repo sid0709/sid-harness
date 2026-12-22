@@ -28,9 +28,10 @@ impl Workshop for Desk {
     fn draw(&self, _: &Path, page: usize) -> Result<Vec<u8>, String> {
         if page == 1 { Ok(drawing()) } else { Err(format!("There is no page {page}.")) }
     }
-    fn print(&self, page: &Path, pdf: &Path) -> Result<(), String> {
-        let words = crate::work::markup::words_of_html(&std::fs::read_to_string(page).unwrap());
-        std::fs::write(pdf, format!("%PDF-{words}")).map_err(|error| error.to_string())
+    fn print(&self, page: &Path, pdf: &Path) -> Result<Vec<String>, String> {
+        let source = std::fs::read_to_string(page).unwrap();
+        std::fs::write(pdf, format!("%PDF-{}", crate::work::markup::words_of_html(&source))).map_err(|error| error.to_string())?;
+        Ok(if source.contains("lost.png") { vec!["lost.png".into()] } else { Vec::new() })
     }
     fn rewrite(&self, from: &Path, to: &Path) -> Result<(), String> {
         let words = crate::work::markup::words_of_html(&std::fs::read_to_string(from).unwrap());
@@ -90,6 +91,14 @@ fn a_document_is_written_corrected_converted_and_read_back() {
     assert!(word.contains("for Ada/plan.docx — Word document") && word.ends_with("# Plan\nStart on Monday."), "{word}");
     assert_eq!(bench.names(), ["plan.html", "plan.pdf", "for Ada/plan.docx"]);
     assert!(std::fs::read_dir(bench.files.folder()).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with(".plan")), "no page of a step in the middle is left");
+}
+
+#[test]
+fn a_picture_the_page_names_that_is_not_there_is_told() {
+    let bench = Bench::new();
+    bench.call(json!({"do": "write", "file": "plan.html", "text": "<html><body><p>Plan</p><img src=\"lost.png\"></body></html>"}));
+    let made = bench.call(json!({"do": "convert", "file": "plan.html", "to": "pdf"}));
+    assert!(made.contains("made from plan.html, without what is not among the files: lost.png"), "{made}");
 }
 
 #[test]

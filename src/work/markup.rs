@@ -195,7 +195,7 @@ const LINES: &[&str] = &[
 
 /// The words of a page's HTML as a person reads them down the page: a line a block, headings marked with `#`, items of a
 /// list with `-`, and the cells of a row apart.
-pub(crate) fn words_of_html(text: &str) -> String {
+pub fn words_of_html(text: &str) -> String {
     let mut out = String::new();
     let mut kept = 0;
     for piece in html(text) {

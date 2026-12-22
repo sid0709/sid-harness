@@ -84,8 +84,8 @@ pub trait Workshop: Send + Sync {
     }
 
     /// Prints the web page kept at `page` to `pdf`. The files it names beside it are drawn with it; nothing comes from the
-    /// network.
-    fn print(&self, _page: &Path, _pdf: &Path) -> Result<(), String> {
+    /// network. Gives what the page names that could not be drawn.
+    fn print(&self, _page: &Path, _pdf: &Path) -> Result<Vec<String>, String> {
         Err(NOT_HERE.into())
     }
 
