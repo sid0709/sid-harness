@@ -1,7 +1,7 @@
 //! The names of a chat's files: what a name may be, when two are the same, and which file a name means. A name comes from
 //! the person's disk, from a page and from the model, so none is taken as it is.
 
-use std::{borrow::Cow, path::Path};
+use std::{borrow::Cow, ffi::OsStr, io, path::Path};
 
 use icu_normalizer::ComposingNormalizerBorrowed;
 
@@ -88,21 +88,56 @@ pub(super) fn meant<'a>(files: &'a [WorkFile], name: &str) -> Option<&'a WorkFil
         .or_else(|| only(&|file| without_end(&last(file))))
 }
 
-/// The names of the files under `folder`, what a program keeps for itself left out. What is no file of the chat goes to `hidden`:
-/// a name that begins with a dot, and a link, which is not followed, for it may lead out of the folder.
-pub(super) fn walk(folder: &Path, within: &str, found: &mut Vec<String>, hidden: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(folder) else { return };
-    let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        let shown = format!("{within}{name}");
-        match entry.file_type() {
-            _ if name == "__pycache__" => {}
-            _ if name.starts_with('.') => hidden.push(shown),
-            Ok(kind) if kind.is_dir() => walk(&entry.path(), &format!("{shown}/"), found, hidden),
-            Ok(kind) if kind.is_file() => found.push(shown),
-            _ => hidden.push(shown),
-        }
+/// What stands in a folder and the folders within it.
+#[derive(Debug, Default)]
+pub(super) struct Found {
+    pub(super) files: Vec<String>,
+    /// What is no file of the chat: a name that begins with a dot, and a link, which is not followed, for it may lead out.
+    pub(super) others: Vec<String>,
+    /// The folders that could not be read, and why: what stands in them is not known.
+    pub(super) closed: Vec<(String, io::Error)>,
+}
+
+impl Found {
+    /// What stands under `folder`, what a program keeps for itself left out; an `Err` when the folder itself cannot be read.
+    pub(super) fn under(folder: &Path) -> io::Result<Self> {
+        Self::within(folder, "")
     }
+
+    /// The same for one of the folders within it, whose name has a slash at its end; what is found has its name in full.
+    pub(super) fn within(folder: &Path, within: &str) -> io::Result<Self> {
+        let mut found = Self::default();
+        found.look(&folder.join(within), within)?;
+        Ok(found)
+    }
+
+    fn look(&mut self, folder: &Path, within: &str) -> io::Result<()> {
+        let mut entries: Vec<_> = std::fs::read_dir(folder)?.collect::<io::Result<_>>()?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let shown = format!("{within}{}", name.to_string_lossy());
+            match entry.file_type() {
+                _ if name == "__pycache__" => {}
+                Ok(kind) if kind.is_dir() && !hidden(&name) => {
+                    if let Err(error) = self.look(&entry.path(), &format!("{shown}/")) {
+                        self.closed.push((shown, error));
+                    }
+                }
+                Ok(kind) if kind.is_file() && !hidden(&name) => self.files.push(shown),
+                _ => self.others.push(shown),
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a file that was not found may be there all the same, in a folder that could not be read.
+    pub(super) fn may_hold(&self, name: &str) -> bool {
+        self.closed.iter().any(|(folder, _)| name.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with('/')))
+    }
+}
+
+/// Whether a name is none a file of the chat can have: it begins with a dot, or it is no text.
+fn hidden(name: &OsStr) -> bool {
+    name.to_str().is_none_or(|name| name.starts_with('.'))
 }

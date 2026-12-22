@@ -20,6 +20,13 @@ fn a_file_the_person_gave_is_kept_as_it_was_and_the_same_one_given_again_is_the_
     assert_eq!(made.name, "report (3).PDF", "what the person gave is not written over");
     assert_eq!(std::fs::read(workspace.path("Report.pdf").unwrap()).unwrap(), b"%PDF-1.4 one");
     assert_eq!(workspace.files().len(), 3);
+    let mut only_read = std::fs::metadata(&outside).unwrap().permissions();
+    only_read.set_readonly(true);
+    let sealed = folder.path().join("sealed.txt");
+    std::fs::write(&sealed, b"sealed").unwrap();
+    std::fs::set_permissions(&sealed, only_read).unwrap();
+    let copy = workspace.folder().join(workspace.give(&sealed).unwrap().name);
+    assert!(!std::fs::metadata(copy).unwrap().permissions().readonly(), "the chat's copy can be taken away again");
     assert!(workspace.give(folder.path()).is_err(), "a folder is no file");
     assert!(workspace.give(&folder.path().join("none")).is_err());
 }
@@ -82,6 +89,29 @@ fn what_a_program_wrote_changed_and_took_away_is_seen() {
     assert_eq!(changed.iter().map(|file| (file.name.as_str(), file.origin)).collect::<Vec<_>>(), [("a.txt", Origin::Given), ("plots/c.png", Origin::Made)]);
     assert_eq!(changed[0].note, "from the person");
     assert_eq!(workspace.files().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_in_a_folder_that_cannot_be_read_now_is_not_taken_for_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &Path, mode: u32| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    let (_folder, workspace) = workspace();
+    for name in ["out/a.txt", "outer.txt", "b.txt"] {
+        workspace.write(name, b"x", Origin::Saved, "from a page").unwrap();
+    }
+    std::fs::remove_file(workspace.folder().join("b.txt")).unwrap();
+    let names = || workspace.files().into_iter().map(|file| (file.name, file.note)).collect::<Vec<_>>();
+    let kept = |name: &str| (name.to_owned(), "from a page".to_owned());
+    mode(&workspace.folder().join("out"), 0);
+    assert!(workspace.changes().is_empty());
+    assert_eq!(names(), [kept("out/a.txt"), kept("outer.txt")]);
+    mode(&workspace.folder().join("out"), 0o700);
+    mode(workspace.folder(), 0);
+    assert!(workspace.changes().is_empty());
+    assert_eq!(names(), [kept("out/a.txt"), kept("outer.txt")]);
+    mode(workspace.folder(), 0o700);
+    assert!(workspace.changes().is_empty(), "nothing was changed");
 }
 
 #[test]

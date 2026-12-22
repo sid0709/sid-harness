@@ -56,42 +56,49 @@ impl Lent {
 
     /// Takes over what the program left in its folder, which goes.
     pub(super) fn back(self, workspace: &Workspace) -> Left {
-        let (mut found, mut hidden) = (Vec::new(), Vec::new());
-        names::walk(self.folder(), "", &mut found, &mut hidden);
-        let mut files = workspace.held();
         let mut left = Left::default();
+        let found = match names::Found::under(self.folder()) {
+            Ok(found) => found,
+            Err(error) => {
+                left.notes.push(format!("Nothing it did to the files is kept, for its folder could not be read any more: {error}."));
+                return left;
+            }
+        };
+        let mut files = workspace.held();
         // What it took away goes first: a new file may need its name, or a folder where it stood.
         self.take_away(workspace, &mut files, &found, &mut left);
         let mut taken: HashSet<String> = files.iter().map(|file| file.name.to_lowercase()).collect();
-        for name in &found {
+        let mut lost = Vec::new();
+        for name in &found.files {
             match self.take_over(workspace, &mut files, &mut taken, name) {
                 Ok(Some(file)) => left.files.push(file),
                 Ok(None) => {}
-                Err(why) => left.notes.push(format!("{name} could not be kept: {why}.")),
+                Err(why) => lost.push(format!("{name} ({why})")),
             }
         }
-        if !hidden.is_empty() {
-            left.notes.push(format!("Not kept, for the chat keeps no links and no names that begin with a dot: {}.", few(&hidden)));
-        }
+        lost.extend(found.closed.iter().map(|(folder, error)| format!("what is in {folder} ({error})")));
+        left.note("These could not be kept", &lost);
+        left.note("Not kept, being links or having names the chat does not take", &found.others);
         if !left.files.is_empty() || !left.gone.is_empty() {
             workspace.keep(&files);
         }
         left
     }
 
-    fn take_away(&self, workspace: &Workspace, files: &mut Vec<WorkFile>, found: &[String], left: &mut Left) {
-        let found: HashSet<&String> = found.iter().collect();
-        let mut missed: Vec<&String> = self.copies.keys().filter(|name| !found.contains(name)).collect();
+    fn take_away(&self, workspace: &Workspace, files: &mut Vec<WorkFile>, found: &names::Found, left: &mut Left) {
+        let there: HashSet<&String> = found.files.iter().collect();
+        let mut missed: Vec<&String> = self.copies.keys().filter(|name| !there.contains(name) && !found.may_hold(name)).collect();
         missed.sort();
+        let (mut as_they_came, mut changed, mut held) = (Vec::new(), Vec::new(), Vec::new());
         for name in missed {
             let Some(at) = files.iter().position(|file| file.name == *name) else { continue };
             let path = workspace.folder().join(name);
             if files[at].origin != Origin::Made {
-                left.notes.push(format!("{name} is still there: it stays as it came."));
+                as_they_came.push(name.clone());
             } else if mark(&path).ok() != Some(self.copies[name].0) {
-                left.notes.push(format!("{name} is still there: something else changed it meanwhile."));
+                changed.push(name.clone());
             } else if let Err(error) = fs::remove_file(&path) {
-                left.notes.push(format!("{name} could not be taken away: {error}."));
+                held.push(format!("{name} ({error})"));
             } else {
                 files.remove(at);
                 left.gone.push(name.clone());
@@ -101,6 +108,9 @@ impl Lent {
                 }
             }
         }
+        left.note("Still there, for what was not made in this chat stays as it came", &as_they_came);
+        left.note("Still there, for something else changed them meanwhile", &changed);
+        left.note("These could not be taken away", &held);
     }
 
     /// Moves the file to the chat, when it is new or no longer as it was lent.
@@ -140,6 +150,14 @@ impl Lent {
     }
 }
 
+impl Left {
+    fn note(&mut self, what: &str, names: &[String]) {
+        if !names.is_empty() {
+            self.notes.push(format!("{what}: {}.", few(names)));
+        }
+    }
+}
+
 /// The first of these names, and how many more there are.
 pub(super) fn few(names: &[String]) -> String {
     const FEW: usize = 20;
@@ -154,7 +172,7 @@ fn copied(from: &Path, to: &Path) -> io::Result<(Mark, Mark)> {
     if let Some(folder) = to.parent() {
         fs::create_dir_all(folder)?;
     }
-    fs::copy(from, to)?;
+    copy::copy(from, to)?;
     Ok((before, mark(to)?))
 }
 

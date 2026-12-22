@@ -276,15 +276,19 @@ impl Workspace {
     /// changed ones come back.
     pub fn changes(&self) -> Vec<WorkFile> {
         let mut files = self.held();
-        let mut on_disk = Vec::new();
         // A part looks for its own: what another one's program is writing is that one's to find.
         let own = self.part.as_ref().map_or("", |part| part.own());
-        names::walk(&self.shelf.folder.join(own), own, &mut on_disk, &mut Vec::new());
+        let found = match names::Found::within(&self.shelf.folder, own) {
+            Ok(found) => found,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => names::Found::default(),
+            // What cannot be read now is not gone.
+            Err(_) => return Vec::new(),
+        };
         let before = files.len();
-        files.retain(|file| !file.name.starts_with(own) || on_disk.contains(&file.name));
+        files.retain(|file| !file.name.starts_with(own) || found.files.contains(&file.name) || found.may_hold(&file.name));
         let gone = files.len() < before;
         let mut changed = Vec::new();
-        for name in on_disk {
+        for name in found.files {
             let stamp = stamp(&self.shelf.folder.join(&name));
             let known = files.iter().find(|file| file.name == name);
             if known.is_some_and(|file| stamp == Some((file.bytes, file.changed))) {

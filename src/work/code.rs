@@ -134,7 +134,7 @@ impl Code<'_> {
         if !left.gone.is_empty() {
             parts.push(format!("It took away: {}.", few(&left.gone)));
         }
-        parts.extend(left.notes.iter().take(SHOWN).cloned());
+        parts.extend(left.notes.iter().cloned());
         parts.push(self.printed(&on_screen(&ran.said)));
         parts.join("\n")
     }

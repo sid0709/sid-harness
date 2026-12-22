@@ -1,5 +1,6 @@
-//! Copies of files on their way into a chat's folder. A file may be as large as its disk, so none is ever held in memory
-//! whole, and the chat's other files are not held up while one is copied or compared.
+//! Copies of files on their way into a chat's folder, and out of it to a program. A file may be as large as its disk, so none is
+//! ever held in memory whole, and the chat's other files are not held up while one is copied or compared. The person may have
+//! locked a file, or may only read it, and what the system copies keeps that: a copy of ours can be changed and taken away.
 
 use std::{
     fs::{self, File},
@@ -23,7 +24,7 @@ impl Coming {
         fs::create_dir_all(folder)?;
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let coming = Self(folder.join(format!("{COMING}{}-{number}", std::process::id())));
-        fs::copy(from, &coming.0)?;
+        copy(from, &coming.0)?;
         Ok(coming)
     }
 
@@ -53,6 +54,45 @@ pub(super) fn sweep(folder: &Path) {
             let _ = fs::remove_file(entry.path());
         }
     }
+}
+
+/// Copies the bytes of a file to a new one, which can be written and removed.
+pub(super) fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    if locked(&fs::metadata(from)?) {
+        return io::copy(&mut File::open(from)?, &mut File::create(to)?).map(drop);
+    }
+    // The system's own way: where the disk can, the two share their blocks until one is changed.
+    fs::copy(from, to)?;
+    let about = fs::metadata(to)?;
+    if !about.permissions().readonly() { Ok(()) } else { fs::set_permissions(to, writable(&about)) }
+}
+
+/// Whether the file is locked in a way that its copy would be too, and that no change of its permissions undoes.
+fn locked(about: &fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // The flags of a file nobody may change, which Finder sets as "Locked", and of one that may only be added to.
+        const LOCKS: u32 = 0x2 | 0x4;
+        std::os::macos::fs::MetadataExt::st_flags(about) & LOCKS != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = about;
+        false
+    }
+}
+
+/// The file's permissions with that of its owner to write.
+fn writable(about: &fs::Metadata) -> fs::Permissions {
+    let mut allowed = about.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        allowed.set_mode(allowed.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    allowed.set_readonly(false);
+    allowed
 }
 
 /// Whether two files hold the same: read side by side, and only as far as they are alike.
@@ -126,5 +166,40 @@ mod tests {
         super::super::Workspace::open(&chat);
         assert!(!left.exists());
         assert!(ours.path().exists(), "one that is being made here stays");
+    }
+
+    /// Whether the copy of a file held as `hold` does holds the same, and can be written over and removed.
+    fn free_to_change(hold: impl Fn(&Path), release: impl Fn(&Path)) -> bool {
+        let folder = tempfile::tempdir().unwrap();
+        let (from, to) = (folder.path().join("from.txt"), folder.path().join("to.txt"));
+        fs::write(&from, "as it came").unwrap();
+        hold(&from);
+        let held = fs::write(&from, "other").is_err();
+        copy(&from, &to).unwrap();
+        let free = fs::read_to_string(&to).unwrap() == "as it came" && fs::write(&to, "changed").is_ok() && fs::remove_file(&to).is_ok();
+        release(&from);
+        held && free
+    }
+
+    #[test]
+    fn a_copy_can_be_changed_and_removed_whatever_holds_the_file() {
+        let only_read = |path: &Path| {
+            let mut allowed = fs::metadata(path).unwrap().permissions();
+            allowed.set_readonly(true);
+            fs::set_permissions(path, allowed).unwrap();
+        };
+        assert!(free_to_change(only_read, |_| {}));
+        #[cfg(target_os = "macos")]
+        {
+            let lock = |flag: &'static str| move |path: &Path| assert!(std::process::Command::new("/usr/bin/chflags").arg(flag).arg(path).status().unwrap().success());
+            assert!(free_to_change(lock("uchg"), lock("nouchg")));
+            assert!(free_to_change(lock("uappnd"), lock("nouappnd")));
+        }
+    }
+
+    #[test]
+    fn what_is_not_there_is_said() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(copy(&folder.path().join("none"), &folder.path().join("to")).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 }
