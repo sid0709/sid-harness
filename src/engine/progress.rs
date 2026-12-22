@@ -330,7 +330,8 @@ mod tests {
         progress.note(&[picked("c1", false, "Degree", &no_option("\"Bachelor's Degree\"")), picked("c3", false, "Field of Study", &no_option("\"Computer Science\""))], &by_id, 3, 5);
         assert_eq!(progress.unresolved().len(), 2);
         // The right wording took on the first control; what was not run for a failure is no failure of its own.
-        progress.note(&[picked("c2", true, "Degree", ""), picked("c4", false, "Work authorization", "not run: no option of the list is \"Computer Science\"")], &by_id, 3, 5);
+        let not_run = ActionResult { skipped: true, ..picked("c4", false, "Work authorization", "not run: no option of the list is \"Computer Science\"") };
+        progress.note(&[picked("c2", true, "Degree", ""), not_run], &by_id, 3, 5);
         let told = progress.unresolved();
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].starts_with("Field of Study: \"Computer Science\" was not chosen (no option of the list is"), "{}", told[0]);

@@ -125,14 +125,20 @@ fn code(typed: &str, focused: Option<usize>, done: &[&str]) -> Observation {
     obs
 }
 
-/// The model clicks the second box and types its character: the checks are in the harness's short form.
+/// The model clicks the second box, and then the third: the checks are in the harness's short form. The first is asked because no typing
+/// comes after it: a click that only readies a box for the typing keeps no check (`drop_opening_checks`).
+const FOCUS_PLAN: &str = r#"{"status":"working","message":"Marking the boxes.","actions":[
+        {"kind":"click","target":2,"check":"[2] focused"},
+        {"kind":"click","target":3,"check":"[3] value=\"R\""}]}"#;
+
+/// The model clicks the second box and types its character.
 const CODE_PLAN: &str = r#"{"status":"working","message":"Typing the code.","actions":[
         {"kind":"click","target":2,"check":"[2] focused"},
         {"kind":"type","text":"R","secret":true,"check":"[2] value=\"R\""}]}"#;
 
 #[test]
 fn a_check_in_the_short_form_is_read_by_the_decision_model_with_what_the_map_holds_beside_it() {
-    let (model, seen) = Replying::new(CODE_PLAN);
+    let (model, seen) = Replying::new(FOCUS_PLAN);
     let (decider, questions, states) = Asked::recording(&[(ASK_MATCHES, 1.0)]);
     let agent = Agent::new(Config::default(), model).with_decider(decider);
     let id = agent.start(hybrid(), Profile::default());
@@ -143,7 +149,7 @@ fn a_check_in_the_short_form_is_read_by_the_decision_model_with_what_the_map_hol
     // The map does not say box 2 is focused. The harness does not take that for an answer: the decision model is asked, and
     // is shown what the map holds of the box as evidence.
     let second = agent.step(&id, code("", None, &["s1a1"])).unwrap();
-    assert_eq!(ids(&second), ["s1a2"], "the decision model says yes: the typing goes out, no model asked");
+    assert_eq!(ids(&second), ["s1a2"], "the decision model says yes: the next click goes out, no model asked");
     assert_eq!(second.number, 1);
     assert_eq!(seen.lock().unwrap().len(), 1);
     let (pictures, state) = states.lock().unwrap()[0].clone();
@@ -151,7 +157,7 @@ fn a_check_in_the_short_form_is_read_by_the_decision_model_with_what_the_map_hol
     assert!(state.contains("The page map lists textbox \"\", with no state"), "{state}");
     let asked = questions.lock().unwrap().join("\n");
     assert!(asked.contains("the text box with no label, the second of several alike has the keyboard focus"), "{asked}");
-    // The check on what was typed is asked as well, and the plan being spent, the model looks.
+    // The check on the next click is asked as well, and the plan being spent, the model looks.
     let third = agent.step(&id, code("R", Some(1), &["s1a2"])).unwrap();
     assert_eq!(third.number, 2);
     assert_eq!(states.lock().unwrap().len(), 2);
@@ -159,34 +165,38 @@ fn a_check_in_the_short_form_is_read_by_the_decision_model_with_what_the_map_hol
 
 #[test]
 fn a_map_that_does_not_settle_it_leaves_the_picture_to_say_so_in_hybrid_mode_only() {
-    let (model, seen) = Replying::new(CODE_PLAN);
+    let (model, seen) = Replying::new(FOCUS_PLAN);
     let calls = Arc::new(Mutex::new(Vec::new()));
     let agent = Agent::new(Config::default(), model).with_decider(Box::new(ByPicture { map: 0.4, picture: 1.0, calls: calls.clone() }));
     let id = agent.start(hybrid(), Profile::default());
     agent.step(&id, code("", None, &[])).unwrap();
     let second = agent.step(&id, code("", None, &["s1a1"])).unwrap();
-    assert_eq!(ids(&second), ["s1a2"], "the picture shows it: the typing goes out");
+    assert_eq!(ids(&second), ["s1a2"], "the picture shows it: the next click goes out");
     assert_eq!(*calls.lock().unwrap(), vec![0, 1], "the map was put to the decision model first, then the picture");
     // The model is told, with its next look, that this control does not show its state in the map.
     let third = agent.step(&id, code("R", Some(1), &["s1a2"])).unwrap();
     assert_eq!(third.number, 2);
     assert!(seen.lock().unwrap()[1].contains("does not show its state in the map. Trust the screen for it, not the map."), "{}", seen.lock().unwrap()[1]);
-    // A run whose model reads the map with no picture beside it has no picture to ask: its decision model's doubt stands,
-    // and the typing, which goes where the keyboard is, is not sent past it.
-    let (model, seen) = Replying::new(CODE_PLAN);
-    let calls = Arc::new(Mutex::new(Vec::new()));
-    let agent = Agent::new(Config::default(), model).with_decider(Box::new(ByPicture { map: 0.4, picture: 1.0, calls: calls.clone() }));
-    let id = agent.start(dom(), Profile::default());
-    agent.step(&id, code("", None, &[])).unwrap();
-    let second = agent.step(&id, code("", None, &["s1a1"])).unwrap();
-    assert_eq!(second.number, 2, "the model looks");
-    assert_eq!(*calls.lock().unwrap(), vec![0]);
-    assert!(seen.lock().unwrap()[1].contains("could not tell"), "{}", seen.lock().unwrap()[1]);
+    // A run whose model reads the map with no picture beside it has no picture to ask: its decision model's doubt stands. A click
+    // that can be taken back is sent past it, and one that sends the form is not.
+    let sends = FOCUS_PLAN.replace(r#""target":3,"#, r#""target":8,"label":"Send","commit":"send","#);
+    for (plan, sent) in [(FOCUS_PLAN, true), (sends.as_str(), false)] {
+        let (model, seen) = Replying::new(plan);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let agent = Agent::new(Config::default(), model).with_decider(Box::new(ByPicture { map: 0.4, picture: 1.0, calls: calls.clone() }));
+        let id = agent.start(dom(), Profile::default());
+        agent.step(&id, code("", None, &[])).unwrap();
+        let second = agent.step(&id, code("", None, &["s1a1"])).unwrap();
+        assert_eq!(calls.lock().unwrap()[0], 0, "asked with the map alone");
+        assert_eq!(second.number, if sent { 1 } else { 2 }, "the model looks before what cannot be taken back");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.last().unwrap().contains("could not tell"), !sent, "{}", seen.last().unwrap());
+    }
 }
 
 #[test]
 fn a_decision_model_that_denies_it_gives_the_plan_up_and_says_so() {
-    let (model, seen) = Replying::new(CODE_PLAN);
+    let (model, seen) = Replying::new(FOCUS_PLAN);
     let (decider, _, _) = Asked::recording(&[(ASK_MATCHES, 0.0), (ASK_CONTRADICTED, 0.95)]);
     let agent = Agent::new(Config::default(), model).with_decider(decider);
     let id = agent.start(hybrid(), Profile::default());
@@ -196,7 +206,7 @@ fn a_decision_model_that_denies_it_gives_the_plan_up_and_says_so() {
     assert_eq!(second.number, 2, "the model looks");
     let seen = seen.lock().unwrap();
     assert!(seen[1].contains("The checker did not confirm the screen showed what you expected ([textbox \"\" #2] focused): the screen shows otherwise (0.95 against, 0.00 for)"), "{}", seen[1]);
-    assert!(second.dropped.iter().any(|line| line.starts_with("s1a2 (type") && line.contains("not sent")), "{:?}", second.dropped);
+    assert!(second.dropped.iter().any(|line| line.starts_with("s1a2 (click") && line.contains("not sent")), "{:?}", second.dropped);
 }
 
 /// The model clicks two boxes, each click a batch with its own check.
@@ -241,14 +251,12 @@ fn what_a_password_box_holds_is_never_asked_because_no_map_and_no_screen_shows_i
     let (decider, _, states) = Asked::recording(&[(ASK_MATCHES, 1.0)]);
     let agent = Agent::new(Config::default(), model).with_decider(decider);
     let id = agent.start(hybrid(), Profile::default());
-    agent.step(&id, passworded("", &[])).unwrap();
-    // That the box has the keyboard is asked; what is typed into it is not.
-    let second = agent.step(&id, passworded("", &["s1a1"])).unwrap();
-    assert_eq!(ids(&second), ["s1a2"]);
-    assert_eq!(states.lock().unwrap().len(), 1);
-    let third = agent.step(&id, passworded("", &["s1a2"])).unwrap();
-    assert_eq!(third.number, 2, "the plan is spent: the model looks");
-    assert_eq!(states.lock().unwrap().len(), 1, "the typed value of a password box was not asked about");
+    // The click only readies the box and goes out with the typing; what was typed is not asked about.
+    let first = agent.step(&id, passworded("", &[])).unwrap();
+    assert_eq!(ids(&first), ["s1a1", "s1a2"]);
+    let second = agent.step(&id, passworded("", &["s1a1", "s1a2"])).unwrap();
+    assert_eq!(second.number, 2, "the plan is spent: the model looks");
+    assert!(states.lock().unwrap().is_empty(), "the typed value of a password box was not asked about: {:?}", states.lock().unwrap());
 }
 
 /// The model fills the first two boxes of the code, each with its check, and sends.
@@ -313,7 +321,8 @@ fn a_check_the_page_map_could_answer_is_still_put_to_the_decision_model() {
     let second = agent.step(&id, mapped(true, &["s1a1"])).unwrap();
     assert_eq!(ids(&second), ["s1a2"]);
     assert_eq!(second.number, 1);
-    let (_, state) = states.lock().unwrap()[0].clone();
+    // (The point of the click on Continue, which the map holds no node for, was put to it before, with the picture.)
+    let (_, state) = states.lock().unwrap().last().cloned().unwrap();
     assert!(state.contains("The page map lists radio \"Work\", states checked"), "{state}");
     assert!(questions.lock().unwrap().join("\n").contains("the radio labelled \"Work\" is checked"), "{}", questions.lock().unwrap().join("\n"));
     // And when the decision model says the radio is not, the model looks, told so.

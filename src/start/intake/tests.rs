@@ -39,7 +39,7 @@ fn an_answer_to_what_the_agent_asked_is_told_to_belong_to_the_task_that_was_bein
     let rule = told.find("the task is still the one that was being done").expect("the rule");
     assert!(told.find("waiting for the person's answer to: \"May I create an account?\"").unwrap() < rule && rule < told.find("# The request").unwrap());
     assert!(told.contains("Never make the answer itself the whole task"));
-    assert!(told.contains("write \"keep\" in \"allow\"") && !alone.contains("keep"), "only a request with a conversation is told of keeping what was allowed");
+    assert!(told.contains("write \"keep\" in \"allow\"") && !alone.contains("\"keep\""), "only a request with a conversation is told of keeping what was allowed");
 }
 
 #[test]

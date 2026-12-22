@@ -176,9 +176,10 @@ fn lines_read_off_the_screen_are_listed_apart_from_the_map_of_a_page() {
     assert!(!texts[0].contains("too thin"), "no count of the map's nodes says it is thin: {}", texts[0]);
 }
 
-/// The same failure twice in a row, and a choose on a list the page draws, say what to look at in the picture.
+/// An action that failed sends the model to the picture, since the map and the screen may disagree; the same failure twice in a row
+/// says that it is the same. An action that was not run for another's failure is no sign of its own.
 #[test]
-fn in_hybrid_mode_a_repeated_failure_and_a_custom_dropdown_say_what_to_look_at() {
+fn in_hybrid_mode_a_failed_action_says_to_look_at_the_picture_and_why() {
     use crate::observe::ActionResult;
     use crate::page::{PageMap, PageNode};
     use std::sync::{Arc, Mutex};
@@ -201,21 +202,22 @@ fn in_hybrid_mode_a_repeated_failure_and_a_custom_dropdown_say_what_to_look_at()
     let page = PageMap {
         nodes: (1..=8).map(|i| PageNode { id: i, role: "button".into(), name: format!("Go {i}"), x: 10.0, y: 10.0 * i as f64, w: 20.0, h: 8.0, ..Default::default() }).collect(),
     };
-    let failed = |error: &str| vec![ActionResult { id: "s1a1".into(), ok: false, error: error.into(), ..Default::default() }];
-    for (error, signal) in [
-        (None, false),
-        (Some("something broke"), false),
-        (Some("something broke"), true),
-        (Some("the focused control is not a dropdown (it is a textbox): click the option"), true),
-        (None, false),
+    let failed = |error: &str, skipped| vec![ActionResult { id: "s1a1".into(), ok: false, error: error.into(), skipped, ..Default::default() }];
+    for (results, why) in [
+        (vec![], None),
+        (failed("something broke", false), Some("an action failed (something broke)")),
+        (failed("something broke", false), Some("the same action failed twice in a row (something broke)")),
+        (failed("not run: the action before it failed", true), None),
+        (vec![], None),
     ] {
         let mut obs = look();
         obs.page = Some(page.clone());
-        obs.results = error.map(failed).unwrap_or_default();
+        obs.results = results;
         assert_eq!(agent.step(&id, obs).unwrap().status, Status::Working);
         let (images, text) = seen.lock().unwrap().last().cloned().unwrap();
-        assert_eq!(images, 1, "{error:?}: the picture comes every look");
-        assert_eq!(text.contains("Look at the picture of the screen closely this time"), signal, "{error:?}");
+        assert_eq!(images, 1, "{why:?}: the picture comes every look");
+        let told = text.split_once("Look at the picture of the screen closely this time, since ").map(|(_, rest)| rest);
+        assert!(told.is_some() == why.is_some() && told.unwrap_or_default().starts_with(why.unwrap_or_default()), "{why:?}: {text}");
     }
 }
 
