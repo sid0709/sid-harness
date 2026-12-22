@@ -199,18 +199,33 @@ fn a_decision_model_that_denies_it_gives_the_plan_up_and_says_so() {
     assert!(second.dropped.iter().any(|line| line.starts_with("s1a2 (type") && line.contains("not sent")), "{:?}", second.dropped);
 }
 
+/// The model clicks two boxes, each click a batch with its own check.
+const CLICKS_PLAN: &str = r#"{"status":"working","message":"Marking the boxes.","actions":[
+        {"kind":"click","target":2,"check":"[2] value=\"R\""},
+        {"kind":"click","target":3,"check":"[3] value=\"w\""}]}"#;
+
 #[test]
-fn a_decision_model_that_cannot_be_asked_ends_the_checks_and_the_model_looks() {
-    let (model, seen) = Replying::new(CODE_PLAN);
+fn a_decision_model_that_cannot_be_asked_rests_the_checks_and_the_model_looks() {
+    let (model, seen) = Replying::new(CLICKS_PLAN);
     let asked = Arc::new(Mutex::new(0));
     let agent = Agent::new(Config::default(), model).with_decider(Box::new(Failing(asked.clone())));
     let id = agent.start(hybrid(), Profile::default());
-    agent.step(&id, code("", None, &[])).unwrap();
-    let second = agent.step(&id, code("", Some(1), &["s1a1"])).unwrap();
-    assert_eq!(second.number, 2);
-    assert_eq!(*asked.lock().unwrap(), 1, "asked once, and not again this run");
+    assert_eq!(ids(&agent.step(&id, code("", None, &[])).unwrap()), ["s1a1"]);
+    let second = agent.step(&id, code("", None, &["s1a1"])).unwrap();
+    assert_eq!((second.number, *asked.lock().unwrap()), (2, 1), "the model looks");
     assert!(seen.lock().unwrap()[1].contains("The screen could not be checked"), "{}", seen.lock().unwrap()[1]);
-    assert!(agent.session(&id).unwrap().lock().unwrap().checks_off);
+    // The checks rest: the plan made meanwhile goes out whole, and nothing is asked of it.
+    assert_eq!(ids(&second), ["s2a1", "s2a2"]);
+    let third = agent.step(&id, code("", None, &["s2a1", "s2a2"])).unwrap();
+    assert_eq!((third.number, *asked.lock().unwrap()), (3, 1), "not asked again while they rest");
+    // Two steps on they are back: one failure is no reason to go without them for the rest of the run.
+    assert_eq!(ids(&third), ["s3a1"], "a plan is checked batch by batch again");
+    let fourth = agent.step(&id, code("", None, &["s3a1"])).unwrap();
+    assert_eq!((fourth.number, *asked.lock().unwrap()), (4, 2), "asked again");
+    // A second failure in a row rests them twice as long.
+    let s = agent.session(&id).unwrap();
+    let s = s.lock().unwrap();
+    assert_eq!((s.checker_failures, s.checks_rest_until), (2, 3 + 4));
 }
 
 #[test]

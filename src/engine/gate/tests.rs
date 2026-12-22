@@ -7,7 +7,7 @@ use crate::task::Irreversible;
 use crate::testing::{Asked, Replying, Sequenced, look};
 
 /// A "done" is read against each requirement of the request: one left unmet, that what is shown speaks against, is sent
-/// back naming it, and once the passes are used up the "done" stands with its answer, its message naming what the check
+/// back naming it, and once the passes are used up the "done" stands with its answer, its report naming what the check
 /// could not confirm. A checker that confirms each lets the first "done" stand, and a task with none written is read
 /// against its request.
 #[test]
@@ -25,7 +25,7 @@ fn a_done_that_leaves_a_requirement_unmet_is_sent_back_naming_it_then_stands_wit
     assert!(matches!(first.actions[0].kind, Kind::Wait { .. }));
     let second = agent.step(&id, look(true, &[])).unwrap();
     assert_eq!(second.status, Status::Done);
-    assert!(second.message.contains("Not confirmed on the page: \"with the person's name\"."), "{:?}", second.message);
+    assert_eq!(second.report.as_ref().unwrap().not_confirmed, ["with the person's name"]);
     assert_eq!(second.answer.as_deref(), Some("The form was sent."));
     let text = seen.lock().unwrap()[1].clone();
     let note = text.lines().find(|line| line.contains("You reported done")).unwrap_or_default().to_string();
@@ -61,7 +61,7 @@ fn a_requirement_only_not_confirmed_lets_the_first_done_stand_named_beside_the_a
     let id = agent.start(task, Profile::default());
     let first = agent.step(&id, look(false, &[])).unwrap();
     assert_eq!(first.status, Status::Done);
-    assert!(first.message.contains("Not confirmed on the page: \"the other page not opened\"."), "{:?}", first.message);
+    assert_eq!(first.report.as_ref().unwrap().not_confirmed, ["the other page not opened"]);
     assert_eq!(questions.lock().unwrap().iter().filter(|q| q.starts_with("What, of what is shown, speaks against this")).count(), 1);
     let words = "The person's request, in their own words: \"write the page, and do not open the other page\"";
     assert!(states.lock().unwrap().iter().any(|(_, text)| text.contains(words)));

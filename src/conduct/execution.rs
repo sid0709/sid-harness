@@ -15,7 +15,7 @@ use crate::{
 
 use crate::words::{phrase, t};
 
-use super::{DraftPage, Journey, RunBrowser, watch::run_failure};
+use super::{DraftPage, Journey, RunBrowser, closing, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
 /// How long a page the closing actions went to is given to draw before the screen is looked at.
@@ -187,9 +187,9 @@ pub fn run(
                 }
                 if step.status==Status::Stuck && let Some(answer)=super::checkpoint::recover(agent,id) {
                     agent.diagnostic(id,serde_json::json!({"phase":"research.recovered","reasonCode":"stuck"}));
-                    step.answer=Some(format!("{}\n\n{answer}",closing_message(&step)));
+                    step.answer=Some(format!("{}\n\n{answer}",closing::message(&step)));
                 }
-                let message = closing_message(&step);
+                let message = closing::message(&step);
                 let done = step.status == Status::Done;
                 if done && !journey.keeps_memories {
                     offer(agent, id, browser, &mut offered);
@@ -402,31 +402,6 @@ fn stopped_on_fact(step: &Step) -> Option<String> {
         .rev()
         .find(|question| question.answer.is_none())?;
     (open.about.is_empty() && crate::run::is_yes_no(&open.text)).then(|| open.text.clone())
-}
-
-/// What the person is told as the run ends.
-fn closing_message(step: &Step) -> String {
-    step.answer
-        .clone()
-        .filter(|answer| !answer.trim().is_empty())
-        .or_else(|| {
-            step.stop.as_ref().map(|stop| {
-                [stop.problem.as_str(), &stop.action]
-                    .join(" ")
-                    .trim()
-                    .to_owned()
-            })
-        })
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| {
-            if !step.message.trim().is_empty() {
-                step.message.clone()
-            } else if step.status == Status::Done {
-                t("Done.").into()
-            } else {
-                t("Sid could not continue.").into()
-            }
-        })
 }
 
 fn apply(

@@ -10,6 +10,7 @@
 //! `events.jsonl`, each with a code.
 
 mod decisions;
+mod surely;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

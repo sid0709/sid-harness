@@ -374,6 +374,10 @@ pub struct Session {
     pub requirements_gaps: Vec<String>,
     /// For each of those, what was shown against it, in words (`gate::hold_done`).
     pub requirements_why: BTreeMap<String, String>,
+    /// What a "done" that stands leaves not confirmed, of the requirements; and whether nobody could read it against them, so
+    /// that it is the model's word alone (`gate::hold_done`). Told with the run's end (`Report`).
+    pub not_confirmed: Vec<String>,
+    pub done_unchecked: bool,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.
@@ -406,8 +410,10 @@ pub struct Session {
     /// The controls the map could read nothing from that the model was already shown a picture
     /// of, by identity: the model is told to look at one when it comes into view, and after the run acts on one.
     pub unreadable_seen: BTreeSet<String>,
-    /// Set once a check failed: the rest of the run goes without them.
-    pub checks_off: bool,
+    /// How many checks of the screen in a row could not be made, and the step before which none is made again
+    /// (`Session::checker_failed`).
+    pub checker_failures: u32,
+    pub checks_rest_until: u32,
     /// The window as the last look saw it, to check the pictures sent mid-batch against.
     pub viewport: Viewport,
     /// Counts the plans the model has made, and what the current one fills in, by zone, for the

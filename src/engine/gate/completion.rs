@@ -1,5 +1,4 @@
 use super::*;
-use crate::ports::Decider;
 
 impl Agent {
     /// Reads a "done" against what the request asks for (`Task::requirements_or_goal`): one question to the decision
@@ -12,17 +11,24 @@ impl Agent {
     /// what the run is not to do, about how it goes, or whose place is not in view, is confirmed by no amount of work. A
     /// run of 2026-12-08 was sent back twice for three such requirements (one had lost the request's "if you cannot, say
     /// so in words"), rewrote a finished page for six minutes, and the checker read them the same at the end. The rest is
-    /// named in the message beside the answer. A "done" sent back names the gaps, so the model fixes those and keeps the
-    /// rest, and the step after it is planned by the stronger model when there is one. A check that finds fewer gaps than
-    /// ever before is the run moving, and the passes begin again; once they are used up the "done" stands, its message
-    /// naming what the check could not confirm. A checker that cannot answer is no reason to refuse the model's word.
+    /// named beside the answer (`Session::not_confirmed`, `conduct::closing`). A "done" sent back names the gaps, so the
+    /// model fixes those and keeps the rest, and the step after it is planned by the stronger model when there is one. A
+    /// check that finds fewer gaps than ever before is the run moving, and the passes begin again; once they are used up the
+    /// "done" stands, with what the check could not confirm named.
+    ///
+    /// A decision model that cannot be asked leaves the question to the driving model (`decide_surely`), whatever failed
+    /// earlier in the run. When neither answers, the "done" stands as the model's own word, and the person is told that it
+    /// is only that: until 2026-12-21 it went out as any other.
     pub(super) fn hold_done(&self, s: &mut Session, obs: &Observation, reply: &mut Reply) -> Option<String> {
-        if reply.status != Status::Done || self.config.done_passes < 0 || !self.checks_on(s) {
+        if reply.status != Status::Done {
             return None;
         }
-        let decider = self.decider_for(s)?;
+        s.not_confirmed.clear();
+        s.done_unchecked = false;
+        if self.config.done_passes < 0 || !self.checks_available() {
+            return None;
+        }
         let requirements = s.task.requirements_or_goal();
-        let started = SystemTime::now();
         // The person's own words: a requirement written from them can lose what they allow, and they are what is judged.
         let mut state = vec![Part::Text(format!("The person's request, in their own words: {:?}", s.task.goal.trim()))];
         let before = s.last_look.as_ref().filter(|look| without_fragment(&look.url) != without_fragment(&obs.url));
@@ -40,16 +46,23 @@ impl Agent {
             state.push(Part::Text(format!("{proof} For best-effort research, count a source-unavailable detail disclosed with its verified blank cell as accounted for. This never excuses wrong facts, missing deliverables, or an explicit requirement for no gaps.")));
         }
         state.push(Part::Text(account_text(s, obs, reply)));
-        let answered = decider.decide(Decision { state: state.clone(), questions: requirement_questions(&requirements), rule: "requirements" });
-        s.pending_calls.push(ModelCall::decision("the end of the run meets each requirement of the request", answered.as_ref(), started));
-        let verdicts = answered.ok()?;
-        s.usage.add(verdicts.usage);
+        let decision = Decision { state: state.clone(), questions: requirement_questions(&requirements), rule: "requirements" };
+        let Ok(verdicts) = self.decide_surely(s, decision, "the end of the run meets each requirement of the request") else {
+            s.done_unchecked = true;
+            self.log_event(s, "done_unchecked", serde_json::json!({"requirements": requirements.len()}));
+            return None;
+        };
         // A requirement confirmed once stays met: the page that showed it is not always the one in view when the run ends, and a
-        // count that went down and up again was what kept a run going round between two pages.
+        // count that went down and up again was what kept a run going round between two pages. One the checker left out of its
+        // answer is not confirmed, and is no gap either.
         let mut read: Vec<(String, f64)> = Vec::new();
+        let mut left_out: Vec<&String> = Vec::new();
         for (at, requirement) in requirements.iter().enumerate() {
-            let now = verdicts.yes(&requirement_key(at)).unwrap_or(1.0);
-            let best = now.max(s.requirements_best.get(requirement).copied().unwrap_or(0.0));
+            let now = verdicts.yes(&requirement_key(at));
+            let best = now.unwrap_or(0.0).max(s.requirements_best.get(requirement).copied().unwrap_or(0.0));
+            if now.is_none() {
+                left_out.push(requirement);
+            }
             s.requirements_best.insert(requirement.clone(), best);
             read.push((requirement.clone(), best));
         }
@@ -62,14 +75,14 @@ impl Agent {
             s.requirements_why.clear();
             return None;
         }
-        let gaps = gaps_among(decider.as_ref(), s, state, &unmet);
+        let doubted: Vec<(String, f64)> = unmet.iter().filter(|(requirement, _)| !left_out.contains(&requirement)).cloned().collect();
+        let gaps = if doubted.is_empty() { Vec::new() } else { self.gaps_among(s, state, &doubted) };
         s.requirements_gaps = gaps.iter().map(|(requirement, _, _)| requirement.clone()).collect();
         s.requirements_why = gaps.iter().map(|(requirement, _, why)| (requirement.clone(), why_words(why).to_string())).collect();
-        // What the check could not confirm, for the person to read beside the answer when the "done" stands.
-        let named: Vec<String> = unmet.iter().map(|(requirement, _)| requirement.clone()).collect();
-        let not_confirmed = format!("{} Not confirmed on the page: {}.", reply.message.trim(), quoted(&named)).trim().to_string();
+        // What the check could not confirm, for the person to read with the answer when the "done" stands.
+        let not_confirmed: Vec<String> = unmet.into_iter().map(|(requirement, _)| requirement).collect();
         if gaps.is_empty() {
-            reply.message = not_confirmed;
+            s.not_confirmed = not_confirmed;
             return None;
         }
         // Fewer gaps than ever before: the run is moving, and is not cut off for the "done"s it took to get here. Fewer than at the
@@ -83,7 +96,7 @@ impl Agent {
         }
         if s.done_passes >= self.config.done_passes as u32 || s.done_sendbacks >= MAX_DONE_SENDBACKS {
             // The passes are used up: the model's "done" stands, and the person is told what the check could not confirm.
-            reply.message = not_confirmed;
+            s.not_confirmed = not_confirmed;
             return None;
         }
         s.done_passes += 1;
@@ -316,21 +329,22 @@ const GAP_BROKEN: &str = "broken";
 const GAP_NOTHING: &str = "nothing";
 const MENDABLE: [&str; 3] = [GAP_MISSING, GAP_WRONG, GAP_UNFINISHED];
 
-/// Of the requirements a check could not confirm, the ones held up by something shown that more work can mend, each with what it
-/// is (`gap_questions`), asked in one call with what the first check was shown. With no answer to the question (a checker that
-/// cannot be asked, or does not answer it), each is taken to be one, as every one was before the question was asked.
-fn gaps_among(decider: &dyn Decider, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64, &'static str)> {
-    let started = SystemTime::now();
-    let partial = s.research.has_gaps();
-    let answered = decider.decide(Decision { state, questions: gap_questions(unmet, partial), rule: "requirement_gaps" });
-    s.pending_calls.push(ModelCall::decision("what is shown speaks against a requirement it could not confirm", answered.as_ref(), started));
-    let Ok(verdicts) = answered else { return unmet.iter().map(|(requirement, sure)| (requirement.clone(), *sure, GAP_MISSING)).collect() };
-    s.usage.add(verdicts.usage);
-    unmet
-        .iter()
-        .enumerate()
-        .filter_map(|(at, (requirement, sure))| mendable(verdicts.answers.get(&gap_key(at)), partial).map(|why| (requirement.clone(), *sure, why)))
-        .collect()
+impl Agent {
+    /// Of the requirements a check could not confirm, the ones held up by something shown that more work can mend, each with what
+    /// it is (`gap_questions`), asked in one call with what the first check was shown. With no answer to the question (no model
+    /// that can be asked, or one that does not answer it), each is taken to be one, as every one was before the question was asked.
+    fn gaps_among(&self, s: &mut Session, state: Vec<Part>, unmet: &[(String, f64)]) -> Vec<(String, f64, &'static str)> {
+        let partial = s.research.has_gaps();
+        let decision = Decision { state, questions: gap_questions(unmet, partial), rule: "requirement_gaps" };
+        let Ok(verdicts) = self.decide_surely(s, decision, "what is shown speaks against a requirement it could not confirm") else {
+            return unmet.iter().map(|(requirement, sure)| (requirement.clone(), *sure, GAP_MISSING)).collect();
+        };
+        unmet
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (requirement, sure))| mendable(verdicts.answers.get(&gap_key(at)), partial).map(|why| (requirement.clone(), *sure, why)))
+            .collect()
+    }
 }
 
 /// What mendable thing an answer to a gap question names, when the mendable options together are likely: the likeliest of them.

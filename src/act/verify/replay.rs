@@ -131,14 +131,15 @@ impl Agent {
         let (verdict, verdicts, pictured) = match looked {
             Ok(looked) => looked,
             Err(err) => {
-                // A checker that fails is not worth asking again this run.
-                s.checks_off = true;
+                // A checker that fails is not worth asking again at once.
+                s.checker_failed();
                 s.last_check = Some(CheckTrace { expect, outcome: Outcome::Look(String::new()).name().to_string(), error: err.to_string(), ..Default::default() });
                 self.log_event(s, "checkpoint", serde_json::json!({"outcome": "model", "reason": "the checker could not be asked", "deferred": true, "error": err.to_string()}));
                 self.abandon(s, "The screen could not be checked, so the rest of your plan did not run.");
                 return;
             }
         };
+        s.checker_failures = 0;
         s.usage.add(verdicts.usage);
         let outcome = judge(verdict, &self.config.checkpoint, 0);
         s.last_check = Some(CheckTrace {

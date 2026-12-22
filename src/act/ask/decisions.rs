@@ -272,9 +272,13 @@ impl Agent {
     /// `checks.jsonl`. `None` when no decision model is wired in. Taken again at each use, so the lines carry the step
     /// that asked, and handed to a thread that asks beside the run.
     pub(crate) fn decider_for(&self, s: &Session) -> Option<Arc<dyn Decider + Send + Sync>> {
-        let inner = self.decider.clone()?;
+        Some(self.logged(s, self.decider.clone()?))
+    }
+
+    /// `inner`, with every question put to it at this look written to the run's `checks.jsonl`.
+    pub(super) fn logged(&self, s: &Session, inner: Arc<dyn Decider + Send + Sync>) -> Arc<dyn Decider + Send + Sync> {
         let log = self.trace.clone().map(|tracer| AskLog { tracer, id: s.id.clone(), seq: s.seq, step: s.step });
-        Some(Arc::new(Logged::new(inner, log)))
+        Arc::new(Logged::new(inner, log))
     }
 
     /// Writes a decision of the harness that changed the run's path to `events.jsonl`: a `code` and what it was about.

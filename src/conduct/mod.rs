@@ -7,6 +7,7 @@
 
 mod browser_run;
 pub(crate) mod checkpoint;
+mod closing;
 pub(crate) mod diagnostics;
 #[cfg(test)]
 mod end_to_end;

@@ -58,6 +58,12 @@ pub struct Report {
     pub source: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unconfirmed: Vec<String>,
+    /// What the request asks for, in its own words, that the check of a "done" could not confirm (`gate::hold_done`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_confirmed: Vec<String>,
+    /// Set when no model could be asked to check that "done": it is the word of the model that did the work, and no more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchecked: bool,
     /// The pages, other than the one the run ended on, that the answer's lines were read from: with
     /// tabs, the tabs the run leaves open at its end (the addresses they were quoted from).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -108,6 +114,8 @@ impl Session {
             learned: self.learned.clone(),
             source: self.source.clone(),
             unconfirmed: self.source_unconfirmed.clone(),
+            not_confirmed: if status == Status::Done { self.not_confirmed.clone() } else { Vec::new() },
+            unchecked: status == Status::Done && self.done_unchecked,
             source_pages: self.source_pages.clone(),
             recalled: self.recalled.clone(),
             skills: self.skills_read.clone(),

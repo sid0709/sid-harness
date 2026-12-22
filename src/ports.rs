@@ -45,6 +45,19 @@ impl<M: Model + ?Sized> Model for Box<M> {
     }
 }
 
+/// And so is a shared one: the run's driving model, asked in words when the decision model cannot be (`Agent::decide_surely`).
+impl<M: Model + ?Sized> Model for std::sync::Arc<M> {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        (**self).complete(request)
+    }
+    fn complete_streaming(&self, request: ModelRequest, on_text: &mut dyn FnMut(&str)) -> Result<ModelResponse, Error> {
+        (**self).complete_streaming(request, on_text)
+    }
+    fn name(&self) -> &str {
+        (**self).name()
+    }
+}
+
 /// The model that answers typed questions about a state (a screenshot, or text) with
 /// probabilities, and writes no prose. Cheap and quick; it never plans, only says yes or no,
 /// or which.
