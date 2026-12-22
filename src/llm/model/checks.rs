@@ -124,7 +124,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             input.url = page.nodes.iter().find(|node| node.id == link.id).map(|node| node.href.clone());
         }
         let aimed = target.as_ref().map(|(_, point)| *point).or(deferred.then_some(Point { x: 0.0, y: 0.0 }));
-        let kind = match fill(&input, vp, aimed) {
+        let kind = match kind_of(&input, vp, aimed) {
             Ok(kind) => kind,
             Err(why) => {
                 dropped.push(format!("action {n} ({}): {why}", input.kind));

@@ -1,8 +1,6 @@
 use super::*;
 
-/// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
-/// point of the node the action targets, in place of any point the model wrote.
-/// Whether `kind` names an action the harness sends (`fill`): for an action the model asked for as a connected tool
+/// Whether `kind` names an action the harness sends (`kind_of`): for an action the model asked for as a connected tool
 /// (`run::misfiled`).
 pub fn is_action_kind(kind: &str) -> bool {
     matches!(
@@ -11,7 +9,9 @@ pub fn is_action_kind(kind: &str) -> bool {
     )
 }
 
-pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
+/// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
+/// point of the node the action targets, in place of any point the model wrote.
+pub(super) fn kind_of(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
     let point = |input: &RawAction| -> Result<(f64, f64), String> {
         match aimed {
             Some(p) => Ok((p.x, p.y)),
