@@ -53,7 +53,8 @@ fn the_reply_is_read_past_leading_text_and_the_schema_keeps_its_order() {
 }
 
 /// What in a schema some provider's strict mode refuses, by where it is: OpenAI's wants every object closed and every
-/// property required; Anthropic's refuses an `enum` on a list of types, and keywords outside the few used here.
+/// property required, and the objects of an `anyOf` told apart by their first property (its name, or the words it may hold);
+/// Anthropic's refuses an `enum` on a list of types, and keywords outside the few used here.
 fn unportable(schema: &Value, at: &str, problems: &mut Vec<String>) {
     let Some(node) = schema.as_object() else {
         problems.push(format!("{at}: not a schema"));
@@ -89,8 +90,16 @@ fn unportable(schema: &Value, at: &str, problems: &mut Vec<String>) {
     if let Some(items) = node.get("items") {
         unportable(items, &format!("{at}[]"), problems);
     }
+    let mut firsts: Vec<String> = Vec::new();
     for (index, member) in node.get("anyOf").and_then(Value::as_array).into_iter().flatten().enumerate() {
         unportable(member, &format!("{at}|{index}"), problems);
+        if let Some((name, first)) = member.get("properties").and_then(Value::as_object).and_then(|properties| properties.iter().next()) {
+            let first = first.get("enum").map_or_else(|| name.clone(), |words| format!("{name} {words}"));
+            if firsts.contains(&first) {
+                problems.push(format!("{at}|{index}: it begins as another does"));
+            }
+            firsts.push(first);
+        }
     }
 }
 
@@ -161,6 +170,26 @@ fn what_a_secret_typed_is_never_put_in_a_check_and_typing_the_map_can_answer_for
     assert_eq!(checks[8], "the model's own words");
     assert_eq!(checks[10], "", "a button holds no typed value");
     assert!(checks.iter().all(|check| !check.contains("Hunter2")), "a secret typed is kept out of the checks");
+}
+
+/// A fill is offered where the page is read as a map with numbers, before every other action, and an entry has only the fields it needs.
+#[test]
+fn a_fill_is_offered_with_a_map_and_its_entries_have_no_nulls() {
+    let shapes = |schema: Value| schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().clone();
+    let picture = shapes(reply_schema(true, true, false, false, &Vault::default()));
+    assert!(!picture.iter().any(|shape| shape["properties"]["entries"].is_object()), "a picture has no numbers to fill by");
+    let held = Vault { fields: vec![crate::vault::Field::new("national_id", "National ID", "", crate::vault::Policy::Ask, true)], ..Default::default() };
+    for (points, vault, kinds) in [
+        (false, Vault::default(), vec!["target", "secret", "commit"]),
+        (true, held, vec!["target", "secret", "commit", "vault", "label"]),
+    ] {
+        let fill = shapes(reply_schema(true, true, true, points, &vault))[0].clone();
+        assert_eq!(fill["properties"].as_object().unwrap().keys().collect::<Vec<_>>(), ["kind", "entries"], "no check: the browser proves it");
+        let entries = fill["properties"]["entries"]["items"]["anyOf"].as_array().unwrap();
+        let first = |entry: &Value| entry["properties"].as_object().unwrap().keys().next().unwrap().clone();
+        assert_eq!(entries.iter().map(first).collect::<Vec<_>>(), kinds);
+        assert_eq!(entries[0]["properties"].as_object().unwrap().keys().collect::<Vec<_>>(), ["target", "value"]);
+    }
 }
 
 #[test]

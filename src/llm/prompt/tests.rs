@@ -300,8 +300,11 @@ fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
     }
     // A run that gets no picture is told so, and one that does is not told it gets none.
     assert!(dom.contains("one line per thing on it, with no picture.") && !hybrid.contains("with no picture"), "no picture is for the DOM run alone");
+    // A form is filled by its numbers in both, and the picture mode has none.
+    let filled = "- fill: what controls of this page are to hold, a whole form in one action";
+    assert!(hybrid.contains(filled) && dom.contains(filled) && !say(crate::task::Mode::Image).contains("- fill:"));
     // Everything else the map's lines say is told to both.
-    for text in ["A control that appears more than once is listed with the part of the page it is in", "A line marked `unreadable`", "SEEN ON THE SCREEN", "\"Category > Item\"", "take the closest row the list shows"] {
+    for text in ["A control that appears more than once is listed with the part of the page it is in", "A line marked `unreadable`", "SEEN ON THE SCREEN", "\"Category > Item\"", "take the closest it has"] {
         assert!(hybrid.contains(text) && dom.contains(text), "{text}");
     }
 }

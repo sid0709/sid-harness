@@ -126,6 +126,9 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
         // Whatever the mode: a search's result and a document's text are words, not a map.
         plain("search", vec![("query", string.clone())]),
     ];
+    if dom {
+        shapes.insert(0, fill(points, vault.has_references()));
+    }
     if browser.read_document {
         shapes.push(plain("read_document", vec![("url", string.clone())]));
     }
@@ -242,6 +245,28 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     }
     fields.push(("actions", json!({"type": "array", "items": {"anyOf": shapes}})));
     object(fields)
+}
+
+/// The shape of a `fill`: a list of controls, each with what it is to hold. An entry too is one of several shapes, so that the many
+/// plain ones of a long form are written with two fields and no nulls. Each shape begins with a field of its own, since OpenAI's
+/// strict mode refuses shapes that begin alike. The browser proves what it filled: there is no check.
+fn fill(points: bool, vault: bool) -> Value {
+    let string = || json!({"type": "string"});
+    let target = || ("target", json!({"type": "integer"}));
+    let value = || ("value", json!({"anyOf": [string(), {"type": "boolean"}, {"type": "array", "items": string()}]}));
+    let mut entries = vec![
+        object(vec![target(), value()]),
+        object(vec![("secret", json!({"type": "boolean"})), target(), ("value", string())]),
+        object(vec![("commit", kind_enum(&["attest"])), target(), value()]),
+    ];
+    if vault {
+        entries.push(object(vec![("vault", string()), target()]));
+    }
+    // A control an earlier answer of the same form brings has no number yet.
+    if points {
+        entries.push(object(vec![("label", string()), ("in", or_null(string())), value()]));
+    }
+    object(vec![("kind", kind_enum(&["fill"])), ("entries", json!({"type": "array", "items": {"anyOf": entries}}))])
 }
 
 /// A field that may be null, written as `anyOf` with null: the one form every provider's strict mode takes. A list of
