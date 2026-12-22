@@ -123,13 +123,14 @@ pub struct BrowserActions {
     /// `eval` runs a script with the profile's login for an origin and opens no tab (`repl`), for a host whose browser sends
     /// its requests.
     pub session: bool,
-    /// `capture` keeps a picture of the page as a file of the chat, for a run that has a folder of files (`work`).
-    pub capture: bool,
+    /// `capture` and `download` keep a picture of the page, and a file it leads to, as files of the chat, for a run that has a
+    /// folder of files (`work`).
+    pub files: bool,
 }
 
 impl Default for BrowserActions {
     fn default() -> Self {
-        Self { read_pages: true, read_document: true, paste: false, chrome: false, session: false, capture: false }
+        Self { read_pages: true, read_document: true, paste: false, chrome: false, session: false, files: false }
     }
 }
 

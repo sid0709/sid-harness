@@ -162,7 +162,17 @@ impl Workspace {
         if !std::fs::metadata(from).map_err(failed)?.is_file() {
             return Err(format!("{shown} is not a file."));
         }
-        let name = names::safe(&shown)?;
+        self.copy(from, &shown, Origin::Given, "").map_err(|error| format!("{shown} could not be kept: {error}"))
+    }
+
+    /// Takes in a copy of a file a page gave, under the name the browser has for it.
+    pub fn save(&self, from: &Path, name: &str, note: &str) -> Result<WorkFile, String> {
+        self.copy(from, name, Origin::Saved, note)
+    }
+
+    /// A copy of the file at `from`, beside the others. The same file of the same name is the one it has.
+    fn copy(&self, from: &Path, name: &str, origin: Origin, note: &str) -> Result<WorkFile, String> {
+        let name = names::safe(name)?;
         let mut files = self.held();
         if let Some(same) = files.iter().find(|file| names::same(&file.name, &name) && same_bytes(&self.0.folder.join(&file.name), from)) {
             return Ok(same.clone());
@@ -170,8 +180,8 @@ impl Workspace {
         let name = names::free(&files, &name);
         let to = self.0.folder.join(&name);
         self.make_folder(&to)?;
-        std::fs::copy(from, &to).map_err(failed)?;
-        self.enter(&mut files, &name, Origin::Given, String::new())
+        std::fs::copy(from, &to).map_err(|error| error.to_string())?;
+        self.enter(&mut files, &name, origin, note.to_owned())
     }
 
     /// Writes a file, over the one of that name when the run or a page made it; a file the person handed over stays, and the

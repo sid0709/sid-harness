@@ -199,19 +199,22 @@ fn only_the_first_json_object_of_an_answer_is_kept_of_it() {
 }
 
 #[test]
-fn a_picture_to_keep_is_offered_only_to_a_run_with_a_folder_of_files() {
+fn what_keeps_a_file_is_offered_only_to_a_run_with_a_folder_of_files() {
     let vault = Vault::default();
     for dom in [true, false] {
-        let schema = |capture| {
-            let browser = crate::task::BrowserActions { capture, ..Default::default() };
+        let schema = |files| {
+            let browser = crate::task::BrowserActions { files, ..Default::default() };
             reply_schema_with_browser(false, true, dom, !dom, &vault, true, false, false, browser)
         };
-        assert!(!schema(false).to_string().contains("capture"));
+        let without = schema(false).to_string();
+        assert!(!without.contains("capture") && !without.contains("download"));
         let with = schema(true);
-        let shape = with.pointer("/properties/actions/items/anyOf").and_then(Value::as_array).unwrap().iter()
-            .find(|shape| shape.pointer("/properties/kind/enum/0") == Some(&json!("capture"))).cloned().unwrap();
-        assert_eq!(shape.pointer("/properties/target").is_some(), dom, "a node is named only where there is a map");
-        assert!(shape.pointer("/properties/name").is_some() && shape.pointer("/properties/whole").is_some(), "{shape}");
+        for (kind, fields) in [("capture", ["name", "whole"]), ("download", ["url", "url"])] {
+            let shape = with.pointer("/properties/actions/items/anyOf").and_then(Value::as_array).unwrap().iter()
+                .find(|shape| shape.pointer("/properties/kind/enum/0") == Some(&json!(kind))).cloned().unwrap();
+            assert_eq!(shape.pointer("/properties/target").is_some(), dom, "a node is named only where there is a map");
+            assert!(fields.iter().all(|field| shape["properties"][field].is_object()), "{shape}");
+        }
         let mut problems = Vec::new();
         unportable(&with, "", &mut problems);
         assert!(problems.is_empty(), "{problems:#?}");

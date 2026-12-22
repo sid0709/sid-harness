@@ -421,3 +421,21 @@ fn a_picture_is_kept_of_what_shows_of_the_whole_page_or_of_a_node_that_may_be_te
     assert_eq!(valid[2].target.as_ref().map(|target| target.id), Some(2));
     assert!(valid[0].target.is_none() && dropped.len() == 1 && dropped[0].contains("no node [9]"), "{dropped:?}");
 }
+
+#[test]
+fn a_file_is_downloaded_by_its_address_or_by_the_link_that_leads_to_it() {
+    let vp = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
+    let link = PageNode { id: 3, role: "link".into(), name: "Price list (PDF)".into(), x: 10.0, y: 10.0, w: 200.0, h: 20.0, ..Default::default() };
+    let page = crate::page::PageMap { nodes: vec![link] };
+    let written = vec![
+        raw(r#"{"kind":"download","url":" https://files.example/prices.pdf ","target":null}"#),
+        raw(r#"{"kind":"download","url":null,"target":3}"#),
+        raw(r#"{"kind":"download","url":null,"target":null}"#),
+        raw(r#"{"kind":"download","url":"file:///etc/hosts"}"#),
+    ];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], Some(&page), &NoResolver);
+    let from = |url: &str| Kind::Download { url: url.into() };
+    assert_eq!(valid.iter().map(|action| action.kind.clone()).collect::<Vec<_>>(), [from("https://files.example/prices.pdf"), from("")]);
+    assert_eq!(valid[1].target.as_ref().map(|target| target.id), Some(3));
+    assert!(dropped.len() == 2 && dropped[0].contains("name the file to download") && dropped[1].contains("is not a web address"), "{dropped:?}");
+}

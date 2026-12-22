@@ -178,6 +178,12 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "is_false")]
         whole: bool,
     },
+    /// Take the file at this address, or the one the target link leads to, with the person's sign-in, and keep it among the files of
+    /// the chat (`work`), whatever kind it is. The page in view stays as it is.
+    Download {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        url: String,
+    },
     /// Not sent to the browser: the model asks for the next look to be a survey of the whole page.
     Survey,
     /// Not sent to the browser: the model asks for the rest of its kept plan to run as planned.
@@ -285,7 +291,7 @@ impl Kind {
 
     /// Progress comes from the result. A Wait still expects a visible change.
     pub(crate) fn screen_independent(&self) -> bool {
-        self.out_of_sight() || matches!(self, Kind::Read | Kind::Capture { .. } | Kind::MailCode { want: super::Want::Code })
+        self.out_of_sight() || matches!(self, Kind::Read | Kind::Capture { .. } | Kind::Download { .. } | Kind::MailCode { want: super::Want::Code })
     }
 
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the
@@ -297,10 +303,10 @@ impl Kind {
     /// Whether the browser itself shows that the action did what it was for, so that a plan which goes on after it
     /// needs no check from the model: a scroll is measured (the browser says where the page ended up, and fails if it
     /// would not move), a wait is a wait, an upload reads back what the file control holds, a choose what the control
-    /// shows, and a picture kept is a file. A click, typing and a key say nothing of the page: the page map or the model is asked about them. A read
-    /// is for the model to read, so a plan does not go on past it.
+    /// shows, and a picture or a file kept is on the disk. A click, typing and a key say nothing of the page: the page map or the
+    /// model is asked about them. A read is for the model to read, so a plan does not go on past it.
     pub fn proves_itself(&self) -> bool {
-        matches!(self, Kind::Scroll { .. } | Kind::Wait { .. } | Kind::Upload { .. } | Kind::Choose { .. } | Kind::Capture { .. })
+        matches!(self, Kind::Scroll { .. } | Kind::Wait { .. } | Kind::Upload { .. } | Kind::Choose { .. } | Kind::Capture { .. } | Kind::Download { .. })
     }
 
     /// Whether the proof of this kind is something the browser reads back and can fail to (`ActionResult::proved`),

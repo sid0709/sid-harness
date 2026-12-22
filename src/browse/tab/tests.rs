@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{Judge, NO_REAL_INPUT, Preview, Tab};
 use crate::{
     action::{Action, Kind, Point},
-    browse::{FileAsk, Frame, Hand, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch, Shot},
+    browse::{Download, FileAsk, Frame, Hand, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch, Shot},
     mission::Teller,
     observe::{ActionResult, Viewport},
     ports::Browser,
@@ -36,6 +36,8 @@ struct Scripted {
     answers: Vec<(&'static str, Value)>,
     /// Whether it draws a part of the page that does not show, or prints it (`keep.rs`).
     draws: bool,
+    /// What it lists as downloaded at each ask, the last for all the asks after it (`downloads.rs`).
+    downloads: Mutex<Vec<Vec<Download>>>,
 }
 
 impl Scripted {
@@ -51,6 +53,7 @@ impl Scripted {
             field: None,
             answers: Vec::new(),
             draws: false,
+            downloads: Mutex::default(),
         };
         (page, asked)
     }
@@ -135,6 +138,14 @@ impl Page for Scripted {
     fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
         self.note(format!("shot {shot:?}"));
         if self.draws { Ok(self.picture.clone()) } else { Err(PageError::new("This browser keeps only what shows of a page.")) }
+    }
+    fn downloads(&self) -> Result<Vec<Download>, PageError> {
+        let mut lists = self.downloads.lock().unwrap();
+        Ok(if lists.len() > 1 { lists.remove(0) } else { lists.first().cloned().unwrap_or_default() })
+    }
+    fn download(&self, url: &str) -> Result<(), PageError> {
+        self.note(format!("download {url}"));
+        Ok(())
     }
     fn real_input(&self) -> bool {
         self.real_input
@@ -444,6 +455,7 @@ fn a_human_check_in_one_background_tab_does_not_hide_the_other_result() {
     assert!(obs.pages_read[1].was_read());
 }
 
+mod downloads;
 mod dropdown;
 mod form;
 mod keep;

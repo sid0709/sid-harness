@@ -15,7 +15,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 use serde_json::{Value, json};
 
-use super::{ChildFrame, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
+use super::{ChildFrame, Download, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
 use crate::action::Kind;
 
 /// How far a frame's document may be from the size of the frame element it is matched with, in CSS pixels.
@@ -415,6 +415,14 @@ impl Page for Framed {
 
     fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
         self.inner.shot(shot)
+    }
+
+    fn downloads(&self) -> Result<Vec<Download>, PageError> {
+        self.inner.downloads()
+    }
+
+    fn download(&self, url: &str) -> Result<(), PageError> {
+        self.inner.download(url)
     }
 
     fn real_input(&self) -> bool {

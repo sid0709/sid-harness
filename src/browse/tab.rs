@@ -5,6 +5,7 @@
 //! (docs/agent-core.md H3.4 in the app).
 
 mod act;
+mod downloads;
 mod dropdown;
 mod handed;
 mod keep;
@@ -72,6 +73,8 @@ pub struct Tab {
     vault: RunVault,
     /// The files of the chat, which it may upload too, and where what a page gives is kept.
     files: Option<crate::work::Workspace>,
+    /// The downloads that are told, or that the page had before the run (`downloads.rs`).
+    downloads: downloads::Known,
     /// The words of the private notes the run was handed, typed by key.
     secrets: Secrets,
     /// Where the page showed one of them at the last look.
@@ -107,6 +110,7 @@ impl Tab {
             view: "unspecified",
             vault: RunVault::default(),
             files: None,
+            downloads: downloads::Known::default(),
             secrets: Secrets::default(),
             shown_private: Vec::new(),
             holding: false,
@@ -259,6 +263,7 @@ impl RunBrowser for Tab {
 
     fn work_with(&mut self, files: crate::work::Workspace) {
         self.files = Some(files);
+        self.know_downloads();
     }
 
     fn tell(&self, told: Told) {

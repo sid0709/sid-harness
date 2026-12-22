@@ -433,13 +433,16 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
 }
 
 #[test]
-fn a_run_with_a_folder_of_files_is_told_how_to_keep_a_picture_and_no_other() {
+fn a_run_with_a_folder_of_files_is_told_how_to_keep_a_picture_and_a_file_and_no_other() {
     for dom in [true, false] {
         let mut task = golden_task(dom);
-        let told = |task: &Task| system_prompt(task, &Profile::default(), &Config::default(), true).contains("- capture: keeps a picture of this page");
-        assert!(!told(&task));
-        task.browser.capture = true;
-        assert!(told(&task));
+        let told = |task: &Task| {
+            let prompt = system_prompt(task, &Profile::default(), &Config::default(), true);
+            [prompt.contains("- capture: keeps a picture of this page"), prompt.contains("- download: ")]
+        };
+        assert_eq!(told(&task), [false; 2]);
+        task.browser.files = true;
+        assert_eq!(told(&task), [true; 2]);
     }
 }
 

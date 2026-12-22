@@ -180,6 +180,29 @@ pub enum Shot {
     Print,
 }
 
+/// A file a page gave the browser, as the platform knows it (`Page::downloads`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Download {
+    /// The platform's name for it, the same at every ask.
+    pub id: String,
+    /// What the file is called.
+    pub name: String,
+    /// The address it came from.
+    pub url: String,
+    pub state: Fetched,
+}
+
+/// How far a download has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetched {
+    /// On its way, with the part of it that is there, in percent, when the platform knows.
+    Coming(Option<u8>),
+    /// Whole, at this place on the disk.
+    Kept(std::path::PathBuf),
+    /// It ended without the file, or it waits for the person: why, in words.
+    Not(String),
+}
+
 /// A frame of the page that shows another site's document, which Chromium keeps in a process of its own: the page
 /// script of the main frame cannot enter it, and the platform runs the script there instead (`Page::frame_script`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -206,6 +229,16 @@ pub trait Page: Send + Sync {
     fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
         let _ = shot;
         Err(PageError::new("This browser keeps only what shows of a page."))
+    }
+    /// The files the run's page gave the browser, those of before the run too. A platform that keeps no list has none.
+    fn downloads(&self) -> Result<Vec<Download>, PageError> {
+        Ok(Vec::new())
+    }
+    /// Has the browser download the file at a web address from the run's page, with the person's sign-in. What becomes of it is
+    /// in `downloads`.
+    fn download(&self, url: &str) -> Result<(), PageError> {
+        let _ = url;
+        Err(PageError::new("This browser downloads a file only when it is clicked on its page."))
     }
     /// Whether the platform gives real input (`input`).
     fn real_input(&self) -> bool;

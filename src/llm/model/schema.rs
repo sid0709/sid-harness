@@ -129,12 +129,15 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     if browser.read_document {
         shapes.push(plain("read_document", vec![("url", string.clone())]));
     }
-    if browser.capture {
-        let mut fields = vec![("name", null_string.clone()), ("whole", or_null(json!({"type": "boolean"})))];
-        if dom {
-            fields.insert(0, ("target", null_integer.clone()));
-        }
-        shapes.push(plain("capture", fields));
+    if browser.files {
+        let target = |mut fields: Vec<(&'static str, Value)>| {
+            if dom {
+                fields.insert(0, ("target", null_integer.clone()));
+            }
+            fields
+        };
+        shapes.push(plain("capture", target(vec![("name", null_string.clone()), ("whole", or_null(json!({"type": "boolean"})))])));
+        shapes.push(plain("download", target(vec![("url", null_string.clone())])));
     }
     if browser.chrome {
         shapes.push(plain("forward", vec![]));

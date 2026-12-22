@@ -402,6 +402,7 @@ impl Tab {
                 });
             }
             Kind::Capture { name, whole } => return self.keep_picture(action, name, *whole, &state),
+            Kind::Download { url } => return self.download(action, url),
             Kind::Choose { option, .. } => {
                 // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
                 self.focus_chosen(action)?;

@@ -220,7 +220,7 @@ impl Agent {
             // waited seventeen times on a settled page asked it seventeen times (2026-12-10).
             let here = (obs.tab_here(), obs.url.clone());
             let left_alone = results.iter().all(|result| {
-                s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::Capture { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
+                s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::Capture { .. } | Kind::Download { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
             });
             let quiet = left_alone && undrawn.is_none() && s.loaded_look.as_ref() == Some(&here);
             let local = asked && s.task.dom_mode() && undrawn.is_none() && self.checks_on(s);

@@ -18,6 +18,7 @@ impl Browser for Tab {
         };
         self.taken_at_look = taken;
         observation.pages_read = std::mem::take(&mut self.pages_read);
+        observation.notes.extend(self.take_downloads().map_err(browser_error)?);
         // The page may show what was typed on it: the model is told none of it, and sees none of it.
         let shown = self.secrets.scrub(&mut observation);
         self.page.looked();
@@ -131,6 +132,7 @@ impl Browser for Tab {
                     Kind::Drag { .. } => t("Dragging"),
                     Kind::Hover { .. } => t("Moving the pointer"),
                     Kind::Capture { .. } => t("Keeping a picture of the page"),
+                    Kind::Download { .. } => t("Downloading a file"),
                     _ => t("Interacting with the page"),
                 };
                 self.teller.tell(Told::Action(

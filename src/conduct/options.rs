@@ -179,7 +179,7 @@ impl RunOptions {
         // The browser's own buttons, but no session script: like a connected app, it reaches a
         // site's data with the person's login, and nobody is there to allow what it would change.
         task.browser.chrome = true;
-        task.browser.capture = true;
+        task.browser.files = true;
         task.mode = Mode::Dom;
         task.set_autonomy(Autonomy::Ask);
         task.persistence.max_steps = unattended.limits.max_steps;
@@ -206,7 +206,7 @@ impl RunOptions {
         task.browser.paste = !self.read_only;
         task.browser.chrome = true;
         task.browser.session = true;
-        task.browser.capture = true;
+        task.browser.files = true;
         task.tools = tools;
         task.mode = self.mode;
         if self.read_only {
