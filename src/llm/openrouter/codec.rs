@@ -184,6 +184,8 @@ pub(super) fn status_error(status: u16, message: &str) -> Error {
         401 | 403 => ErrorKind::BadRequest,
         402 if settles_by_itself(message) => ErrorKind::RateLimited,
         402 => ErrorKind::BadRequest,
+        // The provider gave the request up for time (OpenRouter's 408): the request is as good as it was, and so is asking again.
+        408 => ErrorKind::Transport,
         429 => ErrorKind::RateLimited,
         // A prompt that is too long is a request that only a shorter one mends: the run shortens it (`run::model_step`).
         400 | 413 | 422 if Error::says_prompt_too_long(message) => ErrorKind::ContextWindow,

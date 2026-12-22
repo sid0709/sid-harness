@@ -78,6 +78,11 @@ fn errors_carry_the_kind_that_decides_a_retry() {
     assert_eq!(parse_response(429, r#"{"error":{"message":"slow down"}}"#).unwrap_err().kind, ErrorKind::RateLimited);
     assert_eq!(parse_response(400, r#"{"error":{"message":"bad"}}"#).unwrap_err().kind, ErrorKind::BadRequest);
     assert_eq!(parse_response(503, "").unwrap_err().kind, ErrorKind::Server);
+    // A request the provider gave up for time is asked again, and is told as one that no answer came to in time.
+    for gave_up in [parse_response(408, r#"{"error":{"message":"Your request timed out"}}"#), parse_response(200, r#"{"error":{"message":"Your request ran out of time","code":408}}"#)] {
+        let gave_up = gave_up.unwrap_err();
+        assert!(gave_up.is_retryable() && gave_up.timed_out(), "{gave_up}");
+    }
     // A failure OpenRouter reports with 200 and an error code.
     let in_body = parse_response(200, r#"{"error":{"message":"no credits","code":402}}"#).unwrap_err();
     assert_eq!(in_body.kind, ErrorKind::BadRequest);

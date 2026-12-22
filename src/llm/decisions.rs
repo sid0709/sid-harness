@@ -283,6 +283,8 @@ fn status_error(status: u16, payload: &str) -> Error {
     let kind = match status {
         429 => ErrorKind::RateLimited,
         402 if settles_by_itself(&message) => ErrorKind::RateLimited,
+        // Given up for time by the provider: the same request may be answered.
+        408 => ErrorKind::Transport,
         500..=599 => ErrorKind::Server,
         _ => ErrorKind::BadRequest,
     };
@@ -411,9 +413,11 @@ mod tests {
         let (answer, attempts) = client(&[(200, 500), (200, 0)], 30, 2_000).send(Vec::new());
         assert_eq!(answer.unwrap().answers["a"].probability, Some(0.9));
         assert_eq!(attempts, 2);
-        let (answer, attempts) = client(&[(503, 0), (200, 0)], 5_000, 10_000).send(Vec::new());
-        assert!(answer.is_ok());
-        assert_eq!(attempts, 2);
+        for passing in [503, 408] {
+            let (answer, attempts) = client(&[(passing, 0), (200, 0)], 5_000, 10_000).send(Vec::new());
+            assert!(answer.is_ok(), "{passing}");
+            assert_eq!(attempts, 2);
+        }
         let (answer, _) = client(&[(200, 600), (200, 600)], 10, 100).send(Vec::new());
         assert!(
             answer

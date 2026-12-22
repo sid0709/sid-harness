@@ -324,15 +324,15 @@ impl Error {
             .any(|words| message.contains(words))
     }
 
-    /// Whether the call failed for want of an answer in the time it was given (a request that timed out, a pair of
-    /// requests of which neither answered), not for a connection that could not be made or was dropped. The words are
+    /// Whether the call failed for want of an answer in the time it was given (a request that timed out here or at the
+    /// provider, a pair of requests of which neither answered), not for a connection that could not be made or was dropped. The words are
     /// those the clients of this crate write, and are read here, beside them, so that no caller reads them for itself.
     pub fn timed_out(&self) -> bool {
         if self.kind != ErrorKind::Transport {
             return false;
         }
         let message = self.message.to_ascii_lowercase();
-        ["timeout", "timed out", "no answer", "neither request answered"].iter().any(|words| message.contains(words))
+        ["timeout", "timed out", "no answer", "neither request answered", "failed (408)"].iter().any(|words| message.contains(words))
     }
 }
 
@@ -369,7 +369,13 @@ mod tests {
     #[test]
     fn an_error_says_whether_no_answer_came_in_time() {
         // What the clients of this crate write when a request is given up at its limit.
-        for said in ["read model response: timeout: global", "call model: timeout: connect", "call model: the request ended with no answer", "call model: neither request answered"] {
+        for said in [
+            "read model response: timeout: global",
+            "call model: timeout: connect",
+            "call model: the request ended with no answer",
+            "call model: neither request answered",
+            "model request failed (408): Upstream gave up",
+        ] {
             assert!(Error::new(ErrorKind::Transport, said).timed_out(), "{said}");
         }
         // A connection that could not be made or was dropped did get an answer, of a kind.
