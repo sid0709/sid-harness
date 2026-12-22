@@ -82,7 +82,11 @@ For a live UI, call `agent.step(&id, observation)` after each look and include t
 
 ```sh
 cargo test --lib
-cargo test --test browser_tasks
+cargo test --test browser_tasks --test skill_pages --test chromium_port --test benchmark
+node --test src/see/*.test.mjs
+python3 -B examples/benchmark/test_bu_bench.py
 ```
 
-The imported engine has known unit test failures against this standalone checkout. The Chromium tests run with a deterministic model and use no model API credentials.
+The browser tests drive installed Chrome with models that are told what to say: they need no key and reach no site.
+
+`examples/benchmark` measures how well Sid does. It carries out the tasks of a public benchmark on the open web, as Sid does a request typed in its chat, and has the benchmark's own judge score them. `bu_bench.py` there says how; its model calls are paid.
