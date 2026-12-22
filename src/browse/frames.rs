@@ -15,7 +15,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 use serde_json::{Value, json};
 
-use super::{ChildFrame, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
+use super::{ChildFrame, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
 use crate::action::Kind;
 
 /// How far a frame's document may be from the size of the frame element it is matched with, in CSS pixels.
@@ -373,6 +373,10 @@ impl Page for Framed {
                 let id = number(&args);
                 self.on_node(page, operation, args, id, |args, local| *args = json!(local))
             }
+            "box" => match number(&args).and_then(|id| self.holder(page, id)) {
+                Some((part, local)) => self.box_of(page, &part, local),
+                None => self.inner.script(page, operation, args),
+            },
             "scroll" => {
                 let id = number(&args[3]);
                 self.on_node(page, operation, args, id, |args, local| args[3] = json!(local))
@@ -407,6 +411,10 @@ impl Page for Framed {
 
     fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError> {
         self.inner.picture(page)
+    }
+
+    fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
+        self.inner.shot(shot)
     }
 
     fn real_input(&self) -> bool {

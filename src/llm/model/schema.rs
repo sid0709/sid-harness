@@ -129,6 +129,13 @@ pub(crate) fn reply_schema_with_browser(survey: bool, checks: bool, dom: bool, p
     if browser.read_document {
         shapes.push(plain("read_document", vec![("url", string.clone())]));
     }
+    if browser.capture {
+        let mut fields = vec![("name", null_string.clone()), ("whole", or_null(json!({"type": "boolean"})))];
+        if dom {
+            fields.insert(0, ("target", null_integer.clone()));
+        }
+        shapes.push(plain("capture", fields));
+    }
     if browser.chrome {
         shapes.push(plain("forward", vec![]));
         shapes.push(plain("reload", vec![("hard", or_null(json!({"type": "boolean"})))]));

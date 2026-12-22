@@ -225,9 +225,12 @@ pub struct RawAction {
     /// What to ask the CAPTCHA model about the picture, for a captcha action.
     #[serde(default)]
     pub question: Option<String>,
-    /// The name of the skill to read, for a skill.
+    /// The name of the skill to read, for a skill, or of the picture to keep, for a capture.
     #[serde(default)]
     pub name: Option<String>,
+    /// Whether a picture kept of the page holds the whole of it, for a capture.
+    #[serde(default)]
+    pub whole: Option<bool>,
     /// What a mail_code takes from the e-mail: "code" or "link".
     #[serde(default)]
     pub want: Option<String>,

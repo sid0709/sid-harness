@@ -125,6 +125,7 @@ impl Agent {
                 "paste" => capabilities.paste && s.task.dom_mode(),
                 "forward" | "reload" | "stop" | "find" => capabilities.chrome,
                 "eval" => capabilities.session,
+                "capture" => capabilities.capture,
                 _ => true,
             };
             if !enabled {

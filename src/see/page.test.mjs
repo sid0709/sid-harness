@@ -304,3 +304,30 @@ test('the focused field is measured where it is on the screen, for a private val
     document.activeElement = null;
     assert.equal(inspect('measure').focusBox, null);
 });
+
+test('the box of a node is where it is on the screen, in view or not, and none for one that left the page', () => {
+    const document = {};
+    const window = {document};
+    document.defaultView = window;
+    const inner = {defaultView: {frameElement: {
+        clientLeft: 2, clientTop: 3, ownerDocument: document, getBoundingClientRect: () => ({x: 100, y: 900}),
+    }}};
+    const at = (ownerDocument, x, y) => ({
+        ownerDocument, nodeType: 1, isConnected: true, getBoundingClientRect: () => ({x, y, width: 50, height: 20}),
+    });
+    // A text has no box: a range over it does.
+    const text = {nodeType: 3, isConnected: true, ownerDocument: document};
+    document.createRange = () => ({
+        selectNodeContents(node) { this.startContainer = node; },
+        getBoundingClientRect: () => ({x: 7, y: 8, width: 90, height: 16}),
+    });
+    const nodes = [null, at(document, 10, 1400), at(inner, 10, 20), {...at(document, 0, 0), isConnected: false}, text];
+    const inspect = runInNewContext(`(${script})`, {
+        document, window, innerWidth: 600, innerHeight: 300, sidNodes: nodes, Node: {ELEMENT_NODE: 1},
+    });
+    assert.deepEqual({...inspect('box', 1)}, {x: 10, y: 1400, w: 50, h: 20});
+    assert.deepEqual({...inspect('box', 2)}, {x: 112, y: 923, w: 50, h: 20});
+    assert.equal(inspect('box', 3), null);
+    assert.deepEqual({...inspect('box', 4)}, {x: 7, y: 8, w: 90, h: 16});
+    assert.equal(inspect('box', 9), null);
+});

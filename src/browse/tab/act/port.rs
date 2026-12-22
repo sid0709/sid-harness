@@ -29,6 +29,7 @@ impl Browser for Tab {
             previews(crate::browse::Preview { picture: observation.screenshot.clone(), url: observation.url.clone() });
         }
         self.secrets.paint(&mut observation, &shown);
+        self.shown_private = shown;
         Ok(observation)
     }
 
@@ -129,6 +130,7 @@ impl Browser for Tab {
                     Kind::Upload { .. } => t("Attaching a file"),
                     Kind::Drag { .. } => t("Dragging"),
                     Kind::Hover { .. } => t("Moving the pointer"),
+                    Kind::Capture { .. } => t("Keeping a picture of the page"),
                     _ => t("Interacting with the page"),
                 };
                 self.teller.tell(Told::Action(

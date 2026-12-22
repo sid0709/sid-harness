@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Framed, Part, Placed, covered};
+use super::{Framed, Part, Placed, covered, shifted};
 use crate::browse::{PageError, PageId};
 
 impl Framed {
@@ -47,6 +47,12 @@ impl Framed {
         found["x"] = json!(px);
         found["y"] = json!(py);
         Ok(found)
+    }
+
+    /// Where node `local` of a joined frame is on the page's screen: its place in the frame, moved to where the frame is.
+    pub(super) fn box_of(&self, page: PageId, part: &Part, local: u32) -> Result<Value, PageError> {
+        let found = self.inner.frame_script(page, &part.frame, "box", json!(local))?;
+        Ok(self.placed(page, part).map_or(Value::Null, |placed| shifted(&found, placed.x, placed.y)))
     }
 
     /// A dropdown asked for at a point (`input` of `page_input.js`, `dropdown` with `x` and `y`) where the page has

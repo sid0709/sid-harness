@@ -94,6 +94,7 @@ impl Page for Embedding {
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
             "read" => json!("Month"),
+            "box" => json!({"x": 20, "y": 100, "w": 120, "h": 40}),
             _ => json!(true),
         })
     }
@@ -238,6 +239,18 @@ fn read_and_scroll_go_to_the_frame_with_the_nodes_own_number() {
     let asked = asked.lock().unwrap();
     assert!(asked.contains(&"F1 read 2".to_owned()), "{asked:?}");
     assert!(asked.contains(&"F1 scroll [0,0,true,1]".to_owned()), "{asked:?}");
+}
+
+#[test]
+fn the_box_of_a_node_of_the_frame_is_where_the_frame_is_on_the_screen() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    let found = framed.script(PageId::Run, "box", json!(5)).unwrap();
+    assert_eq!(found, json!({"x": 122.0, "y": 303.0, "w": 120, "h": 40}));
+    framed.script(PageId::Run, "box", json!(1)).unwrap();
+    let asked = asked.lock().unwrap();
+    assert!(asked.contains(&"F1 box 2".to_owned()) && asked.contains(&"page box 1".to_owned()), "{asked:#?}");
 }
 
 #[test]

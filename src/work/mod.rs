@@ -17,7 +17,7 @@ pub mod tool;
 mod workshop;
 mod zip;
 
-pub use kind::{FileKind, Shape};
+pub use kind::{FileKind, Shape, extension};
 pub(crate) use workshop::Nothing;
 pub use workshop::{Document, End, Offers, Program, Ran, Workshop};
 
@@ -179,6 +179,17 @@ impl Workspace {
     pub fn write(&self, name: &str, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
         let mut files = self.held();
         let name = names::to_write(&files, name)?;
+        self.put(&mut files, name, bytes, origin, note)
+    }
+
+    /// Writes a file beside the others, over none of them: one that has its name already gives it a number.
+    pub fn add(&self, name: &str, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
+        let mut files = self.held();
+        let name = names::free(&files, &names::safe(name)?);
+        self.put(&mut files, name, bytes, origin, note)
+    }
+
+    fn put(&self, files: &mut Vec<WorkFile>, name: String, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
         let to = self.0.folder.join(&name);
         self.make_folder(&to)?;
         let beside = to.with_file_name(format!(".{}.tmp", to.file_name().unwrap_or_default().to_string_lossy()));
@@ -187,7 +198,7 @@ impl Workspace {
             let _ = std::fs::remove_file(&beside);
             format!("{name} could not be written: {error}")
         })?;
-        self.enter(&mut files, &name, origin, note.to_owned())
+        self.enter(files, &name, origin, note.to_owned())
     }
 
     /// Where a program of the platform is to write a file of this name, which `wrote` then takes in: the name it gets, and

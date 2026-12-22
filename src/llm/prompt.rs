@@ -82,6 +82,7 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("read_pages", if task.browser.read_pages { "yes".into() } else { String::new() });
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });
+    values.insert("capture", if task.browser.capture { "yes".into() } else { String::new() });
     values.insert("chrome", if task.browser.chrome { "yes".into() } else { String::new() });
     values.insert("research", if task.browser.session && task.browser.read_pages { include_str!("prompts/research.md").into() } else { String::new() });
     values.insert("session", if task.browser.session { "yes".into() } else { String::new() });

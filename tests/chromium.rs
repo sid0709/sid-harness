@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
-use sid_harness::browse::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
+use sid_harness::browse::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
 use sid_harness::page::SCRIPT;
 
 /// The helper's pipes: one request a line, one answer a line.
@@ -197,6 +197,23 @@ impl Page for Chromium {
     fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError> {
         let shot = self.cdp(page, "Page.captureScreenshot", json!({"format": "jpeg", "quality": 80, "fromSurface": true, "captureBeyondViewport": false}))?;
         let data = shot["data"].as_str().ok_or_else(|| PageError::new("Chromium returned an empty screenshot."))?;
+        STANDARD.decode(data).map_err(|error| PageError::new(error.to_string()))
+    }
+
+    fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
+        let drawn = match shot {
+            Shot::Part { x, y, w, h } => {
+                // Playwright holds the page's size from a session of its own, which a picture of more than shows would let go of:
+                // this session holds the same one, and it is put back after the picture.
+                let size = self.cdp(PageId::Run, "Page.getLayoutMetrics", json!({}))?["cssLayoutViewport"].clone();
+                let held = json!({"width": size["clientWidth"], "height": size["clientHeight"], "deviceScaleFactor": 0, "mobile": false});
+                self.cdp(PageId::Run, "Emulation.setDeviceMetricsOverride", held)?;
+                let clip = json!({"x": x, "y": y, "width": w, "height": h, "scale": 1});
+                self.cdp(PageId::Run, "Page.captureScreenshot", json!({"format": "jpeg", "quality": 80, "clip": clip, "captureBeyondViewport": true}))?
+            }
+            Shot::Print => self.cdp(PageId::Run, "Page.printToPDF", json!({"printBackground": true}))?,
+        };
+        let data = drawn["data"].as_str().ok_or_else(|| PageError::new("Chromium returned nothing to keep."))?;
         STANDARD.decode(data).map_err(|error| PageError::new(error.to_string()))
     }
 

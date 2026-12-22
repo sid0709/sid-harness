@@ -258,8 +258,8 @@ fn aim(input: &RawAction, vp: &Viewport, page: Option<&PageMap>) -> Result<Optio
     let Some(id) = input.target else { return Ok(None) };
     let Some(page) = page else { return Err(format!("target [{id}] named, but the look carried no page map")) };
     let Some(node) = page.nodes.iter().find(|node| node.id == id) else { return Err(format!("there is no node [{id}] on the page map")) };
-    // Text is read, never pressed.
-    if node.is_text() && input.kind != "read" {
+    // Text is read, or kept in a picture, never pressed.
+    if node.is_text() && !matches!(input.kind.as_str(), "read" | "capture") {
         return Err(format!("node [{id}] is plain text, not a control"));
     }
     let point = anchor::centre_of(node, vp);

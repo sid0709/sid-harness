@@ -322,6 +322,15 @@
         }
         return {...identity, covered: true, href: linkDestination(el), ...off(":disabled,[aria-disabled=true]")};
     }
+    // Where a node is on the screen, in view or not: a text, which has no box of its own, by the lines it is written in.
+    if (operation === "box") {
+        const node = refs[args];
+        if (!node?.isConnected) return null;
+        if (node.nodeType === Node.ELEMENT_NODE) return box(node);
+        const lines = node.ownerDocument.createRange();
+        lines.selectNodeContents(node);
+        return box(lines);
+    }
     if (operation === "file_control") {
         // The file control the node is or holds: itself, the control of its label, the one file input
         // inside it, or the one it points at with aria-controls. Exactly one: a node near two is

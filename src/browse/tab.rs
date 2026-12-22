@@ -7,6 +7,7 @@
 mod act;
 mod dropdown;
 mod handed;
+mod keep;
 mod research;
 mod session;
 #[cfg(test)]
@@ -73,6 +74,8 @@ pub struct Tab {
     files: Option<crate::work::Workspace>,
     /// The words of the private notes the run was handed, typed by key.
     secrets: Secrets,
+    /// Where the page showed one of them at the last look.
+    shown_private: Vec<crate::secrets::PageBox>,
     /// Whether the page's file pickers are held back.
     holding: bool,
     /// The person chose Read only: actions that would change a page are not run.
@@ -105,6 +108,7 @@ impl Tab {
             vault: RunVault::default(),
             files: None,
             secrets: Secrets::default(),
+            shown_private: Vec::new(),
             holding: false,
             read_only: false,
             judge: None,

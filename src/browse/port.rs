@@ -170,6 +170,16 @@ pub struct SitePage {
     pub timeout_ms: u64,
 }
 
+/// What of the run's page a picture kept as a file holds, beyond what shows of it, which `Page::picture` gives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shot {
+    /// This part of the page, whether it shows now or not, in CSS pixels from the document's top left. The picture may be
+    /// drawn smaller when the platform cannot draw one as large.
+    Part { x: f64, y: f64, w: f64, h: f64 },
+    /// The page as it prints, a PDF.
+    Print,
+}
+
 /// A frame of the page that shows another site's document, which Chromium keeps in a process of its own: the page
 /// script of the main frame cannot enter it, and the platform runs the script there instead (`Page::frame_script`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -191,6 +201,12 @@ pub trait Page: Send + Sync {
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError>;
     /// A JPEG of the page's viewport, as the platform takes it.
     fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError>;
+    /// A picture of the run's page to keep as a file: a JPEG, or the PDF of `Shot::Print`. A platform that gives only what shows
+    /// of a page says so, and the harness keeps that.
+    fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
+        let _ = shot;
+        Err(PageError::new("This browser keeps only what shows of a page."))
+    }
     /// Whether the platform gives real input (`input`).
     fn real_input(&self) -> bool;
     /// Real input on the run's page.

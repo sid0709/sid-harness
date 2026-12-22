@@ -18,7 +18,7 @@ pub(super) fn exact(s: &Session, obs: &Observation, expect: &str) -> bool {
             batch.actions.iter().any(|a| {
                 a.commits
                     || a.commit != Commit::None
-                    || !matches!(a.kind, Kind::Scroll { .. } | Kind::Read)
+                    || !matches!(a.kind, Kind::Scroll { .. } | Kind::Read | Kind::Capture { .. })
             })
         })
         || crate::skill::verification::detect(obs).is_some_and(|v| v.blocked())

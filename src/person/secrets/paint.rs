@@ -43,24 +43,7 @@ pub(super) fn painted(data_url: &str, boxes: &[PageBox], scroll_x: f64, scroll_y
     let Ok(raw) = decode_data_url(data_url) else { return data_url.to_string() };
     let Ok(picture) = image::load_from_memory(&raw) else { return data_url.to_string() };
     let mut canvas: RgbImage = picture.to_rgb8();
-    let (width, height) = canvas.dimensions();
-    let mut touched = false;
-    for found in boxes {
-        let left = (found.x - scroll_x - MARGIN).floor().max(0.0);
-        let top = (found.y - scroll_y - MARGIN).floor().max(0.0);
-        let right = (found.x - scroll_x + found.w + MARGIN).ceil().min(f64::from(width));
-        let bottom = (found.y - scroll_y + found.h + MARGIN).ceil().min(f64::from(height));
-        if right <= left || bottom <= top {
-            continue;
-        }
-        for y in top as u32..bottom as u32 {
-            for x in left as u32..right as u32 {
-                canvas.put_pixel(x, y, PAINT);
-            }
-        }
-        touched = true;
-    }
-    if !touched {
+    if !fill(&mut canvas, boxes, scroll_x, scroll_y, 1.0) {
         return data_url.to_string();
     }
     let mut bytes = Vec::new();
@@ -68,4 +51,54 @@ pub(super) fn painted(data_url: &str, boxes: &[PageBox], scroll_x: f64, scroll_y
         return data_url.to_string();
     }
     format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// A picture of the part `of` the page, to be kept as a file, with `boxes` filled and cut to `kept` when that is less: a PNG when
+/// one is asked for, else the JPEG it came as, made anew only when it is painted or cut. One that cannot be read is not kept.
+pub fn cover(picture: &[u8], of: PageBox, kept: PageBox, boxes: &[PageBox], png: bool) -> Result<Vec<u8>, String> {
+    let failed = |error: image::ImageError| format!("the picture of the page could not be read: {error}");
+    let mut canvas: RgbImage = image::load_from_memory(picture).map_err(failed)?.to_rgb8();
+    // A sharp screen draws several pixels for one of the page's, and a long page may be drawn with fewer.
+    let drawn = f64::from(canvas.width()) / of.w.max(1.0);
+    let filled = fill(&mut canvas, boxes, of.x, of.y, drawn);
+    if !png && !filled && kept == of {
+        return Ok(picture.to_vec());
+    }
+    if kept != of {
+        let place = |value: f64| (value * drawn).max(0.0) as u32;
+        let (x, y) = (place((kept.x - of.x).floor()), place((kept.y - of.y).floor()));
+        let (w, h) = (place(kept.w.ceil()).max(1), place(kept.h.ceil()).max(1));
+        // Beyond the picture's own edge `crop_imm` stops at it.
+        canvas = image::imageops::crop_imm(&canvas, x, y, w, h).to_image();
+    }
+    let mut bytes = Vec::new();
+    if png {
+        canvas.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).map_err(failed)?;
+    } else {
+        JpegEncoder::new_with_quality(&mut bytes, QUALITY).encode_image(&canvas).map_err(failed)?;
+    }
+    Ok(bytes)
+}
+
+/// Fills `boxes` in a picture that begins at `(left, top)` of the page and has `drawn` pixels for one of the page's. Whether any
+/// fell on it.
+fn fill(canvas: &mut RgbImage, boxes: &[PageBox], left: f64, top: f64, drawn: f64) -> bool {
+    let (width, height) = canvas.dimensions();
+    let mut touched = false;
+    for found in boxes {
+        let from_x = ((found.x - left - MARGIN) * drawn).floor().max(0.0);
+        let from_y = ((found.y - top - MARGIN) * drawn).floor().max(0.0);
+        let to_x = ((found.x - left + found.w + MARGIN) * drawn).ceil().min(f64::from(width));
+        let to_y = ((found.y - top + found.h + MARGIN) * drawn).ceil().min(f64::from(height));
+        if to_x <= from_x || to_y <= from_y {
+            continue;
+        }
+        for y in from_y as u32..to_y as u32 {
+            for x in from_x as u32..to_x as u32 {
+                canvas.put_pixel(x, y, PAINT);
+            }
+        }
+        touched = true;
+    }
+    touched
 }

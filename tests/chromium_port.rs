@@ -7,10 +7,12 @@ use serde_json::json;
 use sid_harness::{
     action::{Action, Kind},
     browse::{Pace, Tab},
+    conduct::RunBrowser,
     mission::Teller,
     observe::{Observation, TabState},
     page::PageNode,
     ports::Browser,
+    work::Workspace,
 };
 
 #[path = "chromium.rs"]
@@ -108,4 +110,44 @@ fn a_form_in_a_frame_of_another_site_is_read_and_filled() {
     let filled = look(&mut browser);
     let written = format!("{:?}", node(&filled, "textbox", "Full name"));
     assert!(written.contains("Ada Lovelace"), "{written}");
+}
+
+/// A picture of the page is a file of the chat: what shows, the page from top to end, one part of it below what shows, and the
+/// page as it prints.
+#[test]
+fn a_page_is_kept_as_a_picture_or_a_pdf_whole_or_in_part() {
+    let mut browser = browser(&[(
+        "https://shop.example/",
+        r#"<title>Order placed</title><body style="margin:0"><h1>Order placed</h1><div style="height:2400px"></div>
+        <p id="n" style="margin:0;width:300px;height:80px;background:#c00000;color:#fff">Your number is 1204</p>"#,
+    )]);
+    let folder = std::env::temp_dir().join(format!("sid-kept-{}", std::process::id()));
+    let files = Workspace::open(&folder);
+    browser.work_with(files.clone());
+    let seen = look(&mut browser);
+    let number = seen.page.as_ref().unwrap().nodes.iter().find(|node| node.name.contains("Your number is 1204")).expect("the number is on the map").clone();
+    let keep = |id: &str, name: &str, whole: bool, node: Option<&PageNode>| -> Action {
+        let target = node.map(|node| json!({"id": node.id, "role": node.role, "name": node.name, "frame": node.frame}));
+        serde_json::from_value(json!({"id": id, "kind": "capture", "name": name, "whole": whole, "target": target})).unwrap()
+    };
+    act(&mut browser, &[
+        keep("a1", "shown.png", false, None),
+        keep("a2", "whole.jpg", true, None),
+        keep("a3", "number.png", false, Some(&number)),
+        keep("a4", "printed.pdf", false, None),
+    ]);
+    let read = |name: &str| std::fs::read(files.path(name).unwrap()).unwrap();
+    let size = |name: &str| {
+        let picture = sid_harness::image::load_from_memory(&read(name)).unwrap();
+        (picture.width(), picture.height())
+    };
+    let shown = size("shown.png");
+    let whole = size("whole.jpg");
+    assert!(whole.0 == shown.0 && whole.1 > 2400 && whole.1 > shown.1, "{shown:?} {whole:?}");
+    let part = sid_harness::image::load_from_memory(&read("number.png")).unwrap().to_rgb8();
+    assert!(part.width() >= 100 && part.height() < 200, "{:?}", part.dimensions());
+    let corner = part.get_pixel(part.width() - 2, part.height() - 2).0;
+    assert!(corner[0] > 150 && corner[1] < 60, "the red behind the number, from below what shows: {corner:?}");
+    assert!(read("printed.pdf").starts_with(b"%PDF-"));
+    let _ = std::fs::remove_dir_all(folder);
 }

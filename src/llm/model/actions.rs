@@ -7,7 +7,7 @@ use super::*;
 pub fn is_action_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "back" | "captcha" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+        "back" | "captcha" | "capture" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
     )
 }
 
@@ -274,6 +274,7 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
         "close_tab" => Kind::CloseTab { tab: input.tab },
         "park_tab" => Kind::ParkTab { tab: input.tab.ok_or_else(|| "park_tab needs the number of a tab from the list of tabs".to_string())? },
         "mail_code" => Kind::MailCode { want: if input.want.as_deref().map(str::trim) == Some("link") { crate::action::Want::Link } else { crate::action::Want::Code } },
+        "capture" => Kind::Capture { name: clip_text(input.name.as_deref().unwrap_or("").trim(), MAX_LABEL_CHARS), whole: input.whole.unwrap_or(false) },
         "survey" => Kind::Survey,
         "resume" => Kind::Resume,
         _ => return Err("that is not an action the harness can send".to_string()),

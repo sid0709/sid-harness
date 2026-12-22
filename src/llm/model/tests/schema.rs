@@ -197,3 +197,23 @@ fn only_the_first_json_object_of_an_answer_is_kept_of_it() {
     assert_eq!(first_json_object("{ broken"), "{ broken");
     assert_eq!(first_json_object(""), "");
 }
+
+#[test]
+fn a_picture_to_keep_is_offered_only_to_a_run_with_a_folder_of_files() {
+    let vault = Vault::default();
+    for dom in [true, false] {
+        let schema = |capture| {
+            let browser = crate::task::BrowserActions { capture, ..Default::default() };
+            reply_schema_with_browser(false, true, dom, !dom, &vault, true, false, false, browser)
+        };
+        assert!(!schema(false).to_string().contains("capture"));
+        let with = schema(true);
+        let shape = with.pointer("/properties/actions/items/anyOf").and_then(Value::as_array).unwrap().iter()
+            .find(|shape| shape.pointer("/properties/kind/enum/0") == Some(&json!("capture"))).cloned().unwrap();
+        assert_eq!(shape.pointer("/properties/target").is_some(), dom, "a node is named only where there is a map");
+        assert!(shape.pointer("/properties/name").is_some() && shape.pointer("/properties/whole").is_some(), "{shape}");
+        let mut problems = Vec::new();
+        unportable(&with, "", &mut problems);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+}

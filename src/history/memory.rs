@@ -371,6 +371,10 @@ pub(crate) fn describe(action: &Action) -> String {
         Kind::CloseTab { tab: None } => "close this tab".to_string(),
         Kind::ParkTab { tab } => format!("park tab {tab}"),
         Kind::Read => format!("read {}", target_name(action)),
+        Kind::Capture { name, whole } => {
+            let of = if *whole { "the whole page".to_string() } else if action.target.is_some() { target_name(action) } else { "the page".to_string() };
+            if name.is_empty() { format!("keep a picture of {of}") } else { format!("keep a picture of {of} as {name}") }
+        }
         Kind::Survey => "survey".to_string(),
         Kind::Resume => "resume the kept plan".to_string(),
         Kind::Recall { key } => format!("recall {key}"),

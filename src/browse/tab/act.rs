@@ -401,6 +401,7 @@ impl Tab {
                     None => text.to_owned(),
                 });
             }
+            Kind::Capture { name, whole } => return self.keep_picture(action, name, *whole, &state),
             Kind::Choose { option, .. } => {
                 // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
                 self.focus_chosen(action)?;
