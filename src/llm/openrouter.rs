@@ -84,11 +84,28 @@ pub struct OpenRouter {
     reasons_always: AtomicBool,
     /// What the run that made the client counts its calls' cost on; none counts nothing.
     meter: Option<Meter>,
-    /// The name the client's calls go under at OpenRouter, which sends the calls of one name to one provider, whose
-    /// cache holds what the call before sent. A run makes one client for each of its models, and so each has its own.
-    /// Without a name the calls are told apart by their first messages, which change with the second step of a run and
-    /// with every fold of its history, and go to any provider again. None for another endpoint (`new_session`).
-    session: Option<String>,
+    /// The name the client's calls go under: its own, or the run's (`in_session_of`). None for an endpoint that is not
+    /// OpenRouter's own, which may refuse a field it does not know.
+    session: Option<Session>,
+}
+
+/// The name calls go under at OpenRouter, which sends the calls of one name to one provider, whose cache holds what the
+/// call before sent. Without a name the calls are told apart by their first messages, which change with the second step
+/// of a run and with every fold of its history, and go to any provider again.
+///
+/// The clients of one run share a name, and so do those of the helpers it gives parts of its task to: their prompts
+/// begin with the same words, which the provider that has them reads back for each.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Session(String);
+
+impl Session {
+    /// A name of random bytes, which says nothing of the person or of what they asked. None when the system has no
+    /// random bytes to give.
+    pub fn new() -> Option<Session> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).ok()?;
+        Some(Session(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
+    }
 }
 
 impl OpenRouter {
@@ -98,7 +115,7 @@ impl OpenRouter {
         OpenRouter {
             api_key: api_key.into().trim().to_string(),
             model: model.into(),
-            session: new_session(&base_url),
+            session: is_openrouter(&base_url).then(Session::new).flatten(),
             base_url,
             reasoning: reasoning.into().trim().to_string(),
             openai: false,
@@ -127,6 +144,14 @@ impl OpenRouter {
     pub fn for_openai(mut self) -> Self {
         self.openai = true;
         self.session = None;
+        self
+    }
+
+    /// The same client, its calls under the name of the run it works for. One of another endpoint goes on without a name.
+    pub fn in_session_of(mut self, run: &Session) -> Self {
+        if self.session.is_some() {
+            self.session = Some(run.clone());
+        }
         self
     }
 
@@ -180,8 +205,8 @@ impl OpenRouter {
 
     /// `body` as it is sent, under the client's session.
     fn in_session(&self, mut body: Value) -> Result<Vec<u8>, Error> {
-        if let Some(session) = &self.session {
-            body["session_id"] = json!(session);
+        if let Some(Session(name)) = &self.session {
+            body["session_id"] = json!(name);
         }
         encoded(&body)
     }
@@ -289,17 +314,10 @@ fn encoded(body: &Value) -> Result<Vec<u8>, Error> {
     serde_json::to_vec(body).map_err(|e| Error::new(ErrorKind::BadRequest, format!("encode model request: {e}")))
 }
 
-/// A session's name for a client of `base_url`: random bytes, which say nothing of the person or of what they asked.
-/// None for an endpoint that is not OpenRouter's own, which may refuse a field it does not know.
-fn new_session(base_url: &str) -> Option<String> {
-    let url = url::Url::parse(base_url).ok()?;
-    let host = url.host_str()?;
-    if host != "openrouter.ai" && !host.ends_with(".openrouter.ai") {
-        return None;
-    }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).ok()?;
-    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+/// Whether an endpoint is OpenRouter's own.
+fn is_openrouter(base_url: &str) -> bool {
+    let host = url::Url::parse(base_url).ok().and_then(|url| url.host_str().map(str::to_owned));
+    host.is_some_and(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
 }
 
 /// Whether a provider's refusal says the model reasons whatever it is asked: OpenRouter's "Reasoning is mandatory for

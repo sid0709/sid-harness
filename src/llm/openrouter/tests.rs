@@ -316,6 +316,18 @@ fn the_calls_of_one_client_name_one_random_session_at_openrouter() {
     assert_ne!(sessions("https://openrouter.ai/api/v1/", |client| client, 0)[0].as_ref(), Some(&first));
 }
 
+/// The clients of one run, and of the helpers it gives parts of its task to, go to one provider, whose cache holds the words their
+/// prompts begin with.
+#[test]
+fn the_clients_of_one_run_go_under_its_name() {
+    let run = Session::new().unwrap();
+    let ours = |base_url: &str| sessions(base_url, |client| client.in_session_of(&run), 0);
+    assert_eq!(ours("https://openrouter.ai/api/v1"), vec![Some(run.0.clone()); 3]);
+    assert_eq!(ours("https://openrouter.ai/api/v1"), vec![Some(run.0.clone()); 3], "another client of the same run");
+    assert_eq!(ours("http://127.0.0.1:8080/v1"), vec![None, None, None]);
+    assert!(Session::new().unwrap() != run);
+}
+
 /// A field an endpoint does not know may be refused, and with it every call of the run.
 #[test]
 fn no_other_endpoint_is_sent_a_session() {
