@@ -18,7 +18,7 @@
     // The element under a point of the viewport, through open shadow roots and the frames of the page's own origin, and
     // the point in its document.
     const at = (x, y) => {
-        let el = document.elementFromPoint(x, y), dx = 0, dy = 0;
+        let el = document.elementFromPoint(x, y), dx = 0, dy = 0; // sid:top the way down starts there
         while (el) {
             const inner = el.shadowRoot?.elementFromPoint?.(x - dx, y - dy);
             if (inner && inner !== el) {
@@ -95,7 +95,7 @@
     };
     // Tab and Shift+Tab: the next or the last control a person's Tab would reach.
     const moveFocus = (el, step) => {
-        const order = Array.from(document.querySelectorAll(
+        const order = Array.from((el.ownerDocument || document).querySelectorAll(
             "a[href], button, input, select, textarea, summary, [tabindex], [contenteditable=''], [contenteditable=true]",
         )).filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length > 0);
         if (!order.length) return true;

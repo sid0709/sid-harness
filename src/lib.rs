@@ -241,33 +241,39 @@ mod no_benchmark_memory {
     }
 }
 
-/// The driver's page scripts see a page as a person does, every document on it at once. A script that asks the top
-/// `document` where an element is asks about the top document only, and a form that lives in a frame is then a page with
-/// no fields, no options and nothing at the point: a run on a careers site whose whole application was one frame read no
-/// required field in eighteen looks, found no option of its lists and took a header for a list. The scripts ask `A`
-/// (`app/Sources/App/FrameKit.swift`), which answers for all the documents and gives boxes in the screen's pixels. This
-/// test fails the build when a script asks the top `document` for an element instead, unless the line says it means to
-/// (`sid:top`, with the reason).
+/// The page scripts see a page as a person does, every document on it at once. A script that asks the top `document` where an
+/// element is asks about the top document only, and a form that lives in a frame is then a page with no fields, no options and
+/// nothing at the point: a run on a careers site whose whole application was one frame read no required field in eighteen looks,
+/// found no option of its lists and took a header for a list. The scripts go down from the top document into its open shadow roots
+/// and its frames of the same origin (a frame of another site has the script to itself, `browse/frames.rs`). This test fails the
+/// build when a script asks the top `document` for an element instead, unless the line says it means to (`sid:top`, and why).
 #[cfg(test)]
 mod scripts_see_every_document {
     /// The ways to ask one document for an element.
     const ASKS: &[&str] = &["document.querySelector", "document.getElementById", "document.elementFromPoint", "document.elementsFromPoint", "document.body.querySelector"];
+    /// The scripts that run on any page. Those of `skillset` read one site's own pages, whose documents they know.
+    const SCRIPTS: &[(&str, &str)] = &[
+        ("page.js", include_str!("see/page.js")),
+        ("page_eval.js", include_str!("see/page_eval.js")),
+        ("page_find.js", include_str!("see/page_find.js")),
+        ("page_frames.js", include_str!("see/page_frames.js")),
+        ("page_input.js", include_str!("see/page_input.js")),
+    ];
 
     #[test]
-    fn no_driver_script_asks_the_top_document_for_an_element() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/Sources/App/Agent");
+    fn no_page_script_asks_the_top_document_for_an_element() {
         let mut found: Vec<String> = Vec::new();
-        let mut read = 0;
-        for name in ["AgentDriver.swift", "AgentDriver+Screen.swift", "PageMap.swift", "ScreenReader.swift"] {
-            let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
-            read += 1;
+        for (name, text) in SCRIPTS {
+            // A script this list leaves out is one the test does not read.
+            assert!(crate::page::SCRIPT.contains(text), "{name} is not part of the page script");
             for (at, line) in text.lines().enumerate() {
                 if ASKS.iter().any(|ask| line.contains(ask)) && !line.contains("sid:top") {
                     found.push(format!("{name}:{}: {}", at + 1, line.trim()));
                 }
             }
         }
-        assert!(read >= 3, "the driver's sources were not found");
-        assert!(found.is_empty(), "a driver script asks the top document for an element (ask `A`, see FrameKit.swift, or say `sid:top` and why):\n{}", found.join("\n"));
+        let read: usize = SCRIPTS.iter().map(|(_, text)| text.len()).sum();
+        assert!(crate::page::SCRIPT.len() - read < 200, "a script of the page is not in the list of this test");
+        assert!(found.is_empty(), "a page script asks the top document for an element (go down from it, or say `sid:top` and why):\n{}", found.join("\n"));
     }
 }

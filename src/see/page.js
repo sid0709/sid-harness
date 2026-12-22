@@ -93,7 +93,7 @@
     });
 
     if (operation === "measure") return measure();
-    // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function).
+    // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function, as the others).
     if (operation === "input") return input(args, {active, tag, role, label, editable, secretField});
     if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
     if (operation === "cursor") {
@@ -170,49 +170,7 @@
         let editor = active();
         let found = null;
         if (find) {
-            const words = normalize(find);
-            const hits = [];
-            const flatten = chars => {
-                let flat = "", space = true;
-                const map = [];
-                for (const [c, place] of chars) {
-                    if (/\s/.test(c)) {
-                        if (!space) { flat += " "; map.push(place); }
-                        space = true;
-                    } else { flat += c; map.push(place); space = false; }
-                }
-                return {flat, map};
-            };
-            const look = (owner, chars, select) => {
-                const {flat, map} = flatten(chars);
-                for (let at = flat.indexOf(words); at >= 0; at = flat.indexOf(words, at + 1)) {
-                    hits.push({editor: owner, select: () => select(map[at], map[at + words.length - 1])});
-                }
-            };
-            for (const field of document.querySelectorAll("input, textarea")) {
-                if (!editable(field) || secretField(field)) continue;
-                look(field, Array.from(String(field.value || ""), (c, i) => [c, i]), (first, last) => {
-                    field.focus();
-                    field.setSelectionRange(first, last + 1);
-                });
-            }
-            for (const root of document.querySelectorAll("[contenteditable]")) {
-                if (!root.isContentEditable || root.parentElement?.isContentEditable) continue;
-                const chars = [];
-                const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-                    for (let i = 0; i < node.data.length; i++) chars.push([node.data[i], [node, i]]);
-                }
-                look(root, chars, ([startNode, startAt], [endNode, endAt]) => {
-                    root.focus();
-                    const range = document.createRange();
-                    range.setStart(startNode, startAt);
-                    range.setEnd(endNode, endAt + 1);
-                    const selection = document.getSelection();
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                });
-            }
+            const hits = findWords(normalize(find), {tag, editable, secretField});
             if (hits.length !== 1) {
                 return {ok: false, error: hits.length
                     ? `The words to replace are on the page ${hits.length} times. Give more of the words around them.`
@@ -271,7 +229,9 @@
         // event was unhandled, produced no change, and focus still belongs to this editor.
         const settled = () => new Promise(resolve => setTimeout(resolve, 100));
         return settled().then(async () => {
-            if (useDefault && active() === editor && read() === before) {
+            // The body of a frame is an editor of its own in some pages, and then the frame has the keyboard.
+            const holds = active() === editor || active()?.contentDocument?.body === editor;
+            if (useDefault && holds && read() === before) {
                 if (plain || replace || !html) owner.execCommand("insertText", false, plainText);
                 else owner.execCommand("insertHTML", false, html);
                 await settled();

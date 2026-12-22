@@ -113,7 +113,7 @@
         const right = Math.min(innerWidth, b.x + b.w), bottom = Math.min(innerHeight, b.y + b.h);
         if (right <= left || bottom <= top) return {error: "The control is not on the screen."};
         const x = (left + right) / 2, y = (top + bottom) / 2;
-        let hit = document.elementFromPoint(x, y);
+        let hit = document.elementFromPoint(x, y); // sid:top what covers a control in a frame is not judged (`inFrame`)
         while (hit?.shadowRoot?.elementFromPoint?.(x, y) && hit.shadowRoot.elementFromPoint(x, y) !== hit) {
             hit = hit.shadowRoot.elementFromPoint(x, y);
         }
@@ -225,7 +225,7 @@
     if (operation === "eval_view") return {url: location.href, w: innerWidth, h: innerHeight};
     if (operation === "eval_frames") {
         // The frames of this document, where each one's document is drawn, in the viewport's pixels.
-        return {frames: Array.from(document.querySelectorAll("iframe, frame")).map(el => {
+        return {frames: Array.from(document.querySelectorAll("iframe, frame")).map(el => { // sid:top a frame answers for its own
             const b = box(el);
             return {src: el.src || "", name: el.name || "", x: b.x + el.clientLeft, y: b.y + el.clientTop,
                 w: el.clientWidth, h: el.clientHeight};

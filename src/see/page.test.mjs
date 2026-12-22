@@ -191,6 +191,62 @@ test('a paste that finds words selects them where the page holds them and is che
     assert.match(twice.error, /on the page 3 times/);
 });
 
+test('a paste finds words in the editors of frames and shadow roots, and selects them in their own document', async () => {
+    const made = (selectors, extra = {}) => ({querySelectorAll: selector => selectors[selector] || [], ...extra});
+    // A field in a shadow root of the page, and a frame whose body is the editor.
+    const field = {
+        localName: 'textarea', type: 'textarea', value: 'Dear Ann, see you', parentElement: null,
+        focus() { document.activeElement = field; }, setSelectionRange(...range) { field.range = range; },
+        dispatchEvent(event) {
+            const [start, end] = field.range;
+            field.value = field.value.slice(0, start) + event.clipboardData.data.get('text/plain') + field.value.slice(end);
+            return false;
+        },
+    };
+    const text = {data: 'Best wishes'};
+    let selected = null;
+    const inner = made({}, {
+        activeElement: null,
+        createTreeWalker: () => { const nodes = [text]; return {nextNode: () => nodes.shift() || null}; },
+        createRange: () => ({
+            setStart(node, at) { this.node = node; this.start = at; }, setEnd(_node, at) { this.end = at; },
+        }),
+        getSelection: () => ({removeAllRanges() {}, addRange(range) { selected = [range.node, range.start, range.end]; }}),
+        // The page lets the paste be, and the browser's own command puts the text where the selection is.
+        execCommand(_command, _show, value) {
+            const [node, start, end] = selected;
+            node.data = node.data.slice(0, start) + value + node.data.slice(end);
+        },
+    });
+    const body = {
+        localName: 'body', isContentEditable: true, parentElement: null, ownerDocument: inner, innerText: '',
+        querySelectorAll: () => [], closest: () => null, dispatchEvent: () => true,
+        focus() { document.activeElement = frame; inner.activeElement = body; },
+    };
+    Object.defineProperty(body, 'innerText', {get: () => text.data});
+    inner.body = body;
+    inner.querySelectorAll = selector => selector === '[contenteditable]' ? [body] : [];
+    const frame = {localName: 'iframe', contentDocument: inner};
+    const host = {localName: 'app-form', shadowRoot: made({'input, textarea': [field]})};
+    const document = made({'*': [host, frame]}, {activeElement: null, getSelection: () => null});
+    field.ownerDocument = document;
+    const paste = runInNewContext(`(${script})`, {
+        document, window: {document}, NodeFilter: {SHOW_TEXT: 4},
+        DataTransfer: class {
+            data = new Map();
+            setData(type, value) { this.data.set(type, value); }
+        },
+        ClipboardEvent: class { constructor(_, options) { Object.assign(this, options); } },
+        setTimeout: fn => fn(),
+    });
+    const greeted = await paste('paste', {find: 'Ann', text: 'Bo', pieces: ['Bo']});
+    assert.equal(greeted.ok, true, greeted.error);
+    assert.equal(field.value, 'Dear Bo, see you');
+    const signed = await paste('paste', {find: 'Best wishes', text: 'Yours', pieces: ['Yours']});
+    assert.equal(signed.ok, true, signed.error);
+    assert.equal(text.data, 'Yours');
+});
+
 test('the focused field is measured where it is on the screen, for a private value typed into it to be painted over', () => {
     const document = {title: 'Pay', readyState: 'complete', body: {}, scrollingElement: {scrollWidth: 600, scrollHeight: 1200}};
     const window = {document};
