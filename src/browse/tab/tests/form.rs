@@ -10,6 +10,9 @@ pub(super) struct Field {
     typed_before: bool,
 }
 
+/// The node of a button beside the field.
+const EDIT: u32 = 7;
+
 impl Field {
     pub(super) fn reply(&self, operation: &str, args: &Value) -> Option<Value> {
         let focus = *self.focus.lock().unwrap();
@@ -20,6 +23,7 @@ impl Field {
             "target" if *self.covered.lock().unwrap() => {
                 json!({"name":"City","role":"textbox","covered":true})
             }
+            "target" if args[0] == EDIT => json!({"name":"Edit","role":"button","x":90,"y":40}),
             "target" => json!({"name":"City","role":"textbox","x":30,"y":40}),
             "scroll" => {
                 assert_eq!(args[3], 1);
@@ -165,6 +169,8 @@ fn click() -> Kind {
 #[test]
 fn text_typed_again_replaces_the_run_s_own_unless_the_plan_placed_the_caret() {
     let end = || Action::new("k", Kind::Key { keys: "End".into() });
+    let mut edit = on_field("c", click());
+    edit.target = Some(crate::action::Target { id: EDIT, role: "button".into(), name: "Edit".into(), ..Default::default() });
     let plans = [
         (vec![on_field("c", click()), Action::new("t", typing("Boston"))], true),
         (vec![on_field("c", click()), Action::new("w", Kind::Wait { ms: 1 }), Action::new("t", typing("Boston"))], true),
@@ -172,6 +178,8 @@ fn text_typed_again_replaces_the_run_s_own_unless_the_plan_placed_the_caret() {
         (vec![Action::new("t", typing("Boston"))], false),
         (vec![end(), on_field("t", typing(" City"))], false),
         (vec![on_field("c", click()), end(), Action::new("t", typing(" City"))], false),
+        (vec![on_field("c", Kind::Click { x: 30., y: 40., modifiers: "shift".into() }), Action::new("t", typing(" City"))], false),
+        (vec![edit, Action::new("t", typing(" City"))], false),
         (vec![on_field("s", typing("New ")), on_field("t", typing("York"))], false),
     ];
     for (plan, replaces) in plans {

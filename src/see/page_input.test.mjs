@@ -287,6 +287,8 @@ test('text typed again replaces only what the run typed into that field before',
     field.localName = 'textarea';
     assert.equal(retype(), false, 'a text area is added to');
     field.localName = 'input';
+    field.type = 'password';
+    assert.equal(retype(), true, 'nobody can see that a password was added to');
     field.readOnly = true;
     assert.equal(retype(), false);
 });
