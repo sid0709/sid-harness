@@ -2,7 +2,7 @@
 //! writes goes into a folder of its own, so that none writes over what another made; it is told of its own files and of
 //! those that were there for all, and not of the others'. Whoever gave the parts out sees them all, by their full names.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use super::{WorkFile, Workspace, names};
 
@@ -49,6 +49,33 @@ impl Part {
 }
 
 impl Workspace {
+    /// The name a file of this name is kept under: a part's in its own folder.
+    pub(super) fn within(&self, name: &str) -> String {
+        self.part.as_ref().map_or_else(|| name.to_owned(), |part| part.within(name))
+    }
+
+    /// Whether a file is one that whoever holds this may change: for a part, what stands in its own folder.
+    pub(super) fn owns(&self, name: &str) -> bool {
+        self.part.as_ref().is_none_or(|part| name.starts_with(part.own()))
+    }
+
+    /// The folder of a part, with a slash at its end; none for whoever is no part.
+    pub(super) fn own_folder(&self) -> Option<&str> {
+        self.part.as_ref().map(Part::own)
+    }
+
+    /// The files a program is to find, each by the name it stands under there. In the hands of a part its own stand there without
+    /// their folder, by the names an earlier program of it gave them, and those for all beside them, but for one whose name the
+    /// part has for one of its own. So nothing is there twice for a program that reads all there is.
+    pub(super) fn lent<'a>(&self, files: &'a [WorkFile]) -> Vec<(&'a str, &'a WorkFile)> {
+        let Some(part) = &self.part else { return files.iter().map(|file| (file.name.as_str(), file)).collect() };
+        let mut lent: Vec<(&str, &WorkFile)> = files.iter().filter_map(|file| Some((file.name.strip_prefix(part.own())?, file))).collect();
+        let own: HashSet<String> = lent.iter().map(|(name, _)| name.to_lowercase()).collect();
+        let for_all = files.iter().filter(|file| !self.owns(&file.name) && part.sees(&file.name) && !own.contains(&file.name.to_lowercase()));
+        lent.extend(for_all.map(|file| (file.name.as_str(), file)));
+        lent
+    }
+
     /// The files as each of the parts called `titles` is to see them.
     pub(crate) fn parts(&self, titles: &[&str]) -> Vec<Workspace> {
         let there = self.files();

@@ -271,6 +271,11 @@ fn the_parts_of_one_task_are_told_the_same_words_up_to_their_own_part() {
         assert_eq!(one, other);
         assert!(one.contains("Ask three shops for a price.") && one.contains("The kettle is 1.7 l.") && !one.contains("first shop"));
         assert!(own.contains("# Your part\n\nAsk the first shop.") && own.ends_with("\nprice: ...\nopen until: ...\n") && others.contains("second"));
+        let mut task = golden_task(dom);
+        task.whole = Some(crate::task::Whole { request: String::new(), shared: String::new(), tell: Vec::new() });
+        assert!(!own_part(&task).contains("program"));
+        task.tools.push(crate::work::code::tool("Python 3"));
+        assert!(own_part(&task).contains("without that folder's name"), "how its programs find its files");
         // A task of its own has none, and says nothing of helpers.
         assert_eq!(own_part(&golden_task(dom)), "");
         // Told of the way to have parts worked on side by side only when the run has it.

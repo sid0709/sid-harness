@@ -3,6 +3,7 @@
 use std::{thread, time::Duration};
 
 use super::*;
+use crate::work::{End, Offers, Origin, Program, Ran};
 
 #[test]
 fn parts_are_worked_on_side_by_side_and_the_run_answers_from_what_came_of_them() {
@@ -40,6 +41,41 @@ fn parts_are_worked_on_side_by_side_and_the_run_answers_from_what_came_of_them()
     let kept: Vec<Value> = serde_json::from_slice(&std::fs::read(played.folder().join("workers.json")).unwrap()).unwrap();
     assert_eq!(kept.len(), 3);
     assert!(kept.iter().all(|run| run["state"] == "done" && played.folder().join(run["run"].as_str().unwrap()).is_dir()), "{kept:?}");
+}
+
+/// A program that puts its own words over the letter it finds, and says what the letter was.
+struct Writes;
+
+impl Workshop for Writes {
+    fn offers(&self) -> Offers {
+        Offers { python: Some("Python 3".into()), ..Offers::default() }
+    }
+    fn run(&self, program: &Program<'_>) -> Result<Ran, String> {
+        let letter = program.folder.join("letter.txt");
+        let before = std::fs::read_to_string(&letter).expect("the letter for all, or its own");
+        std::fs::write(&letter, program.source).unwrap();
+        Ok(Ran { said: format!("It was: {before}"), end: End::Done })
+    }
+}
+
+#[test]
+fn the_programs_of_the_parts_do_not_meet() {
+    let show = Show::reading("side-programs", carries(2), &[json!({"parts": parts(&["Baker", "Florist"])})], |part, turn, told| {
+        let program = json!({"code": format!("{part} {turn}")}).to_string();
+        match turn {
+            0 | 1 => json!({"status": "working", "message": "Writing it.", "actions": [], "tool": null, "tools": [{"id": "python", "argumentsJson": program}]}).to_string(),
+            // The second found what the first had left, and not what the other part's had.
+            _ if told.contains("It was: Dear shop") && told.contains(&format!("It was: {part} 0")) => done("Written."),
+            _ => done("The letter was not there."),
+        }
+    });
+    let show = show.with_programs(Arc::new(Writes));
+    show.chat.workspace().unwrap().write("letter.txt", b"Dear shop", Origin::Made, "").unwrap();
+    let played = show.play();
+    assert!(played.table(0).matches("Written.").count() == 2, "{}", played.table(0));
+    let files = played.chat.workspace().unwrap();
+    let kept = |name: &str| std::fs::read_to_string(files.folder().join(name)).unwrap();
+    assert_eq!([kept("letter.txt"), kept("Baker/letter.txt"), kept("Florist/letter.txt")], ["Dear shop", "Ask Baker. 1", "Ask Florist. 1"]);
 }
 
 #[test]

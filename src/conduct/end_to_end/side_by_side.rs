@@ -30,7 +30,7 @@ use crate::{
     observe::{ActionResult, Observation},
     openrouter::OpenRouter,
     ports::{Browser, Decider, Error, ErrorKind, Model, ModelRequest, ModelResponse},
-    work::Workspace,
+    work::{Workshop, Workspace},
 };
 
 /// What a part's model answers: by the words of its part, how often it was asked before, and all it is told now.
@@ -148,6 +148,8 @@ struct Stage {
     tabs: Arc<Tabs>,
     /// The part whose platform this is; none for the run's own.
     piece: Option<PieceId>,
+    /// What runs programs, where a test has something that does.
+    shop: Option<Arc<dyn Workshop>>,
 }
 
 impl RunHost for Stage {
@@ -164,6 +166,9 @@ impl RunHost for Stage {
     fn on_sites(&self, _sites: &[String], _address: &str) -> bool {
         unreachable!("no scheduled run")
     }
+    fn workshop(&self) -> Option<Arc<dyn Workshop>> {
+        self.shop.clone()
+    }
     fn carries(&self) -> usize {
         self.tabs.carries
     }
@@ -174,7 +179,7 @@ impl RunHost for Stage {
         let open = self.tabs.open.fetch_add(1, Ordering::SeqCst) + 1;
         self.tabs.peak.fetch_max(open, Ordering::SeqCst);
         let (tools, _) = Toolbox::new(None, Box::new(Nothing));
-        Some(Beside { host: Box::new(Stage { seen: self.seen.clone(), tabs: self.tabs.clone(), piece: Some(piece) }), tools: Box::new(tools) })
+        Some(Beside { host: Box::new(Stage { seen: self.seen.clone(), tabs: self.tabs.clone(), piece: Some(piece), shop: None }), tools: Box::new(tools) })
     }
     fn over(&self, keep: bool) {
         self.tabs.open.fetch_sub(1, Ordering::SeqCst);
@@ -285,7 +290,7 @@ impl Show {
             closed: Mutex::default(),
             broken: set.broken,
         });
-        lines.host = Box::new(Stage { seen: seen.clone(), tabs: tabs.clone(), piece: None });
+        lines.host = Box::new(Stage { seen: seen.clone(), tabs: tabs.clone(), piece: None, shop: None });
         let chat = job.chat.clone();
         chat.keep_files_in(&runs.with_extension("files"));
         Self { job, lines, seen, tabs, chat, runs, shown, told, line: Some(commands) }
@@ -301,6 +306,11 @@ impl Show {
                 let _ = commands.send(answer);
             }
         });
+        self
+    }
+
+    fn with_programs(mut self, shop: Arc<dyn Workshop>) -> Self {
+        self.lines.host = Box::new(Stage { seen: self.seen.clone(), tabs: self.tabs.clone(), piece: None, shop: Some(shop) });
         self
     }
 

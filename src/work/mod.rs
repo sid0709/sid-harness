@@ -177,8 +177,7 @@ impl Workspace {
 
     /// The name a file is kept under when it is written as `name`.
     fn named(&self, name: &str) -> Result<String, String> {
-        let name = names::safe(name)?;
-        Ok(self.part.as_ref().map_or(name.clone(), |part| part.within(&name)))
+        Ok(self.within(&names::safe(name)?))
     }
 
     /// The file a name means: the one named so, else the only one it can be, by its last part or without its end.

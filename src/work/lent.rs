@@ -4,6 +4,9 @@
 //! this chat is changed by it: what the person handed over, a download and the picture of a page stay as they came, and a
 //! program's version of one is put beside it. On a disk whose files share their blocks until one is changed, a copy costs no
 //! room and next to no time.
+//!
+//! One of several parts of a task that are worked on at the same time has its own files lent to it and those for all, and what
+//! its program leaves is its own: two parts that both write `out.pdf` have one each (`Workspace::lent`).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -19,10 +22,19 @@ use super::{Origin, WorkFile, Workspace, copy, kind, names};
 /// The files of a chat lent to one program.
 pub(super) struct Lent {
     folder: Own,
-    /// What the disk said of each file and of its copy when it was copied, by the file's name.
-    copies: HashMap<String, (Mark, Mark)>,
+    /// The copies, each by the name the program finds it under.
+    copies: HashMap<String, Copied>,
     /// The files that could not be copied, and why.
     pub(super) missing: Vec<String>,
+}
+
+/// A copy of one of the chat's files.
+struct Copied {
+    /// The name that one has in the chat.
+    of: String,
+    /// What the disk said of it and of the copy when it was copied.
+    kept: Mark,
+    copy: Mark,
 }
 
 /// What the chat took over from a program.
@@ -40,9 +52,9 @@ impl Lent {
     pub(super) fn of(workspace: &Workspace) -> Result<Self, String> {
         let mut lent = Self { folder: Own::new()?, copies: HashMap::new(), missing: Vec::new() };
         // The files are held meanwhile, so that none is copied while the chat is writing it.
-        for file in workspace.held().iter() {
-            match copied(&workspace.folder().join(&file.name), &lent.folder().join(&file.name)) {
-                Ok(marks) => drop(lent.copies.insert(file.name.clone(), marks)),
+        for (name, file) in workspace.lent(&workspace.held()) {
+            match copied(&workspace.folder().join(&file.name), &lent.folder().join(name)) {
+                Ok((kept, copy)) => drop(lent.copies.insert(name.to_owned(), Copied { of: file.name.clone(), kept, copy })),
                 Err(error) => lent.missing.push(format!("{} ({error})", file.name)),
             }
         }
@@ -87,15 +99,18 @@ impl Lent {
 
     fn take_away(&self, workspace: &Workspace, files: &mut Vec<WorkFile>, found: &names::Found, left: &mut Left) {
         let there: HashSet<&String> = found.files.iter().collect();
-        let mut missed: Vec<&String> = self.copies.keys().filter(|name| !there.contains(name) && !found.may_hold(name)).collect();
-        missed.sort();
-        let (mut as_they_came, mut changed, mut held) = (Vec::new(), Vec::new(), Vec::new());
-        for name in missed {
+        let missed = self.copies.iter().filter(|(name, _)| !there.contains(name) && !found.may_hold(name));
+        let mut missed: Vec<&Copied> = missed.map(|(_, copied)| copied).collect();
+        missed.sort_by_key(|copied| &copied.of);
+        let (mut for_all, mut as_they_came, mut changed, mut held) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for Copied { of: name, kept, .. } in missed {
             let Some(at) = files.iter().position(|file| file.name == *name) else { continue };
             let path = workspace.folder().join(name);
-            if files[at].origin != Origin::Made {
+            if !workspace.owns(name) {
+                for_all.push(name.clone());
+            } else if files[at].origin != Origin::Made {
                 as_they_came.push(name.clone());
-            } else if mark(&path).ok() != Some(self.copies[name].0) {
+            } else if mark(&path).ok() != Some(*kept) {
                 changed.push(name.clone());
             } else if let Err(error) = fs::remove_file(&path) {
                 held.push(format!("{name} ({error})"));
@@ -108,6 +123,7 @@ impl Lent {
                 }
             }
         }
+        left.note("Still there, for the others need them too", &for_all);
         left.note("Still there, for what was not made in this chat stays as it came", &as_they_came);
         left.note("Still there, for something else changed them meanwhile", &changed);
         left.note("These could not be taken away", &held);
@@ -117,22 +133,24 @@ impl Lent {
     fn take_over(&self, workspace: &Workspace, files: &mut Vec<WorkFile>, taken: &mut HashSet<String>, name: &str) -> Result<Option<(WorkFile, String)>, String> {
         let from = self.folder().join(name);
         let lent = self.copies.get(name);
-        if lent.is_some_and(|(_, copy)| mark(&from).is_ok_and(|now| now == *copy)) {
+        if lent.is_some_and(|lent| mark(&from).is_ok_and(|now| now == lent.copy)) {
             return Ok(None);
         }
-        let old = files.iter().position(|file| file.name == name).filter(|_| lent.is_some());
-        let kept = workspace.folder().join(name);
-        if old.is_some() && copy::alike(&from, &kept) {
+        let old = lent.and_then(|lent| files.iter().position(|file| file.name == lent.of));
+        let there = |file: &WorkFile| workspace.folder().join(&file.name);
+        if old.is_some_and(|at| copy::alike(&from, &there(&files[at]))) {
             return Ok(None);
         }
         let free = |name: &str| if taken.contains(&name.to_lowercase()) { names::free(files, name) } else { name.to_owned() };
+        let beside = |old: &str, why: &str| (free(&workspace.within(old)), format!("from {old}"), format!("in place of {old}, which {why}"));
         let (to, note, said) = match old.map(|at| &files[at]) {
-            Some(file) if file.origin != Origin::Made => (free(name), format!("from {name}"), format!("in place of {name}, which stays as it came")),
-            Some(_) if mark(&kept).ok() != lent.map(|(kept, _)| *kept) => (free(name), format!("from {name}"), format!("in place of {name}, which something else changed meanwhile")),
-            Some(file) => (name.to_owned(), file.note.clone(), String::new()),
+            Some(file) if !workspace.owns(&file.name) => beside(&file.name, "stays as it is for the others"),
+            Some(file) if file.origin != Origin::Made => beside(&file.name, "stays as it came"),
+            Some(file) if mark(&there(file)).ok() != lent.map(|lent| lent.kept) => beside(&file.name, "something else changed meanwhile"),
+            Some(file) => (file.name.clone(), file.note.clone(), String::new()),
             None => {
-                let to = free(&names::safe(name)?);
-                let said = if to == names::whole_letters(name) { String::new() } else { format!("written as {name:?}") };
+                let to = free(&workspace.named(name)?);
+                let said = if to == workspace.within(&names::whole_letters(name)) { String::new() } else { format!("written as {name:?}") };
                 (to, String::new(), said)
             }
         };
@@ -141,7 +159,7 @@ impl Lent {
         // The two folders may be on different disks.
         fs::rename(&from, &place).or_else(|_| fs::copy(&from, &place).map(drop)).map_err(|error| error.to_string())?;
         let file = workspace.as_it_is(&to, kind::of(&place)?, Origin::Made, &note)?;
-        if let Some(at) = old.filter(|_| to == name) {
+        if let Some(at) = old.filter(|at| files[*at].name == to) {
             files.remove(at);
         }
         taken.insert(to.to_lowercase());

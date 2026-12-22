@@ -133,7 +133,8 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
 /// The last of the instructions, after the list of tools: the run's own part of a task that is worked on in parts. All that comes
 /// before it is the same for every part, so a provider that has read it for one has it for the others too.
 pub fn own_part(task: &Task) -> String {
-    task.whole.as_ref().map(|whole| format!("\n# Your part\n\n{}\n", whole.part(&task.goal))).unwrap_or_default()
+    let programs = task.tools.iter().any(|tool| tool.id == crate::work::code::TOOL_ID);
+    task.whole.as_ref().map(|whole| format!("\n# Your part\n\n{}\n", whole.part(&task.goal, programs))).unwrap_or_default()
 }
 
 /// The saved sign-ins of the person that fit the page in view (`Login::fits`), for that look only: the user name, and the

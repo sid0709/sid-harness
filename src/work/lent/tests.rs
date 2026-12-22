@@ -124,6 +124,72 @@ fn of_two_programs_at_the_same_time_neither_writes_over_the_other() {
     assert_eq!(chat.holds("made.csv").as_deref(), Some("newer"));
 }
 
+/// The names a program finds, folders within the folder too.
+fn found(lent: &Lent) -> Vec<String> {
+    names::Found::under(lent.folder()).unwrap().files
+}
+
+#[test]
+fn a_parts_program_finds_its_own_files_and_those_for_all_and_leaves_its_own() {
+    let chat = Chat::new();
+    chat.files.write("letter.md", b"Dear", Origin::Made, "for all").unwrap();
+    chat.files.write("data/rows.csv", b"1", Origin::Made, "").unwrap();
+    let [north, south]: [Workspace; 2] = chat.files.parts(&["North branch", "South branch"]).try_into().unwrap();
+    north.write("notes.txt", b"north", Origin::Made, "").unwrap();
+    south.write("notes.txt", b"south", Origin::Made, "").unwrap();
+    let for_all = ["data/rows.csv", "given.csv", "letter.md", "made.csv", "notes.txt", "saved/page.html", "shot.png"];
+
+    // Both at the same time, on the same names: each changes what is for all, writes a file and changes one of its own.
+    let programs = [&north, &south].map(|part| Lent::of(part).unwrap());
+    for (lent, says) in programs.iter().zip(["north", "south"]) {
+        assert_eq!(found(lent), for_all, "each once, and none of the other part's");
+        assert_eq!(fs::read_to_string(lent.folder().join("notes.txt")).unwrap(), says);
+        fs::write(lent.folder().join("letter.md"), format!("Dear {says}")).unwrap();
+        fs::write(lent.folder().join("notes.txt"), format!("{says}, read")).unwrap();
+        fs::write(lent.folder().join("out.pdf"), says).unwrap();
+        fs::remove_file(lent.folder().join("data/rows.csv")).unwrap();
+    }
+    let [one, other] = programs;
+    let left = one.back(&north);
+    assert_eq!(
+        told(&left),
+        [("North branch/letter.md", "in place of letter.md, which stays as it is for the others"), ("North branch/notes.txt", ""), ("North branch/out.pdf", "")],
+        "by the names the files tool knows"
+    );
+    assert_eq!(left.notes, ["Still there, for the others need them too: data/rows.csv."]);
+    assert!(left.gone.is_empty());
+    let left = other.back(&south);
+    assert_eq!(left.files.iter().map(|(file, _)| file.name.as_str()).collect::<Vec<_>>(), ["South branch/letter.md", "South branch/notes.txt", "South branch/out.pdf"]);
+    let kept = |name: &str| chat.holds(name).unwrap();
+    assert_eq!([kept("letter.md"), kept("North branch/letter.md"), kept("South branch/letter.md")], ["Dear", "Dear north", "Dear south"]);
+    assert_eq!([kept("North branch/out.pdf"), kept("South branch/out.pdf"), kept("North branch/notes.txt"), kept("data/rows.csv")], ["north", "south", "north, read", "1"]);
+
+    // The next one finds what the last one left, under the name it gave it, and its own letter in the place of the one for all.
+    let lent = Lent::of(&north).unwrap();
+    assert_eq!(found(&lent), ["data/rows.csv", "given.csv", "letter.md", "made.csv", "notes.txt", "out.pdf", "saved/page.html", "shot.png"]);
+    assert_eq!(fs::read_to_string(lent.folder().join("letter.md")).unwrap(), "Dear north");
+    fs::write(lent.folder().join("letter.md"), "Dear all").unwrap();
+    fs::remove_file(lent.folder().join("out.pdf")).unwrap();
+    let left = lent.back(&north);
+    assert_eq!((told(&left), left.gone.as_slice()), (vec![("North branch/letter.md", "")], ["North branch/out.pdf".to_owned()].as_slice()));
+    assert_eq!([kept("letter.md"), kept("North branch/letter.md"), kept("South branch/out.pdf")], ["Dear", "Dear all", "south"]);
+
+    // Whoever gave the parts out finds them all, by their full names.
+    assert!(found(&chat.lent()).contains(&"South branch/out.pdf".to_owned()));
+}
+
+#[test]
+fn a_part_keeps_what_it_did_not_make_in_its_own_folder_as_well() {
+    let chat = Chat::new();
+    let [part]: [Workspace; 1] = chat.files.parts(&["North"]).try_into().unwrap();
+    part.add("sent.png", b"as sent", Origin::Picture, "").unwrap();
+    let lent = Lent::of(&part).unwrap();
+    fs::write(lent.folder().join("sent.png"), "smaller").unwrap();
+    fs::write(lent.folder().join("9:30.txt"), "t").unwrap();
+    assert_eq!(told(&lent.back(&part)), [("North/9-30.txt", "written as \"9:30.txt\""), ("North/sent (2).png", "in place of North/sent.png, which stays as it came")]);
+    assert_eq!(chat.holds("North/sent.png").as_deref(), Some("as sent"));
+}
+
 #[test]
 fn a_file_takes_the_place_of_a_folder_and_a_folder_that_of_a_file() {
     let chat = Chat::new();

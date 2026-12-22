@@ -30,11 +30,12 @@ impl Whole {
         )
     }
 
-    /// The part itself, at the end of the instructions.
-    pub fn part(&self, part: &str) -> String {
+    /// The part itself, at the end of the instructions; `programs` when the part can have programs run.
+    pub fn part(&self, part: &str, programs: bool) -> String {
+        let found = if programs { " A program finds your own files without that folder's name, beside those for all." } else { "" };
         let mut said = format!(
             "{}\n\nWhat you write, keep or download goes into a folder of your own; the files that were there for all are yours to read, use and give to a page, by \
-             their names. Your answer is read by the one who gave out the parts and not by the person: say in a few plain sentences what was done and what \
+             their names.{found} Your answer is read by the one who gave out the parts and not by the person: say in a few plain sentences what was done and what \
              shows it, or what stopped you, in the site's own words.",
             part.trim()
         );

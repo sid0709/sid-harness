@@ -114,7 +114,10 @@ impl Code<'_> {
     fn told(&self, ran: &Ran, wait: Duration, missing: &[String], left: &Left) -> String {
         let mut parts = vec![match ran.end {
             End::Done => "Your program ran to its end.".to_owned(),
-            End::Failed => "Your program ended with an error. To mend it, send only \"old\" and \"new\".".to_owned(),
+            End::Failed => {
+                let own = self.workspace.own_folder().map_or_else(String::new, |folder| format!(" It finds your own files without {folder:?} before their names."));
+                format!("Your program ended with an error. To mend it, send only \"old\" and \"new\".{own}")
+            }
             End::TimedOut => format!(
                 "Your program was ended after {} seconds, {}, and what it was making may be unfinished.",
                 (wait.as_secs_f64() * 10.).round() / 10.,

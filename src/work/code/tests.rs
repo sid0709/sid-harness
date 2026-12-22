@@ -77,6 +77,11 @@ fn the_answer_says_how_it_ended_what_became_of_the_files_and_what_it_printed() {
         "Your program ended with an error. To mend it, send only \"old\" and \"new\".\nIt printed:\nTraceback\nZeroDivisionError: division by zero"
     );
     assert_eq!(chat.call(json!({"code": "1"}), |_| Err("Python is gone.".into())), "Not done: Python is gone.");
+    // One of several parts knows its files by its folder's name, which its program does not find.
+    let [part]: [Workspace; 1] = chat.files.parts(&["North"]).try_into().unwrap();
+    let shop = Shop(|_: &Program<'_>| Ok(said("No such file", End::Failed)));
+    let answer = Code { workspace: &part, shop: &shop, stopped: &chat.stopped, until: None, last: &chat.last }.call(&json!({"code": "1/0"}));
+    assert!(answer.contains("and \"new\". It finds your own files without \"North/\" before their names.\n"), "{answer}");
 }
 
 #[test]
