@@ -228,6 +228,9 @@ pub struct SessionTrace<'a> {
     pub started: String,
     pub start: StartTrace<'a>,
     pub model: &'a str,
+    /// The model that solves human checks, empty when the driving model does.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub captcha_model: String,
     /// The decision model that checks the screen, empty when none does.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub screen_model: String,

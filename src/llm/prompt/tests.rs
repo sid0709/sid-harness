@@ -413,6 +413,8 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
         assert!(auto.contains("when the skill for its provider is listed under Skills (captcha, hcaptcha or cloudflare-turnstile): solve it yourself as that skill says"), "{auto}");
         assert!(auto.contains("reason \"captcha\" only when the check will not pass or you cannot solve it"), "{auto}");
         assert!(auto.contains("that you could not solve yourself after following the verification skill that is on"), "{auto}");
+        assert!(auto.contains("- captcha: \"target\", the number of a CAPTCHA picture"), "{auto}");
+        assert!(!ask.contains("- captcha: \"target\""), "{ask}");
         assert!(!auto.contains("a check that they are human, a code sent to"), "{auto}");
         assert!(!auto.contains("{{"), "{auto}");
         // A skill that is not for a human check does not tell the model to solve one.

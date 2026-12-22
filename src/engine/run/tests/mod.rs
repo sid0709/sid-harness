@@ -34,3 +34,5 @@ mod provenance;
 mod reading;
 mod sign_in;
 mod vault;
+
+mod verification;

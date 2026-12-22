@@ -75,6 +75,9 @@ pub trait Clients: Send + Sync {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Models {
     pub driving: String,
+    /// The model that reads a CAPTCHA picture when the driving model asks with the `captcha` action;
+    /// none, no reader is set.
+    pub captcha: Option<String>,
     pub planning: Option<String>,
     pub summary: Option<String>,
     pub quick: Option<String>,
@@ -215,6 +218,11 @@ impl RunOptions {
 
     pub fn driving(&self) -> &str {
         &self.models.driving
+    }
+
+    /// The model that reads a CAPTCHA picture: none, no reader is set.
+    pub fn captcha(&self) -> Option<&str> {
+        self.models.captcha.as_deref()
     }
 
     /// The model that reads a request into its sheet and writes a search's answer: the planning

@@ -7,7 +7,7 @@ use super::*;
 pub fn is_action_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "back" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+        "back" | "captcha" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
     )
 }
 
@@ -78,6 +78,13 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
                 return Err("there is no skill named to read".to_string());
             }
             Kind::Skill { name }
+        }
+        "captcha" => {
+            let question = input.question.as_deref().unwrap_or("").trim().to_string();
+            if question.chars().count() > MAX_CAPTCHA_QUESTION_CHARS {
+                return Err(format!("the CAPTCHA question is longer than {MAX_CAPTCHA_QUESTION_CHARS} characters"));
+            }
+            Kind::Captcha { question }
         }
         "type" => {
             let text = input.text.clone().unwrap_or_default();

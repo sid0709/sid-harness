@@ -169,6 +169,18 @@ fn a_skill_action_is_in_the_schema_only_for_a_run_that_was_given_skills() {
     let without = reply_schema_with(true, true, true, true, &vault, true, true).to_string();
     let with = reply_schema_full(true, true, true, true, &vault, true, true, true).to_string();
     assert!(!without.contains("\"skill\"") && with.contains("\"skill\""), "{with}");
+    // The CAPTCHA reading action comes with the skills for a human check, and has a question of its own.
+    let kinds = |schema: &Value| -> Vec<String> {
+        schema
+            .pointer("/properties/actions/items/anyOf")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|shape| shape.pointer("/properties/kind/enum/0").and_then(Value::as_str).map(str::to_string))
+            .collect()
+    };
+    assert!(!kinds(&reply_schema_with(true, true, true, true, &vault, true, true)).contains(&"captcha".to_string()));
+    assert!(kinds(&reply_schema_full(true, true, true, true, &vault, true, true, true)).contains(&"captcha".to_string()));
     // A run with no skills is asked for the same reply as before.
     assert_eq!(without, reply_schema_full(true, true, true, true, &vault, true, true, false).to_string());
 }

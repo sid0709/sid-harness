@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     compact,
+    meter::Meter,
     route::{self, Route, Routing},
     run::Step,
     thread::Carried,
@@ -27,6 +28,8 @@ pub(super) struct Outcome<'a> {
     pub(super) run: &'a str,
     pub(super) route: Option<Route>,
     pub(super) started: Instant,
+    /// What every model call of the run cost so far (`conduct::metered`).
+    pub(super) meter: Meter,
 }
 
 impl Outcome<'_> {
@@ -37,6 +40,7 @@ impl Outcome<'_> {
             status,
             text,
             seconds: self.started.elapsed().as_secs_f64(),
+            cost: self.meter.total().cost,
             ..Ending::default()
         }
     }
@@ -90,7 +94,10 @@ impl Outcome<'_> {
         ending.stop = last.stop.as_ref().map(|stop| {
             serde_json::json!({"reason": stop.reason, "problem": stop.problem, "action": stop.action})
         });
-        ending.cost = report.map_or(last.usage.cost, |report| report.usage.cost);
+        // The run's own count is the whole of it; what its steps counted is a part, kept should a
+        // platform's model answer outside the run's clients.
+        let steps = report.map_or(last.usage.cost, |report| report.usage.cost);
+        ending.cost = ending.cost.max(steps);
         ending.carried = carried;
         self.chat.ended(self.run, ending);
     }

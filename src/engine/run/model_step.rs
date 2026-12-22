@@ -88,7 +88,7 @@ impl Agent {
             }
         }
         let mut read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
-        let view_map = if dom { obs.page.as_ref().map(|page| page.text(&obs.viewport)) } else { None };
+        let view_map = if dom { obs.page.as_ref().map(|page| super::forms::view(page, &obs)) } else { None };
         let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
         let unmapped = obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
         if hybrid {

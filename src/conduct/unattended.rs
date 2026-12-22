@@ -41,8 +41,11 @@ pub fn conduct_unattended(
 }
 
 /// [`conduct_unattended`], once its folder says it is running.
-fn unattended_in(job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result<String, String> {
+fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result<String, String> {
     let started = Instant::now();
+    // Every model call of the run counts its cost on one meter, which its ending keeps.
+    let meter = crate::meter::Meter::default();
+    job.options.clients = std::sync::Arc::new(super::metered::MeteredClients::new(job.options.clients.clone(), meter.clone()));
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
     let Some(unattended) = job.options.unattended.clone() else {
         return Err(t("This run is not a scheduled task.").into());
@@ -59,6 +62,7 @@ fn unattended_in(job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result
         run: &run_id,
         route: None,
         started,
+        meter,
     };
     let mut understood = String::new();
     if let Some(reading) = reading {

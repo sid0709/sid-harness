@@ -4,6 +4,7 @@
 mod control;
 mod drafts;
 mod finish;
+mod forms;
 mod keyed;
 mod look;
 mod misfiled;
@@ -305,6 +306,9 @@ impl std::error::Error for StepError {}
 pub struct Agent {
     pub(crate) config: Config,
     pub(crate) model: Arc<dyn Model + Send + Sync>,
+    /// The model that reads CAPTCHA pictures for the run (`with_captcha_model`), when the driving
+    /// model asks with the `captcha` action.
+    pub(crate) captcha: Option<Arc<dyn Model + Send + Sync>>,
     /// The model that writes the handoff summary of what a fold takes away, when it is not the
     /// driving model (`with_summarizer`). Shared with the thread that writes it ahead.
     pub(crate) summarizer: Option<Arc<dyn Model + Send + Sync>>,
@@ -325,7 +329,7 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(config: Config, model: Box<dyn Model + Send + Sync>) -> Self {
-        Agent { config, model: Arc::from(model), summarizer: None, escalation: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
+        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
     }
 
     /// Has another model than the driving one plan the milestones again when a result says the plan may not hold: the
@@ -346,6 +350,13 @@ impl Agent {
     /// driving model goes on.
     pub fn with_escalation(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
         self.escalation = Some(Arc::from(model));
+        self
+    }
+
+    /// Wires in the model that reads CAPTCHA pictures (the characters of an image, or what its
+    /// pictures show) for the run's `captcha` action.
+    pub fn with_captcha_model(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
+        self.captcha = Some(Arc::from(model));
         self
     }
 
@@ -394,6 +405,7 @@ impl Agent {
                 max_steps: session.task.persistence.max_steps,
             },
             model: self.model.name(),
+            captcha_model: self.captcha.as_ref().map(|m| m.name().to_string()).unwrap_or_default(),
             screen_model: self.decider.as_ref().map(|d| d.name().to_string()).unwrap_or_default(),
             config: &self.config,
         };

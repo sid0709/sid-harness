@@ -37,6 +37,8 @@ use crate::{
 
 const SHEET: &str = r#"{"start_url":"https://library.example/hours","done_when":"the opening hours are read","approach":[],"watch_out":[],"allow":{},"relentless":false,"show_screen":false,"summary":"Find the town library's opening hours"}"#;
 const LINE: &str = "The library opens at 9:00 every weekday.";
+/// What each answer of the scripted reader and writer costs, in dollars.
+const PRICE: f64 = 0.001;
 const DONE: &str = r#"{"status":"done","message":"Found it.","answer":"The library opens at 9:00 on weekdays.","source":[{"node":1,"text":"The library opens at 9:00 every weekday."}],"actions":[]}"#;
 
 /// The models of a run that is told what to say: the router picks `route`, the request is read into `SHEET`, a
@@ -89,7 +91,11 @@ impl Model for ByPrompt {
     fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
         let asked: String = request.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n");
         let sheet = asked.contains("done_when") && asked.contains("start_url");
-        Ok(crate::ports::ModelResponse { content: if sheet { SHEET } else { self.reply }.into(), ..Default::default() })
+        Ok(crate::ports::ModelResponse {
+            content: if sheet { SHEET } else { self.reply }.into(),
+            usage: crate::ports::Usage { cost: PRICE, ..Default::default() },
+            ..Default::default()
+        })
     }
     fn name(&self) -> &str {
         &self.name
@@ -261,6 +267,17 @@ fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
     assert!(seen.told.lock().unwrap().contains(&Told::Progress("Writing a reply".into())));
     let thread = chat.render().full;
     assert!(thread.contains("What can you do?") && thread.contains("fill in forms"), "{thread}");
+    // What the run's calls cost is kept with its ending: the reply's at least, and only whole answers of it.
+    let cost: f64 = chat
+        .snapshot()
+        .iter()
+        .filter_map(|line| match &line.item {
+            crate::thread::Item::Agent { cost, .. } => Some(*cost),
+            _ => None,
+        })
+        .sum();
+    let answers = cost / PRICE;
+    assert!(answers >= 1. - 1e-9 && (answers.round() - answers).abs() < 1e-6, "{cost}");
     // The run kept a folder of its own, with how it ended.
     let folders: Vec<_> = std::fs::read_dir(&runs).unwrap().flatten().collect();
     assert_eq!(folders.len(), 1);

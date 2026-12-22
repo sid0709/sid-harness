@@ -87,6 +87,7 @@ impl Browser for Tab {
             if matches!(field, FieldStep::Type(_)) && !results.last().is_some_and(|r| r.ok) && !layout_changed {
                 fresh_look = true;
             }
+            let mut measured = None;
             if action.hold_on_change
                 && !fresh_look
                 && !layout_changed
@@ -96,6 +97,10 @@ impl Browser for Tab {
                 layout_changed = state["revision"]
                     .as_u64()
                     .is_some_and(|revision| revision != self.look.layout_revision());
+                // The next operation is on this same control. No browser event in between.
+                if matches!(action.kind, Kind::Type { .. } | Kind::Choose { .. } | Kind::Click { .. }) {
+                    measured = Some(state);
+                }
             }
             if layout_changed {
                 result.held = true;
@@ -151,7 +156,7 @@ impl Browser for Tab {
                     }
                     self.diagnostic(event);
                 }
-                match self.act_one(action, field) {
+                match self.act_one(action, field, measured) {
                     Ok(detail) => {
                         result.ok = true;
                         result.detail = detail;

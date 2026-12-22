@@ -86,6 +86,9 @@ pub fn fills_of(planned: &[Action], step: u32) -> Vec<Fill> {
             Kind::Choose { option, .. } => model::clip_text(option.trim(), MAX_VALUE_CHARS),
             _ => continue,
         };
+        if let Some(target) = &action.target {
+            label = target.name.trim().to_owned();
+        }
         if label.is_empty() || value.is_empty() {
             continue;
         }

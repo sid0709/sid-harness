@@ -14,6 +14,7 @@ use std::{
 use serde_json::{Map, Value, json};
 use crate::{
     change,
+    meter::Meter,
     openrouter::{Transport, UreqTransport, settles_by_itself},
     ports::{Answer, Decider, Decision, Error, ErrorKind, Part, QuestionKind, Usage, Verdicts},
     recover,
@@ -56,6 +57,8 @@ pub struct Decisions {
     model: String,
     transport: Arc<dyn Transport + Send + Sync>,
     bound: Option<Bound>,
+    /// What the run that made the client counts its calls' cost on; none counts nothing.
+    meter: Option<Meter>,
 }
 
 impl Decisions {
@@ -78,7 +81,14 @@ impl Decisions {
             model: model.into(),
             transport: Arc::new(UreqTransport::with_timeout(CHECK_LIMIT)),
             bound: None,
+            meter: None,
         }
+    }
+
+    /// The same client, each answer's cost added to `meter` (`crate::meter`).
+    pub fn metered(mut self, meter: Meter) -> Self {
+        self.meter = Some(meter);
+        self
     }
 
     /// The same client, its calls bounded as the router's are.
@@ -256,6 +266,9 @@ impl Decider for Decisions {
         got.map(|mut verdicts| {
             verdicts.latency = started.elapsed();
             verdicts.attempts = attempts;
+            if let Some(meter) = &self.meter {
+                meter.add(verdicts.usage);
+            }
             verdicts
         })
     }
@@ -389,6 +402,7 @@ mod tests {
                 hedge_after: Duration::from_millis(hedge),
                 deadline: Duration::from_millis(deadline),
             }),
+            meter: None,
         }
     }
 

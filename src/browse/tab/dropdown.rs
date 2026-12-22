@@ -42,27 +42,20 @@ impl Tab {
         Ok(true)
     }
 
-    /// Gives the keyboard to the native dropdown a choice names (its target: its own, or the node its check named when
-    /// the plan came in, `llm/model/checks.rs`), where the platform has real input. A choice is made on the control that
-    /// has the keyboard, and one made with no click on its dropdown before it was refused ("The focused native menu did
-    /// not contain that option"), with the rest of its batch. Nothing happens for a target that is no native dropdown
-    /// (a list the page draws is opened by a click) or when the page script cannot answer.
-    pub(super) fn focus_chosen(&mut self, action: &Action) {
-        if !self.page.real_input() {
-            return;
-        }
-        let Some(target) = action
-            .target
-            .as_ref()
-            .filter(|target| target.role != "seen")
-        else {
-            return;
+    // A named choice must not end up on the preceding dropdown when a
+    // newly rendered select has disappeared or refused the focus.
+    pub(super) fn focus_chosen(&mut self, action: &Action) -> Result<(), String> {
+        let Some(target) = action.target.as_ref().filter(|t| t.role != "seen") else {
+            return Ok(());
         };
-        let _ = self.page.script(
-            PageId::Run,
-            "input",
-            json!({"type": "dropdown", "id": target.id}),
-        );
+        let answer = self.page.script(
+            PageId::Run, "input",
+            json!({"type":"dropdown", "id":target.id, "name":target.name, "role":target.role}),
+        )?;
+        if answer["dropdown"] != true {
+            return Err("The named dropdown did not take focus. No option was selected.".into());
+        }
+        Ok(())
     }
 
     /// Refuses a key that opens the list of the native dropdown that has the keyboard, before it is sent. A page script

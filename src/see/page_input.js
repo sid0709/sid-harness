@@ -137,14 +137,17 @@
 
     // Recover only a lost focus after a real click. Never redirect an existing selection,
     // click a second time, change a value, or focus a field behind an overlay.
-    if (args.type === "refocus") {
+    // Explicitly targeted typing may move from the preceding field to an
+    // empty one. Lost-focus recovery is stricter and never moves a selection.
+    if (args.type === "refocus" || args.type === "focusField") {
+        const direct = args.type === "focusField";
         const el = globalThis.sidNodes?.[args.id];
         if (!el?.isConnected || !field(el) || !(editable(el) || secretField(el))
             || role(el) !== args.role || !args.name || label(el) !== args.name
-            || el.matches(":disabled,[aria-disabled=true],[aria-readonly=true]") || active()) return false;
+            || el.matches(":disabled,[aria-disabled=true],[aria-readonly=true]") || (direct ? el.value !== "" : !!active())) return false;
         if (at(args.x, args.y)?.el !== el) return false;
         el.focus({preventScroll: true});
-        return active() === el;
+        return active() === el && (!direct || el.value === "");
     }
     // A native dropdown (a select that shows one option): the one a click lands on, the node `id` of the map or the
     // point `x`, `y`, is given the keyboard as the click would give it, without the list a click opens, which on a Mac
@@ -157,8 +160,9 @@
         const el = node?.nodeType === 3 ? node.parentElement : node;
         const select = el?.closest?.("select");
         if (!select?.isConnected || !one(select)) return {dropdown: false};
+        if (args.role && (role(select) !== args.role || args.name && label(select) !== args.name)) return {dropdown: false};
         select.focus({preventScroll: true});
-        return {dropdown: true};
+        return {dropdown: active() === select};
     }
     if (args.type === "mouse") {
         const {event, x, y, button, held, clicks, modifiers} = args;

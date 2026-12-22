@@ -381,7 +381,7 @@ impl Page for Framed {
                 let id = number(&args["target"]["id"]);
                 self.on_node(page, operation, args, id, |args, local| args["target"]["id"] = json!(local))
             }
-            "input" if args["type"] == "refocus" => {
+            "input" if args["type"] == "refocus" || args["type"] == "focusField" => {
                 if let Some((part, local)) = number(&args["id"]).and_then(|id| self.holder(page, id)) {
                     let Some(place) = self.placed(page, &part) else { return Ok(json!(false)) };
                     let mut args = args;

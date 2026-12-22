@@ -41,6 +41,8 @@ pub const MAX_READ_PAGES: usize = 40;
 const MAX_SCROLL_PAGES: f64 = 3.0;
 const MAX_CHECK_CHARS: usize = crate::TEXT_CHARS;
 const MAX_LABEL_CHARS: usize = crate::TEXT_CHARS;
+/// The longest question for the CAPTCHA model: a sentence or two about what the picture shows.
+const MAX_CAPTCHA_QUESTION_CHARS: usize = 1000;
 const DEFAULT_WAIT_MS: u64 = 1000;
 
 /// What the model answers at each step.
@@ -220,6 +222,9 @@ pub struct RawAction {
     /// The id of the saved answer to read, for a recall.
     #[serde(default)]
     pub key: Option<String>,
+    /// What to ask the CAPTCHA model about the picture, for a captcha action.
+    #[serde(default)]
+    pub question: Option<String>,
     /// The name of the skill to read, for a skill.
     #[serde(default)]
     pub name: Option<String>,

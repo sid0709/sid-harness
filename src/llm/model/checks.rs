@@ -49,6 +49,13 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         {
             input.target = checked_dropdown(input.check.as_deref().unwrap_or(""), page);
         }
+        // A model sometimes supplies the field id only in its value check.
+        if input.kind == "type" && input.target.is_none() && let Some(page) = page
+            && let Some(Check { node: Some(crate::check::Node::Number(id)), test: crate::check::Test::Value(_) | crate::check::Test::Typed(_) }) = Check::parse(input.check.as_deref().unwrap_or(""))
+            && page.nodes.iter().any(|n| n.id == id && n.role == "textbox" && !n.opaque && !n.name.is_empty())
+        {
+            input.target = Some(id);
+        }
         let mut target = match aim(&input, vp, page) {
             Ok(target) => target,
             Err(why) => {
@@ -200,7 +207,13 @@ fn derive_typing_checks(actions: &mut [Action], page: &PageMap) {
     for action in actions.iter_mut() {
         if let Some(target) = &action.target {
             holding = Some(target.id);
-            continue;
+        }
+        if let Kind::Choose { option, .. } = &action.kind
+            && action.check.is_empty() && !option.is_empty() && option.chars().count() <= DERIVED_CHECK_CHARS
+            && let Some(node) = holding.and_then(|id| page.nodes.iter().find(|n| n.id == id))
+            && node.role == "combobox" && !node.name.is_empty() && !node.opaque
+        {
+            action.check = Check::bind(&format!("[{}] value={option:?}", node.id), page);
         }
         let typed = match &action.kind {
             Kind::Type { text, secret: false, vault: None } => text.trim().to_string(),
@@ -229,11 +242,10 @@ fn withhold_secrets_from_checks(actions: &mut [Action], page: &PageMap) {
     for action in actions.iter_mut() {
         if let Some(target) = &action.target {
             holding = Some(target.id);
-            continue;
         }
-        let Kind::Type { vault, .. } = &action.kind else { continue };
+        let Kind::Type { vault, secret, .. } = &action.kind else { continue };
         let into_password = holding.and_then(|id| page.nodes.iter().find(|node| node.id == id)).is_some_and(|node| node.kind == "password");
-        if vault.is_some() || into_password {
+        if vault.is_some() || into_password || (*secret && action.target.is_some()) {
             action.check.clear();
         }
     }
@@ -266,7 +278,6 @@ pub fn check_typing_into_unreadable(actions: &mut [Action], page: &PageMap) {
     for action in actions.iter_mut() {
         if let Some(target) = &action.target {
             holding = Some(target.id);
-            continue;
         }
         let typed = match &action.kind {
             Kind::Type { text, secret: false, vault: None } => text.trim().to_string(),

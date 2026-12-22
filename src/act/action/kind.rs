@@ -179,6 +179,10 @@ pub enum Kind {
     /// Not sent to the browser: the model asks to read one of the skills the person turned on, by its name (`skill.rs`); the text
     /// comes with its next look.
     Skill { name: String },
+    /// Not sent to the browser: the model asks the CAPTCHA model about a picture of the page (the
+    /// action's target, or the whole screen when it names none). Its answer comes with the next look;
+    /// the model still acts on the page itself.
+    Captcha { question: String },
     /// Go to another tab of the run, by its number in the list of tabs (`Observation::tabs`). The tab
     /// left stays open as it is. The actions after this one were planned for the page left, so a plan
     /// ends at it. Carried out by the runner's desk, not by a page.
@@ -249,7 +253,7 @@ impl Kind {
 
     /// Whether the browser carries this action out. The rest are requests to the harness.
     pub fn is_for_browser(&self) -> bool {
-        !matches!(self, Kind::Survey | Kind::Resume | Kind::Recall { .. } | Kind::Skill { .. })
+        !matches!(self, Kind::Survey | Kind::Resume | Kind::Recall { .. } | Kind::Skill { .. } | Kind::Captcha { .. })
     }
 
     /// Whether the action is about the run's tabs rather than a page: the runner's desk carries it
@@ -260,7 +264,7 @@ impl Kind {
 
     /// A browser action whose result must be observed before another action is planned.
     pub fn needs_fresh_look(&self) -> bool {
-        matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. } | Kind::Eval { .. } | Kind::Forward | Kind::Reload { .. })
+        matches!(self, Kind::ReadPages { .. } | Kind::Paste { .. } | Kind::Eval { .. } | Kind::Forward | Kind::Reload { .. } | Kind::Captcha { .. })
     }
 
     /// An action that reads out of sight and leaves the page in view as it is: pages read in tabs of their own, a script with no tab,
