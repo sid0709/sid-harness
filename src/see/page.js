@@ -103,7 +103,7 @@
 
     if (operation === "measure") return measure();
     // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function, as the others).
-    if (operation === "input") return input(args, {active, tag, role, label, editable, secretField});
+    if (operation === "input") return input(args, {active, tag, role, label, editable, secretField, ...events(active)});
     if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);

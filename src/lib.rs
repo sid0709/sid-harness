@@ -256,6 +256,7 @@ mod scripts_see_every_document {
     const SCRIPTS: &[(&str, &str)] = &[
         ("page.js", include_str!("see/page.js")),
         ("page_eval.js", include_str!("see/page_eval.js")),
+        ("page_events.js", include_str!("see/page_events.js")),
         ("page_find.js", include_str!("see/page_find.js")),
         ("page_frames.js", include_str!("see/page_frames.js")),
         ("page_input.js", include_str!("see/page_input.js")),

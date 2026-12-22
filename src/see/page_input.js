@@ -5,13 +5,7 @@
 // person. `page.js` calls this as `input(args, kit)` for its `input` operation; the harness puts the two together
 // (`page::SCRIPT`). The input is the harness's `browse::Input`, in viewport pixels: a mouse event at a point, the wheel
 // at a point, a key chord, or text for what has the focus. Answers `true`, or `{error}`.
-(args, {active, tag, role, label, editable, secretField}) => {
-    const view = el => el?.ownerDocument?.defaultView || window;
-    // An event of the element's own window, which bubbles and may be cancelled; false when the page cancelled it.
-    const fire = (el, type, kind, init = {}) => {
-        const Kind = view(el)[kind] || globalThis[kind] || view(el).Event || globalThis.Event;
-        return el.dispatchEvent(new Kind(type, {bubbles: true, cancelable: true, composed: true, ...init}));
-    };
+(args, {active, tag, role, label, editable, secretField, view, fire, setValue}) => {
     const bits = modifiers => ({
         altKey: !!(modifiers & 1), ctrlKey: !!(modifiers & 2), metaKey: !!(modifiers & 4), shiftKey: !!(modifiers & 8),
     });
@@ -42,21 +36,6 @@
         return el ? {el, x: x - dx, y: y - dy} : null;
     };
     const field = el => ["input", "textarea"].includes(tag(el));
-    // Sets a field's value as the page's own setter would take a person's typing, so a framework that watches the value
-    // sees the change, and says so with `input` and `change`.
-    const setValue = (el, next, caret, inputType, data = null) => {
-        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
-        if (setter) setter.call(el, next);
-        else el.value = next;
-        try {
-            el.setSelectionRange?.(caret, caret);
-        } catch {
-            // Email and number fields have no selection.
-        }
-        fire(el, "input", "InputEvent", {inputType, data});
-        fire(el, "change", "Event");
-        return true;
-    };
     const selection = el => {
         try {
             return [el.selectionStart, el.selectionEnd];

@@ -20,10 +20,10 @@
 /// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
 /// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
-/// `page_eval.js` and the search for words of `page_find.js` it calls, put together here as `page_script.mjs` puts them
-/// together for their tests (`node --test`).
+/// `page_eval.js`, the search for words of `page_find.js` and the events of `page_events.js` it calls, put together here as
+/// `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords) => ",
+    "((input, frames, evalPage, findWords, events) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -33,6 +33,8 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_eval.js"),
     ", ",
     include_str!("page_find.js"),
+    ", ",
+    include_str!("page_events.js"),
     ")"
 );
 
