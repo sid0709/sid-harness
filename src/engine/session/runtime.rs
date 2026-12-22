@@ -3,7 +3,9 @@ use super::*;
 impl Session {
     pub fn new(task: Task, profile: Profile) -> Self {
         let step_limit = task.persistence.max_steps;
-        let milestones = crate::milestones::Milestones::with_tools(&task.milestones, !task.tools.is_empty());
+        // The run's own tools are no app: a stage of the apps waits for one.
+        let apps = task.tools.iter().any(|tool| !crate::work::own(tool));
+        let milestones = crate::milestones::Milestones::with_tools(&task.milestones, apps);
         Session {
             id: new_id(),
             task,
@@ -83,6 +85,7 @@ impl Session {
             held_reserved: None,
             ledger: Vec::new(),
             fill_pending: Vec::new(),
+            files: None,
             recalled: Vec::new(),
             skills_read: Vec::new(),
             skills_due: Vec::new(),

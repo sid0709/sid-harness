@@ -162,7 +162,9 @@ pub fn understand_in_view(
     page: Option<(&str, &str)>,
 ) -> Result<Sheet, Error> {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
-    values.insert("tools", tools_text(tools));
+    let (own, connected): (Vec<Tool>, Vec<Tool>) = tools.iter().cloned().partition(crate::work::own);
+    values.insert("tools", tools_text(&connected));
+    values.insert("abilities", crate::work::abilities(&own));
     if let Some((address, title)) = page {
         values.insert("in_view", in_view::text(address, title));
     }

@@ -263,6 +263,21 @@ fn the_sheet_is_read_with_the_tools_the_run_has_and_may_start_nowhere() {
 }
 
 #[test]
+fn the_runs_own_tools_are_told_apart_from_the_persons_apps() {
+    let mut tools = notion_tools();
+    tools.push(crate::work::tool::tool(&crate::work::Nothing, false));
+    let model = Recording(Default::default());
+    understand_with_tools(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &tools).unwrap();
+    let prompt = model.0.lock().unwrap().clone();
+    let (own, connected) = prompt.split_once("# Connected tools").expect("both are told");
+    assert!(own.contains("# What the agent can do besides pages\n\n- It keeps the files of this chat") && !connected.contains("files of this chat"), "{prompt}");
+    assert!(own.contains("a stage done on web pages or on the files of the chat, or \"apps\""));
+    // A run with only its own tools has no app to work through.
+    understand_with_tools(&model, "read it", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &tools[2..]).unwrap();
+    assert!(!model.0.lock().unwrap().contains("Connected tools"));
+}
+
+#[test]
 fn a_way_the_request_lays_out_is_no_requirement_whatever_tools_there_are() {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
     values.insert("request", "Open the site, go through the menu to Reports and read the table".to_string());

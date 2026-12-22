@@ -197,12 +197,14 @@ pub struct Agent {
     pub(crate) decider: Option<Arc<dyn Decider + Send + Sync>>,
     /// Writes every step to disk, when a trace folder is set (`with_trace_dir`).
     pub(crate) trace: Option<Tracer>,
+    /// The files of the chat, which its runs work with (`with_files`).
+    files: Option<crate::work::Workspace>,
     sessions: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
 }
 
 impl Agent {
     pub fn new(config: Config, model: Box<dyn Model + Send + Sync>) -> Self {
-        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, stand_in: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
+        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, stand_in: None, planner: None, decider: None, trace: None, files: None, sessions: Mutex::new(HashMap::new()) }
     }
 
     /// Has another model than the driving one plan the milestones again when a result says the plan may not hold: the
@@ -223,6 +225,12 @@ impl Agent {
     /// driving model goes on.
     pub fn with_escalation(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
         self.escalation = Some(Arc::from(model));
+        self
+    }
+
+    /// Gives the runs the files of the chat: they are told of them at each look, and attach them to pages by their names.
+    pub fn with_files(mut self, files: crate::work::Workspace) -> Self {
+        self.files = Some(files);
         self
     }
 
@@ -259,6 +267,7 @@ impl Agent {
             task.survey = false;
         }
         let mut session = Session::new(task, profile);
+        session.files = self.files.clone();
         // The skills the request names come with the first look, with no step spent asking for them (`skill::named`).
         let named: Vec<String> = crate::skill::named(&session.task.goal, &session.task.skills).into_iter().map(|skill| skill.name.clone()).collect();
         for name in named.iter().take(crate::skill::MAX_READ) {

@@ -69,6 +69,8 @@ pub struct Tab {
     view: &'static str,
     /// What the run was handed of the person's vault: the files it may upload.
     vault: RunVault,
+    /// The files of the chat, which it may upload too, and where what a page gives is kept.
+    files: Option<crate::work::Workspace>,
     /// The words of the private notes the run was handed, typed by key.
     secrets: Secrets,
     /// Whether the page's file pickers are held back.
@@ -101,6 +103,7 @@ impl Tab {
             diagnostics: None,
             view: "unspecified",
             vault: RunVault::default(),
+            files: None,
             secrets: Secrets::default(),
             holding: false,
             read_only: false,
@@ -248,6 +251,10 @@ impl RunBrowser for Tab {
     fn stage_research(&mut self, batch: Value) -> bool {
         self.research.push(batch);
         true
+    }
+
+    fn work_with(&mut self, files: crate::work::Workspace) {
+        self.files = Some(files);
     }
 
     fn tell(&self, told: Told) {

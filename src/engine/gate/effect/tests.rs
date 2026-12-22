@@ -4,7 +4,7 @@ use crate::page::{PageMap, PageNode};
 use crate::ports::{Decider, Error, ErrorKind, Verdicts};
 use crate::profile::Profile;
 use crate::run::{Config, Step};
-use crate::task::Irreversible;
+use crate::task::{Irreversible, Task};
 use crate::testing::{Asked, Chooses, Never, Replying, Sequenced, look};
 
 /// A checkout: a link, a box to tick and the button that goes on, whose name does not say that it pays.

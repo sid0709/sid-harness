@@ -5,6 +5,7 @@
 //! agent (`sidebar/agent/conduct.rs`, docs/agent-core.md H2.4.4 in the app): the platform answers it through
 //! `RunHost`, `RunBrowser` and `RunTools`.
 
+mod abilities;
 mod browser_run;
 pub(crate) mod checkpoint;
 mod closing;
@@ -32,6 +33,7 @@ pub use host::{Job, Lines, RunBrowser, RunHost, RunTools};
 pub use keyed::{KeyClients, KeyProvider};
 pub use unattended::{conduct_unattended, prepare_folder};
 
+use abilities::{Bench, with_files};
 use browser_run::{Drafting, Leg, browse};
 use history::{COMPACT_WAIT, Outcome, conversation_for_browser, summarize};
 use steps::{check, in_view, note, read, tell, wait_for};
@@ -110,11 +112,17 @@ fn conduct_in(
         .compaction()
         .map(|plan| summarize(&job.options, &chat, &run_id, plan));
 
+    // What the person handed over with the request belongs to it: whoever reads the request reads of the files too.
+    let attached = chat.take_attached();
+    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), folder);
+    let asked = with_files(&job.goal, &attached);
     let mut task = job
         .options
-        .task(&job.goal, std::mem::take(&mut job.catalog));
+        .task(&asked, std::mem::take(&mut job.catalog));
     // Many servers' tools: those of the servers the request names.
     toolbox::servers::narrow(&mut task.tools, &job.goal);
+    // The run's own tools work on the chat's files alone, so a run that only reads the web has them too.
+    task.tools.extend(bench.catalog());
     // What the person allowed on earlier runs: asking first, a kind of action they said yes to
     // on a site is not asked about again there.
     if let Some(path) = &job.grants {
@@ -141,7 +149,7 @@ fn conduct_in(
     let router = job.options.router();
     let routing = match route::classify_asking(
         router.as_ref(),
-        &job.goal,
+        &asked,
         &offer(&task.tools),
         &told.brief,
         job.options.asks_depth(),
@@ -179,10 +187,11 @@ fn conduct_in(
         });
     // What the person said is the first thing the thread holds of this run, once the route is
     // known: a run stopped after that leaves the question without an answer.
-    chat.said(&run_id, Via::Chat, &job.goal);
+    chat.said_with(&run_id, Via::Chat, &job.goal, &attached);
 
     let route = routing.as_ref().map(|routing| routing.route);
-    let told_the_conversation = matches!(route, Some(Route::Talk | Route::Apps))
+    let pageless = matches!(route, Some(Route::Talk | Route::Apps | Route::Work));
+    let told_the_conversation = pageless
         || !conversation_for_browser(routing.as_ref(), &told.browser).is_empty();
     if let Some(summary) = compacting.filter(|_| told_the_conversation)
         && let Some(Some(covered)) = wait_for(&summary, COMPACT_WAIT, cancelled)?
@@ -207,10 +216,11 @@ fn conduct_in(
         started,
         meter: meter.clone(),
     };
-    // Conversation with the agent, and a request about the person's connected apps, need no page.
-    if matches!(route, Some(Route::Talk | Route::Apps)) {
-        let answering = job.options.answering(routing.as_ref()).map(str::to_owned);
-        if job.tools.connected(&task.tools) {
+    // Conversation with the agent, a request about the person's connected apps and work on files need no page.
+    if pageless {
+        let answering = job.options.answering(routing.as_ref()).map(str::to_owned).filter(|_| route != Some(Route::Work));
+        // Talk in a chat with files may be about them: it has the tool that reads them, as the work on them has.
+        if route == Some(Route::Work) || job.tools.connected(&task.tools) || !bench.files.is_empty() {
             let mut task = task;
             task.mode = Mode::Dom;
             task.conversation = told.full.clone();
@@ -219,17 +229,17 @@ fn conduct_in(
             // asks for. The run does not wait for it: a model that thinks reads it in 15 to 35 seconds, and the run has the tools to begin
             // with. It is told to the run when it is read (`Journey::apply_sheet`).
             let mut journey = Journey::default();
-            if route == Some(Route::Apps) {
+            if matches!(route, Some(Route::Apps | Route::Work)) {
                 journey.sheet = reading;
             }
             let leg = Leg {
                 task,
                 model: answering.unwrap_or_else(|| job.options.driving().to_owned()),
                 journey,
-                by: "apps",
+                by: if route == Some(Route::Work) { "work" } else { "apps" },
                 carried: None,
             };
-            return browse(&job, leg, folder, &outcome, lines);
+            return browse(&job, leg, &bench, folder, &outcome, lines);
         }
         if route == Some(Route::Talk) {
             teller.tell(Told::Progress(t("Writing a reply").into()));
@@ -374,7 +384,7 @@ fn conduct_in(
         by: "browser",
         carried: Some(carried),
     };
-    browse(&job, leg, folder, &outcome, lines)
+    browse(&job, leg, &bench, folder, &outcome, lines)
 }
 
 fn allowed_phrase(kind: Irreversible) -> &'static str {

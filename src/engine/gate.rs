@@ -70,7 +70,7 @@ use crate::ports::{Decision, Part, Question};
 use crate::prompt;
 use crate::run::{Agent, Question as Asked, Status, StopInfo};
 use crate::session::{Awaiting, Session};
-use crate::task::{Allowance, Autonomy, StopReason, Task};
+use crate::task::{Allowance, Autonomy, StopReason};
 use crate::vault::Policy;
 use crate::trace::ModelCall;
 

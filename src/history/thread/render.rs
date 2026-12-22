@@ -8,9 +8,24 @@ struct Exchange<'a> {
     /// that began it.
     run: &'a str,
     /// What the person said: the message that began the run, then what they said while it went on.
-    person: Vec<(&'a str, Via)>,
+    person: Vec<Words<'a>>,
     tools: Vec<&'a Item>,
     agent: Option<&'a Item>,
+}
+
+/// A message of the person, with the names of the files handed over with it.
+struct Words<'a> {
+    text: &'a str,
+    via: Via,
+    files: &'a [String],
+}
+
+impl Words<'_> {
+    /// The message as a record tells it, at most `most` characters of its words.
+    fn told(&self, most: usize) -> String {
+        let given = if self.files.is_empty() { String::new() } else { format!(" [handed over: {}]", self.files.join(", ")) };
+        format!("{}{given}", clip(self.text, most))
+    }
 }
 
 /// How much of what messages and events said a record tells.
@@ -190,8 +205,8 @@ impl Thread {
         // file holds.
         let all: Vec<&Line> = self.lines.iter().filter(|line| !matches!(line.item, Item::Meta { .. } | Item::Summary { .. })).collect();
         for exchange in exchanges_of(&all) {
-            for (text, _) in &exchange.person {
-                out.push(entry("person", text));
+            for said in &exchange.person {
+                out.push(entry("person", said.text));
             }
             match exchange.agent {
                 Some(Item::Agent { status, text, page, quotes, seconds, cost, .. }) => {
@@ -224,10 +239,10 @@ fn exchanges_of<'a>(lines: &[&'a Line]) -> Vec<Exchange<'a>> {
         let run = line.run.as_str();
         match &line.item {
             Item::Meta { .. } | Item::Summary { .. } => {}
-            Item::User { via, text } => match (via, out.last_mut()) {
+            Item::User { via, text, files } => match (via, out.last_mut()) {
                 // What was said while a run went on belongs to the exchange that run is.
-                (Via::Say, Some(last)) if last.agent.is_none() => last.person.push((text, Via::Say)),
-                _ => out.push(Exchange { ts, run, person: vec![(text, *via)], tools: Vec::new(), agent: None }),
+                (Via::Say, Some(last)) if last.agent.is_none() => last.person.push(Words { text, via: Via::Say, files }),
+                _ => out.push(Exchange { ts, run, person: vec![Words { text, via: *via, files }], tools: Vec::new(), agent: None }),
             },
             Item::Tool { .. } => match out.last_mut() {
                 Some(last) => last.tools.push(&line.item),
@@ -292,9 +307,9 @@ fn record(summary: Option<&Item>, exchanges: &[Exchange], detail: Detail) -> Str
 /// found said as far as `said_left` characters allow when `detail` is full.
 fn told(exchange: &Exchange, results: bool, detail: Detail, limits: &Limits, said_left: &mut usize) -> String {
     let mut lines: Vec<String> = Vec::new();
-    for (text, via) in &exchange.person {
-        let label = if *via == Via::Say { "Person (while you worked)" } else { "Person" };
-        lines.push(format!("{label}: {}", clip(text, limits.person)));
+    for said in &exchange.person {
+        let label = if said.via == Via::Say { "Person (while you worked)" } else { "Person" };
+        lines.push(format!("{label}: {}", said.told(limits.person)));
     }
     if results {
         for tool in &exchange.tools {
@@ -361,7 +376,7 @@ fn refs_of(exchange: &Exchange) -> Vec<String> {
 
 /// An older exchange in one line, with the references to what it found.
 fn old_line(exchange: &Exchange) -> String {
-    let person = exchange.person.first().map(|(text, _)| clip(text, OLD_LINE_CHARS)).unwrap_or_default();
+    let person = exchange.person.first().map(|said| said.told(OLD_LINE_CHARS)).unwrap_or_default();
     let answer = match exchange.agent {
         Some(Item::Agent { text, .. }) if !text.trim().is_empty() => clip(text, OLD_LINE_CHARS),
         Some(_) => "(said nothing)".to_string(),
@@ -388,7 +403,7 @@ fn brief(exchanges: &[Exchange], waiting: Option<&str>, task: Option<&str>, pers
     }
     let mut lines = vec!["Earlier turns of this conversation, oldest first:".to_string()];
     for exchange in exchanges.iter().rev().take(BRIEF_EXCHANGES).rev() {
-        let said = exchange.person.iter().map(|(text, _)| clip(text, person_chars)).collect::<Vec<_>>().join(" / ");
+        let said = exchange.person.iter().map(|said| said.told(person_chars)).collect::<Vec<_>>().join(" / ");
         let mut tools: Vec<&str> = exchange.tools.iter().filter_map(|tool| if let Item::Tool { name, .. } = tool { Some(name.as_str()) } else { None }).collect();
         tools.dedup();
         let used = if tools.is_empty() { String::new() } else { format!(", used {}", tools.join(", ")) };

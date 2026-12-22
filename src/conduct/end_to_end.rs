@@ -2,9 +2,11 @@
 //! app): the router picks a route, the request is read into its sheet, the run works on a page, and the answer, what
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
+mod files;
 mod missions;
 
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -48,6 +50,33 @@ struct Scripted {
     reply: &'static str,
     step: &'static str,
     asked: Arc<Mutex<Vec<String>>>,
+    /// What the page is driven by before `step`, a reply each, and what each step showed the model that drives it.
+    before: Arc<Mutex<VecDeque<String>>>,
+    shown: Arc<Mutex<Vec<String>>>,
+}
+
+impl Scripted {
+    fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
+        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default() }
+    }
+}
+
+/// The model that drives a page by the replies it is given, and keeps what it was shown.
+struct Driving {
+    before: Arc<Mutex<VecDeque<String>>>,
+    then: &'static str,
+    shown: Arc<Mutex<Vec<String>>>,
+}
+
+impl Model for Driving {
+    fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
+        self.shown.lock().unwrap().push(request.messages.last().map(|message| message.text.clone()).unwrap_or_default());
+        let content = self.before.lock().unwrap().pop_front().unwrap_or_else(|| self.then.to_owned());
+        Ok(crate::ports::ModelResponse { content, ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "driving"
+    }
 }
 
 impl Clients for Scripted {
@@ -56,7 +85,7 @@ impl Clients for Scripted {
         Box::new(ByPrompt { name: model.to_owned(), reply: self.reply })
     }
     fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
-        Replying::new(self.step).0
+        Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone() })
     }
     fn summarizer(&self, model: &str, _timeout: Duration) -> Box<dyn Model + Send + Sync> {
         Replying::new(model).0
@@ -258,7 +287,7 @@ fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     // With nothing in the vault to read, the model's words are the answer as they are.
     let reply = "I can open pages, read them and fill in forms for you.";
-    let clients = Scripted { route: "talk", reply, step: DONE, asked: asked.clone() };
+    let clients = Scripted::new("talk", reply, &asked);
     let (job, lines, seen, _commands, runs) = begin("talk", "What can you do?", clients);
     let chat = job.chat.clone();
     let answer = conduct(job, &lines).expect("the reply");
@@ -290,7 +319,7 @@ fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
 #[test]
 fn a_request_for_a_page_is_read_opened_and_answered_from_the_page() {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked: asked.clone() };
+    let clients = Scripted::new("act", "{}", &asked);
     let (job, lines, seen, _commands, runs) = begin("browser", "Find the opening hours of the town library", clients);
     let chat = job.chat.clone();
     let answer = conduct(job, &lines);
@@ -311,7 +340,7 @@ fn a_request_for_a_page_is_read_opened_and_answered_from_the_page() {
 #[test]
 fn a_run_stopped_before_it_began_ends_as_stopped() {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked };
+    let clients = Scripted::new("act", "{}", &asked);
     let (job, lines, seen, _commands, runs) = begin("stopped", "Find the opening hours of the town library", clients);
     lines.cancelled.store(true, std::sync::atomic::Ordering::Release);
     assert_eq!(conduct(job, &lines), Err("Stopped.".to_owned()));

@@ -26,7 +26,9 @@ use crate::words::phrase;
 
 use super::history::{Outcome, history_budget};
 use super::{
-    Job, Lines, allowed_phrase, check,
+    Job, Lines,
+    abilities::{Abilities, Bench},
+    allowed_phrase, check,
     execution::run,
     options::RunOptions,
     search::{self, DRAFT_WAIT},
@@ -199,6 +201,7 @@ pub(super) struct Leg {
 pub(super) fn browse(
     job: &Job,
     leg: Leg,
+    bench: &Bench,
     folder: &Path,
     outcome: &Outcome<'_>,
     lines: &Lines,
@@ -212,6 +215,7 @@ pub(super) fn browse(
     } = leg;
     let cancelled = &*lines.cancelled;
     let mut browser = lines.host.browser(task.tabs, job.options.read_only);
+    browser.work_with(bench.files.clone());
     // A run that goes on with the chat works on the page as it is when it already shows where the
     // run starts: opening it again would lose what was typed on it. So does a run that starts on the
     // page the person has open.
@@ -238,7 +242,7 @@ pub(super) fn browse(
         cancelled: lines.cancelled.clone(),
         on_call: lines.on_call,
     };
-    let agent = agent(&job.options, &model, folder, &watch);
+    let agent = agent(&job.options, &model, folder, &watch).with_files(bench.files.clone());
     let id = agent.start(task, job.options.profile.clone());
     // What the request writes with the connected tools is asked once, now, and not at the first write: the run goes on reading while the
     // card waits, and by the time it writes the person has most likely answered (a run was held 15 minutes at its first write, with nothing
@@ -255,6 +259,7 @@ pub(super) fn browse(
         job.options.key_values.clone(),
         crate::keys::request::https(),
     );
+    let tools = Abilities::new(&tools, bench);
     let result = run(
         &agent,
         &id,

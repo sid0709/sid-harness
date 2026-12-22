@@ -1,17 +1,32 @@
 //! One chat's thread, kept as the reference runner keeps it: what the person said and how each
 //! run ended, told to the next run's router, intake, models and browser
-//! (`crate::thread`). It lasts as long as the chat does.
+//! (`crate::thread`), and the files its runs work with (`crate::work`). It lasts as long as the
+//! chat does.
 
 use std::{
-    sync::{Arc, Mutex, MutexGuard},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::Value;
-use crate::thread::{Carried, Digest, Item, Line, Page, Plan, Rendered, Thread, Via};
+use crate::{
+    thread::{Carried, Digest, Item, Line, Page, Plan, Rendered, Thread, Via},
+    work::{WorkFile, Workspace},
+};
 
 #[derive(Clone, Default)]
-pub struct Chat(Arc<Mutex<Thread>>);
+pub struct Chat {
+    thread: Arc<Mutex<Thread>>,
+    files: Arc<Mutex<Files>>,
+}
+
+/// The files of a chat, once it has a folder for them, and those handed over since the last request.
+#[derive(Default)]
+struct Files {
+    workspace: Option<Workspace>,
+    attached: Vec<WorkFile>,
+}
 
 /// How a run ended, as its chat keeps it.
 #[derive(Clone, Debug, Default)]
@@ -46,10 +61,49 @@ impl Chat {
 
     /// A chat taken up again from the lines a file kept.
     pub fn restored(lines: Vec<Line>) -> Self {
-        Self(Arc::new(Mutex::new(Thread {
-            lines,
-            ..Thread::default()
-        })))
+        Self {
+            thread: Arc::new(Mutex::new(Thread {
+                lines,
+                ..Thread::default()
+            })),
+            files: Arc::default(),
+        }
+    }
+
+    /// Has the chat keep its files in `folder`, the ones there already with them: a platform that keeps the chat keeps its
+    /// files beside it. One that does not has them in the folder of the first run that needs one (`files_in`).
+    pub fn keep_files_in(&self, folder: impl Into<PathBuf>) {
+        self.files().workspace = Some(Workspace::open(folder));
+    }
+
+    /// The chat's files; none before it has a folder for them.
+    pub fn workspace(&self) -> Option<Workspace> {
+        self.files().workspace.clone()
+    }
+
+    /// The chat's files, in `folder` when it has no other place for them.
+    pub(crate) fn files_in(&self, folder: &Path) -> Workspace {
+        self.files().workspace.get_or_insert_with(|| Workspace::open(folder)).clone()
+    }
+
+    /// Takes in a copy of a file the person hands over with what they ask next. `folder` is where the chat keeps its files
+    /// when it was given no place for them.
+    pub fn attach(&self, from: &Path, folder: &Path) -> Result<WorkFile, String> {
+        let file = self.files_in(folder).give(from)?;
+        let mut files = self.files();
+        if !files.attached.iter().any(|known| known.name == file.name) {
+            files.attached.push(file.clone());
+        }
+        Ok(file)
+    }
+
+    /// The files handed over since the last request, which this one is about.
+    pub(crate) fn take_attached(&self) -> Vec<WorkFile> {
+        std::mem::take(&mut self.files().attached)
+    }
+
+    fn files(&self) -> MutexGuard<'_, Files> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn render(&self) -> Rendered {
@@ -65,11 +119,17 @@ impl Chat {
     }
 
     pub fn said(&self, run: &str, via: Via, text: &str) {
+        self.said_with(run, via, text, &[]);
+    }
+
+    /// What the person said, with the files they handed over with it.
+    pub(crate) fn said_with(&self, run: &str, via: Via, text: &str, files: &[WorkFile]) {
         self.push(
             run,
             Item::User {
                 via,
                 text: text.to_owned(),
+                files: files.iter().map(|file| file.name.clone()).collect(),
             },
         );
     }
@@ -127,13 +187,31 @@ impl Chat {
     }
 
     fn lock(&self) -> MutexGuard<'_, Thread> {
-        self.0.lock().unwrap_or_else(|error| error.into_inner())
+        self.thread.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_handed_over_is_the_next_requests_and_stays_the_chats() {
+        let folder = tempfile::tempdir().unwrap();
+        let cv = folder.path().join("cv.txt");
+        std::fs::write(&cv, "Ada").unwrap();
+        let chat = Chat::default();
+        assert!(chat.workspace().is_none());
+        let kept = folder.path().join("chat");
+        chat.attach(&cv, &kept).unwrap();
+        chat.clone().attach(&cv, &folder.path().join("elsewhere")).unwrap();
+        assert_eq!(chat.take_attached().iter().map(|file| file.name.as_str()).collect::<Vec<_>>(), ["cv.txt"], "the same file twice is one");
+        assert!(chat.take_attached().is_empty());
+        assert_eq!(chat.workspace().unwrap().path("cv.txt"), Some(kept.join("cv.txt")));
+        let again = Chat::restored(chat.snapshot());
+        again.keep_files_in(&kept);
+        assert_eq!(again.workspace().unwrap().files(), chat.workspace().unwrap().files());
+    }
 
     #[test]
     fn the_next_run_is_told_the_turns_and_a_follow_up_what_waits() {

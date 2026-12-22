@@ -2,6 +2,7 @@ use super::*;
 
 use crate::profile::Profile;
 use crate::run::Config;
+use crate::task::Task;
 use crate::testing::{Asked, Sequenced, look};
 
 /// A paste that is a document is read against the request before it is written, once a run: one that speaks against a requirement is held,

@@ -108,11 +108,11 @@ impl Tab {
         resource: &str,
         at: (f64, f64),
     ) -> Result<String, String> {
-        let path = self
-            .vault
-            .file_for(resource)
-            .ok_or_else(|| NO_FILE.to_owned())?
-            .to_path_buf();
+        let path = match resource.strip_prefix(crate::work::UPLOADED) {
+            Some(name) => self.files.as_ref().and_then(|files| files.path(name)),
+            None => self.vault.file_for(resource).map(Path::to_path_buf),
+        }
+        .ok_or_else(|| NO_FILE.to_owned())?;
         let attached = format!("attached {}", self.label_of(&path));
         let file = path
             .to_str()

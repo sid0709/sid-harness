@@ -240,6 +240,8 @@ pub struct Session {
     /// reported done (`ledger.rs`).
     pub ledger: Vec<Filled>,
     pub fill_pending: Vec<Fill>,
+    /// The files of the chat (`Agent::with_files`).
+    pub(crate) files: Option<crate::work::Workspace>,
     /// The ids of the person's saved answers the run read (`recall`), for the ranking by use.
     pub recalled: Vec<String>,
     /// The names of the skills the run read (`skill`): for the report, and for the most it may read (`skill::MAX_READ`).

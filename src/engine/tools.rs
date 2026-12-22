@@ -60,6 +60,11 @@ pub trait ToolPort {
         false
     }
 
+    /// Whether this call changes what the other calls of the run's tools read: the same call made again after it may answer otherwise.
+    fn changes(&self, _: &Tool, _: &Value) -> bool {
+        false
+    }
+
     /// Why this call cannot be made, when the host can tell before making it (an address the tool does not reach from where the run is):
     /// the call fails at once with these words, as a call made and failed does, and the person is not asked to allow it.
     fn refusal(&self, _: &Tool, _: &Value) -> Option<String> {
@@ -353,6 +358,7 @@ impl Agent {
         drop(guard);
         observe(&started);
 
+        let changes = port.changes(&tool, &pending.arguments);
         let result = match pending.refused {
             Some(reason) => Err(reason),
             None => port.call(&tool, pending.arguments),
@@ -390,6 +396,9 @@ impl Agent {
             guard.notes.push(advice);
         } else {
             guard.tool_health.answered(&tool.id);
+            if changes {
+                guard.tool_seen.clear();
+            }
         }
         if status == ResourceStatus::Succeeded
             && let Some(stage) = guard.milestones.now()

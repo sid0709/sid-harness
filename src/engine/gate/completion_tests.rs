@@ -4,6 +4,7 @@ use super::*;
 
 use crate::profile::Profile;
 use crate::run::{Config, Step};
+use crate::task::Task;
 use crate::testing::{Chooses, Sequenced, look};
 
 /// A run with one requirement the checker could not confirm, read by a checker that picks `option` for what is shown against it;

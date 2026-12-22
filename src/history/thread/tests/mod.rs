@@ -7,11 +7,11 @@ fn at(secs: u64) -> SystemTime {
 }
 
 fn user(text: &str) -> Item {
-    Item::User { via: Via::Chat, text: text.to_string() }
+    Item::User { via: Via::Chat, text: text.to_string(), files: Vec::new() }
 }
 
 fn say(text: &str) -> Item {
-    Item::User { via: Via::Say, text: text.to_string() }
+    Item::User { via: Via::Say, text: text.to_string(), files: Vec::new() }
 }
 
 fn tool(name: &str, args: Value, what: &str, lines: &[&str]) -> Item {

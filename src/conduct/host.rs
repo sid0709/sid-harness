@@ -14,6 +14,7 @@ use crate::{
     ports::{Browser, Error, ToolPort},
     task::Resource,
     tools::Tool,
+    work::{Workshop, Workspace},
 };
 
 use super::options::RunOptions;
@@ -55,6 +56,10 @@ pub trait RunHost: Send {
     fn browser(&self, tabs: bool, read_only: bool) -> Box<dyn RunBrowser>;
     /// Whether `address` is on one of a scheduled task's `sites`, by the rule its browser is held to.
     fn on_sites(&self, sites: &[String], address: &str) -> bool;
+    /// What the platform does with files that the harness cannot do alone (`work::Workshop`).
+    fn workshop(&self) -> Option<Arc<dyn Workshop>> {
+        None
+    }
 }
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
@@ -66,6 +71,9 @@ pub trait RunBrowser: Browser {
 
     /// Deliver a batch to the task-local JS workspace without asking the model to transcribe it.
     fn stage_research(&mut self, _batch: serde_json::Value) -> bool { false }
+
+    /// Hands over the files of the chat: the ones a page may be given, and where what a page gives is kept.
+    fn work_with(&mut self, _files: Workspace) {}
 
     /// Tells the person what the run does, as the run's other parts tell it.
     fn tell(&self, told: Told);

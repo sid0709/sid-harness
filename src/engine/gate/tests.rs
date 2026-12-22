@@ -3,7 +3,7 @@ use super::completion::requirement_questions;
 
 use crate::profile::Profile;
 use crate::run::Config;
-use crate::task::Irreversible;
+use crate::task::{Irreversible, Task};
 use crate::testing::{Asked, Replying, Sequenced, look};
 
 /// A "done" is read against each requirement of the request: one left unmet, that what is shown speaks against, is sent

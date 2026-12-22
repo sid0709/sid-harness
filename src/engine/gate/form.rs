@@ -211,19 +211,30 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
         };
         let (x, y, named) = (*x, *y, resource.trim().to_string());
         let chosen = (if named.is_empty() { s.task.default_resource() } else { s.task.resource(&named) }).cloned();
-        let Some(file) = chosen else {
-            if s.task.resources.is_empty() {
+        let of_the_chat = s.files.as_ref().filter(|files| !files.is_empty());
+        if chosen.is_none()
+            && let Some(file) = of_the_chat.and_then(|files| files.find(named.trim_start_matches(crate::work::UPLOADED)))
+        {
+            let shown = file.name.rsplit('/').next().unwrap_or(&file.name).to_owned();
+            planned[at].kind = Kind::Upload { x, y, resource: format!("{}{}", crate::work::UPLOADED, file.name), file_name: shown };
+            at += 1;
+            continue;
+        }
+        // With files of the chat at hand, one of them may be the one meant: no file goes unnamed.
+        let unnamed = named.is_empty() && of_the_chat.is_some();
+        let Some(file) = chosen.filter(|_| !unnamed) else {
+            if s.task.resources.is_empty() && of_the_chat.is_none() {
                 dropped.push(format!("action {} (upload): the person gave no file to attach", at + 1));
                 s.notes.push("The person gave no file to attach: leave the control that asks for one empty, and say so in your notes.".to_string());
             } else if named.is_empty() {
                 dropped.push(format!("action {} (upload): it named no file, and none is the default", at + 1));
                 s.notes.push(format!(
-                    "An upload must name the file to attach, by its id: more than one could serve and none is marked default. Choose by the job the page describes and what the notes say, then plan the upload again with its \"resource\". The ids are: {}.",
-                    file_ids(&s.task)
+                    "An upload must name the file to attach: more than one could serve. Choose by what the page asks for and what the notes say, then plan the upload again with its \"resource\". {}",
+                    files_to_name(s)
                 ));
             } else {
                 dropped.push(format!("action {} (upload): there is no file {named:?}", at + 1));
-                s.notes.push(format!("There is no file {named:?} to attach. The ids are: {}.", file_ids(&s.task)));
+                s.notes.push(format!("There is no file {named:?} to attach. {}", files_to_name(s)));
             }
             planned.remove(at);
             continue;
@@ -263,9 +274,19 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
     }
 }
 
-/// The ids of the files the task has, for a note to a model that named another.
-fn file_ids(task: &Task) -> String {
-    task.resources.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")
+/// How the files an upload may name are named, for a note to a model that named another: the ids of the person's files, and
+/// the names of the chat's.
+fn files_to_name(s: &Session) -> String {
+    let ids: Vec<&str> = s.task.resources.iter().map(|r| r.id.as_str()).collect();
+    let names: Vec<String> = s.files.iter().flat_map(|files| files.files()).map(|file| file.name).collect();
+    let mut said = Vec::new();
+    if !ids.is_empty() {
+        said.push(format!("The ids are: {}.", ids.join(", ")));
+    }
+    if !names.is_empty() {
+        said.push(format!("The files of this chat, by name: {}.", names.join(", ")));
+    }
+    said.join(" ")
 }
 
 pub(super) const REQUIRED_PASS_MESSAGE: &str = "Some required fields are still empty; going back to them.";

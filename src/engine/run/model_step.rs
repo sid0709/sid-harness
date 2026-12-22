@@ -195,12 +195,13 @@ impl Agent {
         } else {
             s.unmapped_looks = 0;
         }
-        // The milestones as they stand and the saved sign-ins that fit this page come with this look alone, beside the table
-        // of what was filled in, what the last check of a "done" found of the request and the refusal the page stands by: none
-        // of them is kept in the history.
+        // The milestones as they stand, the chat's files and the saved sign-ins that fit this page come with this look alone, beside
+        // the table of what was filled in, what the last check of a "done" found of the request and the refusal the page stands by:
+        // none of them is kept in the history.
         let shown_now = format!(
-            "{}{}{}{}{}",
+            "{}{}{}{}{}{}",
             s.milestones.text(s.replan.is_some()),
+            crate::work::listed(s.files.as_ref()),
             prompt::signin_lines(&s.profile.vault, &obs.url),
             crate::ledger::table(&s.ledger),
             crate::gate::requirements_text(s, self.config.done_confirm),
