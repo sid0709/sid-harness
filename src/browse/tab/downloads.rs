@@ -7,12 +7,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde_json::json;
-
 use super::Tab;
 use crate::{
-    action::Action,
-    browse::{BLANK, Download, Fetched, PageId, web_address},
+    browse::{BLANK, Download, Fetched, web_address},
     work::WorkFile,
 };
 
@@ -83,18 +80,12 @@ impl Tab {
         }
     }
 
-    /// Downloads the file at `url`, or the one the action's link leads to, and says what it is called among the files.
-    pub(super) fn download(&mut self, action: &Action, url: &str) -> Result<String, String> {
+    /// Downloads the file at `url`, and says what it is called among the files.
+    pub(super) fn download(&mut self, url: &str) -> Result<String, String> {
         if self.files.is_none() {
             return Err(NO_FILES.into());
         }
-        let url = match &action.target {
-            Some(target) if url.is_empty() => self.page.script(PageId::Run, "read", json!(target.id))?["href"].as_str().unwrap_or_default().to_owned(),
-            _ => url.to_owned(),
-        };
-        let url = web_address(&url)
-            .filter(|url| url != BLANK)
-            .ok_or_else(|| "that leads to no file at a web address: when it is a button, click it, and the file it downloads comes among FILES".to_owned())?;
+        let url = web_address(url).filter(|url| url != BLANK).ok_or_else(|| "a file is downloaded from an HTTP or HTTPS address".to_owned())?;
         let before: HashSet<String> = self.listed().into_iter().map(|download| download.id).collect();
         self.page.download(&url)?;
         let started = Instant::now();

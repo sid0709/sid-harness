@@ -278,10 +278,10 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
         "download" => {
             let url = input.url.as_deref().unwrap_or("").trim().to_string();
             let lower = url.to_ascii_lowercase();
-            if url.is_empty() && input.target.is_none() {
-                return Err("name the file to download: the target link that leads to it, or its url".to_string());
+            if url.is_empty() {
+                return Err("name the file to download by its url or by the link that leads to it. A control that is no link is clicked, and the file it downloads comes among FILES".to_string());
             }
-            if !url.is_empty() && (!(lower.starts_with("http://") || lower.starts_with("https://")) || url.chars().count() > MAX_URL_CHARS) {
+            if !(lower.starts_with("http://") || lower.starts_with("https://")) || url.chars().count() > MAX_URL_CHARS {
                 return Err(format!("{url:?} is not a web address to download from: write it whole, starting with https://"));
             }
             Kind::Download { url }

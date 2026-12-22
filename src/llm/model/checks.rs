@@ -116,6 +116,13 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             }
             (target, _) => target,
         };
+        // A link names the file by the address it leads to, which is judged and kept in the log as one the model wrote.
+        if input.kind == "download"
+            && input.url.as_deref().is_none_or(|url| url.trim().is_empty())
+            && let (Some((link, _)), Some(page)) = (&target, page)
+        {
+            input.url = page.nodes.iter().find(|node| node.id == link.id).map(|node| node.href.clone());
+        }
         let aimed = target.as_ref().map(|(_, point)| *point).or(deferred.then_some(Point { x: 0.0, y: 0.0 }));
         let kind = match fill(&input, vp, aimed) {
             Ok(kind) => kind,

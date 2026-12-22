@@ -178,12 +178,9 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "is_false")]
         whole: bool,
     },
-    /// Take the file at this address, or the one the target link leads to, with the person's sign-in, and keep it among the files of
-    /// the chat (`work`), whatever kind it is. The page in view stays as it is.
-    Download {
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        url: String,
-    },
+    /// Take the file at this address (the target link's, when one is named) with the person's sign-in, and keep it among the files
+    /// of the chat (`work`), whatever kind it is. The page in view stays as it is.
+    Download { url: String },
     /// Not sent to the browser: the model asks for the next look to be a survey of the whole page.
     Survey,
     /// Not sent to the browser: the model asks for the rest of its kept plan to run as planned.

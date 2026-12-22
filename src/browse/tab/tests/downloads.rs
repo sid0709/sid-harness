@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::{
-    action::Target,
     browse::Fetched,
     conduct::RunBrowser,
     work::{Origin, Workspace},
@@ -107,7 +106,7 @@ fn a_download_the_browser_holds_is_said_once_and_comes_when_the_person_keeps_it(
 }
 
 #[test]
-fn a_file_asked_for_by_its_address_or_its_link_is_waited_for() {
+fn a_file_asked_for_is_waited_for() {
     let folder = Folder::new("asked");
     let file = folder.came("7", "terms.pdf", "%PDF-1.7 the terms");
     let coming = entry("7", "terms.pdf", Fetched::Coming(None));
@@ -118,25 +117,6 @@ fn a_file_asked_for_by_its_address_or_its_link_is_waited_for() {
     assert_eq!(results[0].detail, format!("kept among FILES: {}", files.find("terms.pdf").unwrap().line()));
     assert!(asked.lock().unwrap().contains(&"download https://files.example/terms.pdf?v=2".to_string()));
     assert!(told(&mut tab).is_empty(), "the look does not tell it again");
-
-    // By the link that leads to it, whose address the page gives; a control that leads nowhere is not one.
-    for (href, says) in [(json!("https://files.example/b.csv"), "still downloading"), (json!(null), "that leads to no file")] {
-        let (mut page, asked) = Scripted::new(true);
-        page.answers = vec![("read", json!({"text": "Prices", "href": href}))];
-        *page.downloads.lock().unwrap() = vec![vec![], vec![], vec![], vec![folder.came("9", "b.csv", "a,b")]];
-        let mut tab = tab_on(page);
-        tab.work_with(Workspace::open(folder.0.join(if href.is_null() { "none" } else { "link" })));
-        tab.observe(false).unwrap();
-        let mut link = Action::new("a1", Kind::Download { url: String::new() });
-        link.target = Some(Target { id: 4, role: "link".into(), name: "Prices".into(), ..Default::default() });
-        let result = tab.act(&[link]).unwrap().remove(0);
-        if href.is_null() {
-            assert!(!result.ok && result.error.contains(says), "{}", result.error);
-        } else {
-            assert!(result.ok && result.detail.contains("b.csv"), "{} {}", result.detail, result.error);
-            assert!(asked.lock().unwrap().contains(&"download https://files.example/b.csv".to_string()));
-        }
-    }
 }
 
 #[test]

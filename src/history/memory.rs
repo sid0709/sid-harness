@@ -375,7 +375,7 @@ pub(crate) fn describe(action: &Action) -> String {
             let of = if *whole { "the whole page".to_string() } else if action.target.is_some() { target_name(action) } else { "the page".to_string() };
             if name.is_empty() { format!("keep a picture of {of}") } else { format!("keep a picture of {of} as {name}") }
         }
-        Kind::Download { url } if url.is_empty() => format!("download what {} leads to", target_name(action)),
+        Kind::Download { .. } if action.target.is_some() => format!("download what {} leads to", target_name(action)),
         Kind::Download { url } => format!("download {url}"),
         Kind::Survey => "survey".to_string(),
         Kind::Resume => "resume the kept plan".to_string(),
