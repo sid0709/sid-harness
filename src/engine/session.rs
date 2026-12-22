@@ -13,7 +13,8 @@ use std::time::{Instant, SystemTime};
 use crate::action::{Action, Batch};
 use crate::change::Signature;
 use crate::focus::FocusTarget;
-use crate::gate::{CommitState, FieldHold, ListHold};
+use crate::gate::{FieldHold, ListHold};
+use crate::gate::refusal::{Pressed, Refusal};
 use crate::fold::Prepared;
 use crate::ledger::{Fill, Filled};
 use crate::map::{Coverage, Settled};
@@ -197,10 +198,12 @@ pub struct Session {
     pub last_look: Option<LastLook>,
     /// How many checks in a row the checker could not tell: the second asks for a picture.
     pub unsure_checks: u32,
-    /// The click that sends the page, as the last plan kept it; how many times a send was held
-    /// on this page for the to-do list; and that the page refused the last send, so the next is
-    /// held for one look.
-    pub commit: CommitState,
+    /// The last click that sent the page or went on, until the page answers it, and the refusal the
+    /// page answered with, until it takes the click (`gate::refusal`); how many times a send was held on
+    /// this page for the to-do list; and that the page refused an answer, so the next send is held for
+    /// one look.
+    pub(crate) pressed: Option<Pressed>,
+    pub(crate) refusal: Option<Refusal>,
     pub list_hold: ListHold,
     pub send_refused: bool,
     /// What the person wrote since the model last looked, oldest first.

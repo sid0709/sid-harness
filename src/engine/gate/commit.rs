@@ -94,25 +94,6 @@ pub(super) fn hold_refused_send(s: &mut Session, planned: &mut Vec<Action>, drop
     s.survey_again = true;
 }
 
-impl Session {
-    /// Remembers the click that sends the page or goes on when the plan keeps one.
-    pub(crate) fn note_commit_planned(&mut self, planned: &[Action], obs: &Observation) {
-        if let Some(click) = planned.iter().find(|a| a.commit != crate::action::Commit::None) {
-            self.commit = CommitState { id: click.id.clone(), url: without_fragment(&obs.url).to_string(), done: false, send: click.commit.irreversible().is_some() };
-        }
-    }
-
-    /// Records that the click that sends the page went through, when its result came.
-    pub(crate) fn note_commit_results(&mut self, results: &[crate::observe::ActionResult]) {
-        if self.commit.id.is_empty() || self.commit.done {
-            return;
-        }
-        if results.iter().any(|r| r.id == self.commit.id && r.ok) {
-            self.commit.done = true;
-        }
-    }
-}
-
 /// Names in quotes, in a list.
 pub(super) fn quoted(names: &[String]) -> String {
     names.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(", ")

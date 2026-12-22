@@ -36,15 +36,19 @@
 //!   required field it had not filled, which turned every unanswered question red. It is held
 //!   while the to-do list still has a required field empty on the page, even one the same plan
 //!   fills, a few times per page: the click goes out on a later look, once a survey shows the
-//!   list clear. And when the page refused the click that sent it (the form is still there, with
-//!   messages that answers are missing or wrong), the next such click is held for one look, so
-//!   what the page asked for is set first.
+//!   list clear. And when the page refused the click that sent it for an answer, the next such
+//!   click is held for one look, so what the page asked for is set first.
+//! - What became of a click that sends the page or goes on is read from the page's own words, once
+//!   it has settled (`refusal.rs`): a refusal is quoted to the model with whether it is about an
+//!   answer, a cause the page does not state is told as a guess, and a stop for a refusal that no
+//!   answer can put right stands, with the page's sentence in it.
 
 mod commit;
 mod completion;
 mod draft;
 mod effect;
 mod form;
+pub(crate) mod refusal;
 mod stop;
 
 use commit::{hold_commits_lost, hold_for_list, hold_refused_send, or_none, quoted};
@@ -88,22 +92,10 @@ const GAP_AT: f64 = 0.5;
 const ASK_HUMAN_CHECK: &str = "human_check";
 /// The start of the key of the question about a numbered empty field: `f1`, `f2`, ...
 const ASK_PERSON_FIELD_PREFIX: &str = "f";
-/// The key of the question whether the page refused the click that sent it.
-const ASK_SEND_REFUSED: &str = "send_refused";
 /// How many times on one page the click that sends it or goes on is held for fields the to-do
 /// list still has empty: a field the model cannot fill does not keep the page from being sent
 /// for ever.
 pub const MAX_LIST_HOLDS: u32 = 3;
-
-/// The click that sends the page or goes on, as the plan kept it: the page it was on, whether
-/// it went through, and whether it commits something beyond the page.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CommitState {
-    pub id: String,
-    pub url: String,
-    pub done: bool,
-    pub send: bool,
-}
 
 /// How many times the click that sends the page was held on one page for the to-do list.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -296,6 +288,7 @@ impl Agent {
             self.log_event(s, "sent_back", serde_json::json!({"kind": "stop", "note": crate::ask::clip(&note, 300)}));
             send_back(s, reply, planned, number, STOP_PASS_MESSAGE, note);
         }
+        s.quote_refusal(obs, reply);
         self.hold_for_hand(s, obs, reply);
         self.hold_for_answer(s, obs, reply, planned, dropped, number);
     }

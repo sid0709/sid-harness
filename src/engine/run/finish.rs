@@ -131,7 +131,7 @@ impl Agent {
         notes.push(format!(
             "The run is ending now: {why} No action you plan will be carried out. This is your last reply: give the person your answer to their request from what the run has found (this page, the pages read out of sight, your notes). When it answers the request, write it in \"answer\" with the lines it was read from in \"source\". When nothing settles it, write in \"answer\" the best-supported answer you have, and say what is not confirmed. Plan no actions."
         ));
-        let shown_now = format!("{}{}", s.milestones.text(false), crate::ledger::table(&s.ledger));
+        let shown_now = format!("{}{}{}", s.milestones.text(false), crate::ledger::table(&s.ledger), s.refusal_line(obs));
         let text = prompt::observation_text(s.step + 1, s.step_limit, obs, &obs.results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         let images = if !obs.screenshot.is_empty() && (!dom || hybrid) { vec![obs.screenshot.clone()] } else { Vec::new() };
         let system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks);

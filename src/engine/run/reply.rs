@@ -67,7 +67,7 @@ impl Agent {
         // this look, while the plan runs (`ask::start_audit`).
         let returned = std::mem::take(&mut s.tool_fresh);
         if reply.status == Status::Working {
-            self.start_audit(s, obs, &reply.observation, &earlier_memo, &returned);
+            self.start_audit(s, obs, &reply, &earlier_memo, &returned);
         }
         s.note_fields(&reply, obs);
         // What the model assumed is kept as it comes, and once the run ends the lines that answer the same question are merged.
@@ -249,7 +249,6 @@ impl Agent {
             s.sent_back = true;
         }
         s.message = reply.message.trim().to_string();
-        s.note_commit_planned(&planned, obs);
         s.note_fills_planned(&planned);
         // What this plan fills in, by zone, for the reviews of its zones.
         s.plan_gen += 1;

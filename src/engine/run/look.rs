@@ -47,7 +47,7 @@ impl Agent {
         if let Some(page) = obs.page.as_mut() {
             page.annotate();
         }
-        s.page = obs.page.clone();
+        let before = std::mem::replace(&mut s.page, obs.page.clone());
         s.see_page(&obs.url);
         let tab = obs.tab_here();
         if s.last_tab != tab {
@@ -99,16 +99,14 @@ impl Agent {
         let pasted = crate::act::pasted::check(&mut obs.results, &s.by_id, obs.page.as_ref());
         s.notes.extend(pasted);
         // What happened to every action sent since the model last looked, which may be several
-        // batches of one plan. Whether the click that sends the page went through, and whether
-        // the page then refused it, is read before anything else is decided.
+        // batches of one plan. A click that sent the page is kept with what the page said before it.
         let results: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
         s.record_action_resources(&obs.results);
-        s.note_commit_results(&obs.results);
+        s.note_pressed(&obs.results, before.as_ref());
         s.ask_session_writes(&obs.results);
         s.keep_script_answers(&obs.results);
         s.note_recipes(&obs.results, &crate::recipes::site_of(&obs.url), &trace::rfc3339(SystemTime::now())[..10]);
         s.note_filled(&obs.results, obs);
-        self.note_refused_send(s, obs);
         // A skill that found no login for its site: the person is asked to sign in, and none of the site's pages is opened to
         // check (`sign_in.rs`).
         if let Some(skill) = crate::skillset::sign_in::heard_in(&obs.results)
@@ -264,12 +262,8 @@ impl Agent {
                 let ms = (self.config.hollow_wait_ms * s.hollow_waits as u64).min(self.config.hollow_wait_max_ms);
                 let ms = if shell { ms.min(250) } else { ms };
                 self.log_stream(s, crate::ask::STREAM_STALLS, serde_json::json!({"kind": "loading_wait", "local":shell, "ms": ms, "wait": s.hollow_waits}));
-                s.carried = results.clone();
-                s.last_plan_read_only = false;
-                s.last_plan_sent_back = false;
                 let wait = Action::new(format!("s{}h{}", s.step, s.hollow_waits), Kind::Wait { ms });
-                let step = Step { status: Status::Working, message: s.message.clone(), actions: vec![wait], number: s.step, usage: s.usage, ..Default::default() };
-                return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_LOAD))));
+                return Ok(self.wait_for_page(s, obs, &results, wait));
             } else {
                 hollow_told = true;
                 s.hollow_told = true;
@@ -332,7 +326,13 @@ impl Agent {
         // The model's plan may go on without it: when the checker confirms the screen after a
         // batch, the next batch goes out here and the model is not asked.
         if let Some(step) = self.continue_plan(s, obs, &results, &sig, stale) {
+            s.went_past_pressed(&step);
             return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, stale, step, trace::SOURCE_CHECK))));
+        }
+        // The model looks next. What became of the click that sent the page is read first, now that the page has settled
+        // (`gate::refusal`): asked at the look right after the click, the page was often still at work on it.
+        if let Some(wait) = self.judge_pressed(s, obs) {
+            return Ok(self.wait_for_page(s, obs, &results, wait));
         }
         // A plan refused whole, the same way, step after step, is a loop the model cannot see out
         // of: the page changes a little each time (a list opens, a cursor moves), so the
@@ -447,5 +447,14 @@ impl Agent {
         Ok(LookOutcome::Ready(PreparedLook {
             sig, results, stale, failure, streak, uneasy, hollow_told, undrawn_told, undrawn_seen,
         }))
+    }
+
+    /// Waits for a page that is not done yet, with no model call; what the last actions did is told at the look after.
+    fn wait_for_page(&self, s: &mut Session, obs: &Observation, results: &[ActionResult], wait: Action) -> LookOutcome {
+        s.carried = results.to_vec();
+        s.last_plan_read_only = false;
+        s.last_plan_sent_back = false;
+        let step = Step { status: Status::Working, message: s.message.clone(), actions: vec![wait], number: s.step, usage: s.usage, ..Default::default() };
+        LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_LOAD)))
     }
 }

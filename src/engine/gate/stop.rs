@@ -24,6 +24,11 @@ impl Agent {
         {
             return None;
         }
+        // A page that refused the click that sends it for another reason than an answer has said why the run ends: nothing left to
+        // fill in changes that. The first time, one other cause is looked at before the stop stands (`refusal`).
+        if reason.is_some_and(|reason| refusal::ends_for(reason) && s.task.may_stop_for(reason)) && s.refused_for_another_reason(obs) {
+            return s.send_back_refused();
+        }
         let named = reason.map(prompt::reason_name).unwrap_or_else(|| "no reason given".to_string());
         let passes = self.config.stop_passes;
         let auto = s.task.autonomy == Autonomy::Auto;

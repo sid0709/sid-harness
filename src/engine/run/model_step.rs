@@ -148,8 +148,10 @@ impl Agent {
         if s.site_error_seen.as_deref().is_some_and(|seen| seen != obs.url) {
             s.site_error_seen = None;
         }
+        // A refusal that the page's words were read for (`gate::refusal`) is told already, and says what to do about it.
+        let refused = s.refusal_here(&obs).is_some();
         let pressed = obs.results.iter().filter_map(|r| s.by_id.get(&r.id)).any(|a| a.commit != crate::action::Commit::None);
-        if pressed && stale > 0 && self.shows_site_error(s, &obs) {
+        if pressed && stale > 0 && !refused && self.shows_site_error(s, &obs) {
             uneasy = true;
             if s.site_error_seen.as_deref() == Some(obs.url.as_str()) {
                 notes.push("The same site error came back after the button was pressed again. Reload the page (navigate to its own address) and look at which answers it kept before you fill anything again.".to_string());
@@ -194,17 +196,20 @@ impl Agent {
             s.unmapped_looks = 0;
         }
         // The milestones as they stand and the saved sign-ins that fit this page come with this look alone, beside the table
-        // of what was filled in and what the last check of a "done" found of the request: none of them is kept in the history.
+        // of what was filled in, what the last check of a "done" found of the request and the refusal the page stands by: none
+        // of them is kept in the history.
         let shown_now = format!(
-            "{}{}{}{}",
+            "{}{}{}{}{}",
             s.milestones.text(s.replan.is_some()),
             prompt::signin_lines(&s.profile.vault, &obs.url),
             crate::ledger::table(&s.ledger),
-            crate::gate::requirements_text(s, self.config.done_confirm)
+            crate::gate::requirements_text(s, self.config.done_confirm),
+            s.refusal_line(&obs)
         );
-        let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
+        let same = if s.refusal_explains(&obs) { 0 } else { stale };
+        let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
         // What the history keeps of this step once it is answered: the same, without its map.
-        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
+        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
         // What the person wrote since the last answer is kept word for word past any fold.
         let person = s.inbox.clone();
         // A survey's screens go to the model with their numbers written on them; DOM mode sends
@@ -236,7 +241,7 @@ impl Agent {
         // something to tell the model that went wrong (the notes the harness kept from the last step, a plan
         // that was cut, an error the site reported, a picture to look at closely, a page still empty); the
         // lines that only say what the page holds (its required fields) are no reason.
-        let calm = s.notes.is_empty() && s.withheld.is_empty() && !uneasy;
+        let calm = s.notes.is_empty() && s.withheld.is_empty() && !uneasy && !refused;
         let replay = if calm { self.replay_answer(s, &obs, stale) } else { None };
         let replay_origin = replay.as_ref().map(|(_, origin)| origin.clone());
         let replay_origin_used = replay_origin.is_some();
@@ -288,8 +293,8 @@ impl Agent {
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
                     let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
-                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
+                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
                 }
                 // Still too long, with pages read out of sight in it: they are told whole, and it is the provider that says they do not fit, so
@@ -299,8 +304,8 @@ impl Agent {
                     read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
                     read_less += 1;
                     let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
-                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
+                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
                 }
                 Err(error) => {

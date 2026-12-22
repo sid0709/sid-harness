@@ -1,45 +1,6 @@
 use super::*;
 
 impl Agent {
-    /// Says whether the page refused the click that sent it: the click went through, the look
-    /// after it is on the same address, and the decision model reads on the screenshots that the
-    /// form is still there with messages that answers are missing or wrong, not a confirmation
-    /// or the next step. The model is told, with the fields it read as empty, and the next such
-    /// click is held for one look. A recorded run sent a page again at once, twice in two
-    /// minutes, and the page refused it as possible spam. The session is locked.
-    pub(crate) fn note_refused_send(&self, s: &mut Session, obs: &Observation) {
-        if !s.commit.done || s.commit.url != without_fragment(&obs.url) || !self.checks_on(s) {
-            return;
-        }
-        // This send is judged once: the next plan's send is a new one.
-        s.commit = CommitState::default();
-        let Some(decider) = self.decider_for(s) else { return };
-        let mut questions = BTreeMap::new();
-        questions.insert(
-            ASK_SEND_REFUSED.to_string(),
-            Question::yes_no("The button that sends this form was just pressed. Does the page still show the same form, with messages that some answers are missing or wrong (text beside fields, or a list of problems), rather than a confirmation, a new step of the form with other questions, or a page that asks for something else?"),
-        );
-        let started = SystemTime::now();
-        let answered = decider.decide(Decision { state: page_state(obs, s.task.dom_mode(), false), questions, rule: "send_refused" });
-        s.pending_calls.push(ModelCall::decision("the page refused the send", answered.as_ref(), started));
-        let Ok(verdicts) = answered else { return };
-        s.usage.add(verdicts.usage);
-        if verdicts.yes(ASK_SEND_REFUSED).unwrap_or(0.0) < crate::review::LIKELY {
-            return;
-        }
-        let left: Vec<String> = s.empty_fields_on(&obs.url).iter().map(|n| n.to_string()).collect();
-        let named = if left.is_empty() {
-            "Read on the survey which answers the page says are missing or wrong.".to_string()
-        } else {
-            format!("You read these fields as empty: {}. Read on the survey which answers the page says are missing or wrong.", quoted(&left))
-        };
-        s.send_refused = true;
-        s.notes.push(format!(
-            "The page did not accept the click that sends it: it still shows the form, with messages about its answers. {named} An answer that looks chosen on the screen may not be registered by the page. Set each such field again: for a choice, open its list and click the option you want; for a box, click it, clear it and enter the value again. A message beside a field that already shows the right answer may be left from the last send: do not change that field, it clears when the page is sent again. Plan only those fields on this look. The click that sends the page is held until your next look, when you have seen the fields set."
-        ));
-        s.survey_again = true;
-    }
-
     /// Judges, for each list the page draws that the browser could not read an answer from,
     /// whether its box holds one: a decision model reads the words the box shows (its label,
     /// the option or the prompt, a message about it) and answers yes or no. No class name, no
