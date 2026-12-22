@@ -17,6 +17,7 @@ mod planners;
 mod question;
 mod reply;
 mod sign_in;
+mod standing;
 mod verification;
 
 pub use config::Config;

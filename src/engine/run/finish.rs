@@ -1,4 +1,5 @@
 use super::planners::{Failure, Planner};
+use super::standing::Standing;
 use super::*;
 
 impl Agent {
@@ -121,7 +122,6 @@ impl Agent {
     /// harness's. Nothing comes
     /// back when the model could not be asked, or gave no answer; the calls go to the trace either way.
     pub(super) fn closing_answer(&self, s: &mut Session, obs: &Observation, stale: u32, why: &str) -> (Option<String>, Vec<ModelCall>) {
-        let checks = self.checks_available();
         let dom = s.task.dom_mode();
         let hybrid = s.task.hybrid();
         let read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
@@ -129,18 +129,13 @@ impl Agent {
         let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
         let mut notes = s.notes.clone();
         notes.push(format!(
-            "The run is ending now: {why} No action you plan will be carried out. This is your last reply: give the person your answer to their request from what the run has found (this page, the pages read out of sight, your notes). When it answers the request, write it in \"answer\" with the lines it was read from in \"source\". When nothing settles it, write in \"answer\" the best-supported answer you have, and say what is not confirmed. Plan no actions."
+            "The run is ending now: {why} No action you plan will be carried out. This is your last reply: give the person your answer to their request from what the run has found (this page, the pages read out of sight, your notes). When it answers the request, write it in \"answer\" with the lines it was read from in \"source\". When nothing settles it, write in \"answer\" the best-supported answer you have, and say what is not confirmed. Plan no actions and call no tool."
         ));
         let shown_now = format!("{}{}{}", s.milestones.text(false), crate::ledger::table(&s.ledger), s.refusal_line(obs));
         let text = prompt::observation_text(s.step + 1, s.step_limit, obs, &obs.results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         let images = if !obs.screenshot.is_empty() && (!dom || hybrid) { vec![obs.screenshot.clone()] } else { Vec::new() };
-        let system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks) + &prompt::own_part(&s.task);
-        let mut messages = vec![Message { role: Role::System, text: system.clone(), cache: true, ..Default::default() }];
-        messages.extend(s.memory.history(self.config.keep_images));
-        let end = messages.len() - 1;
-        messages[end].cache = true;
-        messages.push(Message { role: Role::User, text, images, cache: false });
-        let schema = model::reply_schema_full(s.task.survey, checks, dom, hybrid, &s.profile.vault, s.task.tabs, !s.task.milestones.is_empty(), !s.task.skills.is_empty());
+        let Standing { system, schema } = self.standing(s);
+        let messages = self.messages(s, &system, text, images);
         let history_tokens = s.memory.budget_used(system.len() / 4);
         let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
         // The models are asked in the order of a step: the last word is not lost to a driving model that is down.

@@ -31,6 +31,7 @@ mod misfiled;
 mod questions;
 mod loading;
 mod recovery;
+mod prefix;
 mod provenance;
 mod reading;
 mod sign_in;

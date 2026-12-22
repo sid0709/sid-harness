@@ -3,6 +3,7 @@ use super::*;
 
 use super::look::{LookOutcome, PreparedLook};
 use super::reply::AnsweredLook;
+use super::standing::Standing;
 
 /// How many looks in a row at a DOM-mode page with no map (after it was waited for) the run is told of before it ends for it.
 const UNMAPPED_LOOKS: u32 = 3;
@@ -15,8 +16,6 @@ impl Agent {
         };
         let PreparedLook { sig, results, stale, failure, streak, mut uneasy, hollow_told, undrawn_told, undrawn_seen } = prepared;
         let number = s.step + 1;
-        // Whether the checker is wired in at all. The prompt and the schema follow this for the
-        // whole run, so a check that fails along the way does not change the cached prompt.
         let checks = self.checks_available();
 
         let mut notes = s.notes.clone();
@@ -222,14 +221,10 @@ impl Agent {
         } else {
             mark::badged_images(&obs)
         };
-        let mut system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks);
-        system.push_str(&crate::tools::catalog_prompt(&s.task.tools));
-        system.push_str(&prompt::own_part(&s.task));
+        let Standing { system, schema } = self.standing(s);
         // Fold the oldest turns before building the prompt when the history passes budget.
         let system_tokens = system.len() / 4;
         self.compact(s, system_tokens);
-        let schema = model::reply_schema_with_browser(s.task.survey, checks, dom, hybrid, &s.profile.vault, s.task.tabs, !s.task.milestones.is_empty(), !s.task.skills.is_empty(), s.task.browser);
-        let schema = crate::tools::with_tool_schema(schema, &s.task.tools);
         // The prompt may still be too long for the model; one overflow folds the history to its
         // most recent turn and the step is tried once more.
         let mut compacted_for_overflow = false;
@@ -257,19 +252,7 @@ impl Agent {
         let answer = if let Some((replayed, _)) = replay {
             replayed
         } else { loop {
-            let mut messages = vec![Message { role: Role::System, text: system.clone(), cache: true, ..Default::default() }];
-            messages.extend(s.memory.history(self.config.keep_images));
-            // The prompt grows only at its end, so the provider caches up to the end of the history. One that
-            // finds a cached prefix only where an earlier request marked one (the recorded runs read the system
-            // prompt back and none of the history, though every message before the last look was the same
-            // words as the call before) is given that place too: the end of the history the call before sent,
-            // a turn back.
-            let end = messages.len() - 1;
-            messages[end].cache = true;
-            if end >= 3 {
-                messages[end - 2].cache = true;
-            }
-            messages.push(Message { role: Role::User, text: text.clone(), images: images.clone(), cache: false });
+            let messages = self.messages(s, &system, text.clone(), images.clone());
             let history_tokens = s.memory.budget_used(system.len() / 4);
             let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
             // A prompt too long for the stronger model goes to the next one as it is, and is shortened for that one if it must be.
