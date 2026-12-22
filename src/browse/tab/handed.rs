@@ -100,6 +100,14 @@ impl Tab {
             && self.take_chooser().is_ok_and(|asked| !asked.is_null())
     }
 
+    /// Where a file the run may hand a page is: one of the chat, or one the person's vault keeps.
+    pub(super) fn path_of(&self, resource: &str) -> Option<PathBuf> {
+        match resource.strip_prefix(crate::work::UPLOADED) {
+            Some(name) => self.files.as_ref().and_then(|files| files.path(name)),
+            None => self.vault.file_for(resource).map(Path::to_path_buf),
+        }
+    }
+
     /// Hands the page the file the upload names, and says which it was: straight to the file
     /// control the target is or holds, else through the picker a click on it opens.
     pub(super) fn upload(
@@ -108,11 +116,7 @@ impl Tab {
         resource: &str,
         at: (f64, f64),
     ) -> Result<String, String> {
-        let path = match resource.strip_prefix(crate::work::UPLOADED) {
-            Some(name) => self.files.as_ref().and_then(|files| files.path(name)),
-            None => self.vault.file_for(resource).map(Path::to_path_buf),
-        }
-        .ok_or_else(|| NO_FILE.to_owned())?;
+        let path = self.path_of(resource).ok_or_else(|| NO_FILE.to_owned())?;
         let attached = format!("attached {}", self.label_of(&path));
         let file = path
             .to_str()

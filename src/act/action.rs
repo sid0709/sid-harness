@@ -94,6 +94,9 @@ pub struct Entry {
     /// flips such a control; an entry sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
+    /// The value is given anew also where the control shows it already: the page refused the form for want of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anew: bool,
 }
 
 /// A node of the page map named by an action: its number on the map the model was shown, and

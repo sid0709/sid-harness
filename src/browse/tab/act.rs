@@ -2,6 +2,7 @@
 //! (scrolling, reading, choosing, pasting), what the browser does (going to a page, back, forward, finding), a session
 //! script, and the run's tabs. Moved from Sid's desktop browser (`browser/actions.rs`) as it was.
 
+mod fill;
 mod form;
 mod point;
 mod port;
@@ -25,6 +26,14 @@ use crate::{
 };
 
 impl Tab {
+    /// Why the run may not do this, when it may not: it only reads, or the gate of a scheduled task's run holds it.
+    fn barred(&self, action: &Action) -> Result<Option<String>, Error> {
+        if self.read_only && changes_page(&action.kind) {
+            return Ok(Some(READ_ONLY.into()));
+        }
+        self.judge(action).map_err(browser_error)
+    }
+
     pub(super) fn scroll(
         &self,
         x: f64,
@@ -221,6 +230,11 @@ impl Tab {
         }
         self.look.ready_to_act()?;
         let state = match measured { Some(state) => state, None => self.measured()? };
+        self.filled &= match action.kind {
+            Kind::Key { .. } => true,
+            Kind::Choose { .. } => action.target.is_none(),
+            _ => !changes_page(&action.kind),
+        };
         let state = match field {
             FieldStep::Type(click) => self.check_field(click, state)?,
             _ if matches!(action.kind, Kind::Type { .. }) => self.direct_field(action, state)?,
@@ -349,6 +363,7 @@ impl Tab {
                 return self.upload(action, resource, (*x, *y));
             }
             Kind::Key { keys } => {
+                self.back_to_last()?;
                 for chord in keys.split_whitespace() {
                     self.dropdown_key(chord)?;
                     self.input(Input::Key {
@@ -404,10 +419,14 @@ impl Tab {
             Kind::Capture { name, whole } => return self.keep_picture(action, name, *whole, &state),
             Kind::Download { url } => return self.download(url),
             Kind::Choose { option, .. } => {
-                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
-                self.focus_chosen(action)?;
-                let result = self.page.script(PageId::Run, "choose", json!(option))?;
-                return result.as_str().map(str::to_owned).ok_or_else(|| "The focused native menu did not contain that option. For a custom menu, open it and click the option.".into());
+                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`). One that is none of the
+                // browser's own is the page's to draw, and is pressed and read as a fill does it.
+                if self.focus_chosen(action).is_ok()
+                    && let Some(chosen) = self.page.script(PageId::Run, "choose", json!(option))?.as_str()
+                {
+                    return Ok(chosen.to_owned());
+                }
+                return self.choose_drawn(action);
             }
             _ => return Err("This action is unavailable in the current-tab Agent Panel.".into()),
         }

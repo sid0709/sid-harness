@@ -1,5 +1,5 @@
 // The events a person's hand gives a page, given by script: what `page_input.js` (input on a page that takes none from
-// outside) is made of. `page.js` calls this as `events(active)`.
+// outside) and `page_fill.js` (a form filled in one go) both use. `page.js` calls this as `events(active)`.
 active => {
     const view = el => el?.ownerDocument?.defaultView || window;
     // The control the keyboard was given to, and its value at that time or when the page was last told of a change.

@@ -8,7 +8,7 @@ fn typed(id: &str, text: &str) -> Action {
 /// An entry of the fill `of`, for the textbox `name`.
 fn entry(of: &str, at: usize, name: &str) -> Action {
     let mut action = typed(&format!("{of}e{at}"), "River");
-    action.entry = Some(Entry { of: of.into(), on: None });
+    action.entry = Some(Entry { of: of.into(), ..Default::default() });
     action.target = Some(Target { id: at as u32, role: "textbox".into(), name: name.into(), ..Default::default() });
     action
 }

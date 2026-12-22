@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
 use sid_harness::browse::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
-use sid_harness::page::SCRIPT;
+use sid_harness::page::{SCRIPT, answers_later};
 
 /// The helper's pipes: one request a line, one answer a line.
 struct Pipes {
@@ -32,6 +32,8 @@ pub struct Chromium {
     frames: Mutex<HashMap<PageId, String>>,
     /// Whether the page takes real input; without it, the harness works it by the page script's events, as on a phone.
     real_input: bool,
+    /// The calls the browser was asked, each by the end of its line, for a test that counts them or looks into them.
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Chromium {
@@ -58,7 +60,21 @@ impl Chromium {
             worlds: Mutex::default(),
             frames: Mutex::default(),
             real_input: true,
+            asked: Arc::default(),
         })
+    }
+
+    /// The calls this browser is asked, as they come.
+    #[allow(dead_code)]
+    pub fn asked(&self) -> Arc<Mutex<Vec<String>>> {
+        self.asked.clone()
+    }
+
+    /// The page as one that is not in front: the system's keyboard is elsewhere, and the browser tells the page nothing of what
+    /// happens to its focus.
+    #[allow(dead_code)]
+    pub fn behind(&self) -> Result<(), String> {
+        self.call(json!({"cmd": "behind"})).map(|_| ()).map_err(String::from)
     }
 
     /// The page as a phone's web view is: no real input.
@@ -93,6 +109,9 @@ impl Chromium {
         pipes.next_id += 1;
         request["id"] = json!(pipes.next_id);
         let line = serde_json::to_string(&request).map_err(|error| PageError::new(error.to_string()))?;
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.push(line.chars().skip(line.chars().count().saturating_sub(6000)).collect());
+        }
         let stdin = pipes.stdin.as_mut().ok_or_else(|| PageError::new("the browser is closing"))?;
         writeln!(stdin, "{line}")
             .and_then(|()| stdin.flush())
@@ -127,7 +146,7 @@ impl Chromium {
     fn evaluate(&self, page: PageId, operation: &str, args: &Value, by_value: bool) -> Result<Value, PageError> {
         let expression = expression(operation, args);
         let mut params = json!({"contextId": self.world(page)?, "expression": expression, "returnByValue": by_value, "silent": true});
-        if operation == "paste" {
+        if answers_later(operation) {
             params["awaitPromise"] = json!(true);
         }
         self.cdp(page, "Runtime.evaluate", params)
@@ -181,7 +200,7 @@ impl Page for Chromium {
     }
 
     fn frame_script(&self, page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
-        let request = json!({"cmd": "frameScript", "page": which(page), "frame": frame, "expression": expression(operation, &args), "awaitPromise": operation == "paste"});
+        let request = json!({"cmd": "frameScript", "page": which(page), "frame": frame, "expression": expression(operation, &args), "awaitPromise": answers_later(operation)});
         Ok(self.call(request)?["value"].clone())
     }
 

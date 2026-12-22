@@ -38,6 +38,8 @@ struct Scripted {
     draws: bool,
     /// What it lists as downloaded at each ask, the last for all the asks after it (`downloads.rs`).
     downloads: Mutex<Vec<Vec<Download>>>,
+    /// What it answers when a form is to be filled in (`act/fill.rs`).
+    fills: fill::Fills,
 }
 
 impl Scripted {
@@ -54,6 +56,7 @@ impl Scripted {
             answers: Vec::new(),
             draws: false,
             downloads: Mutex::default(),
+            fills: fill::Fills::default(),
         };
         (page, asked)
     }
@@ -100,6 +103,10 @@ impl Page for Scripted {
         }
         if let Some((_, answer)) = self.answers.iter().find(|(asked, _)| *asked == operation) {
             return Ok(answer.clone());
+        }
+        if operation == "fill" {
+            self.note(format!("fill {args}"));
+            return self.fills.next();
         }
         Ok(match operation {
             "input" if args["type"] == "dropdown" => {
@@ -457,5 +464,6 @@ fn a_human_check_in_one_background_tab_does_not_hide_the_other_result() {
 
 mod downloads;
 mod dropdown;
+mod fill;
 mod form;
 mod keep;

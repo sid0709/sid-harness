@@ -255,8 +255,10 @@ mod scripts_see_every_document {
     /// The scripts that run on any page. Those of `skillset` read one site's own pages, whose documents they know.
     const SCRIPTS: &[(&str, &str)] = &[
         ("page.js", include_str!("see/page.js")),
+        ("page_choose.js", include_str!("see/page_choose.js")),
         ("page_eval.js", include_str!("see/page_eval.js")),
         ("page_events.js", include_str!("see/page_events.js")),
+        ("page_fill.js", include_str!("see/page_fill.js")),
         ("page_find.js", include_str!("see/page_find.js")),
         ("page_frames.js", include_str!("see/page_frames.js")),
         ("page_input.js", include_str!("see/page_input.js")),

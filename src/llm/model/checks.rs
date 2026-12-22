@@ -160,7 +160,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             continue;
         }
         let mut action = Action::new(format!("{of}{mark}"), kind);
-        action.entry = entry.then_some(Entry { of, on });
+        action.entry = entry.then_some(Entry { of, on, ..Default::default() });
         // A targeted action is placed by the browser, on the node, wherever the page is scrolled.
         if target.is_none()
             && !deferred

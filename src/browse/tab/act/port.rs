@@ -45,6 +45,10 @@ impl Browser for Tab {
             self.hold_pickers();
         }
         for (index, action) in actions.iter().enumerate() {
+            // The entries of a fill are done together, with the first of them.
+            if results.len() > index {
+                continue;
+            }
             self.check().map_err(browser_error)?;
             let mut result = ActionResult {
                 id: action.id.clone(),
@@ -53,7 +57,7 @@ impl Browser for Tab {
             // The person took the tab since the run looked: what it planned on that look may be done or gone.
             if self.pace.taken() != self.taken_at_look {
                 result.skipped = true;
-                result.error = "The person used the page since the last look: a fresh look is needed.".into();
+                result.error = fill::TAKEN.into();
                 results.push(result);
                 continue;
             }
@@ -62,20 +66,21 @@ impl Browser for Tab {
                 results.push(result);
                 continue;
             }
-            if self.read_only && changes_page(&action.kind) {
-                result.error = READ_ONLY.into();
-                results.push(result);
+            if let Some(entry) = &action.entry
+                && !layout_changed
+                && !fresh_look
+            {
+                let last = actions[index..].iter().take_while(|next| next.entry.as_ref().is_some_and(|next| next.of == entry.of)).count();
+                results.extend(self.fill(&actions[index..index + last])?);
+                // The page is another one now, whatever comes after was planned for the one before.
+                fresh_look = true;
                 continue;
             }
             // A scheduled task's run does alone only what the policy lets it.
-            match self.judge(action) {
-                Ok(None) => {}
-                Ok(Some(error)) => {
-                    result.error = error;
-                    results.push(result);
-                    continue;
-                }
-                Err(error) => return Err(browser_error(error)),
+            if let Some(why) = self.barred(action)? {
+                result.error = why;
+                results.push(result);
+                continue;
             }
             if let Some(why) = self.missing_detail(action) {
                 result.error.clone_from(&why);

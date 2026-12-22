@@ -17,13 +17,14 @@
 /// The page script (docs/agent-core.md H3.1 in the app): one function of an operation and its arguments,
 /// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
 /// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
-/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
-/// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
+/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`, `fill`), and give
+/// it the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
-/// `page_eval.js`, the search for words of `page_find.js` and the events of `page_events.js` it calls, put together here as
-/// `page_script.mjs` puts them together for their tests (`node --test`).
+/// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
+/// `page_fill.js` and the choosing in a list of `page_choose.js` it calls, put together here as `page_script.mjs` puts them
+/// together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -35,8 +36,17 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_find.js"),
     ", ",
     include_str!("page_events.js"),
+    ", ",
+    include_str!("page_fill.js"),
+    ", ",
+    include_str!("page_choose.js"),
     ")"
 );
+
+/// Whether an operation of the page script answers with a promise, which the platform has to wait for (CDP's `awaitPromise`).
+pub fn answers_later(operation: &str) -> bool {
+    matches!(operation, "paste" | "fill")
+}
 
 mod panes;
 mod presentation;

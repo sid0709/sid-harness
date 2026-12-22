@@ -101,6 +101,12 @@ async function go(tab, url) {
 }
 
 const commands = {
+  // Another tab comes to the front, and no page is told that it has the keyboard when it has not.
+  async behind() {
+    await tabOf('run').session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    await (await context.newPage()).bringToFront();
+    return {};
+  },
   async serve({ dir }) {
     const root = path.resolve(dir);
     const server = http.createServer(async (request, response) => {

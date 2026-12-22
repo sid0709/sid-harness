@@ -7,6 +7,7 @@
 //! them, or on the control that has the keyboard there, to the frame that holds it. Every other ask goes to the
 //! platform as it came.
 
+mod fill;
 mod place;
 #[cfg(test)]
 mod tests;
@@ -365,6 +366,7 @@ impl Page for Framed {
             "snapshot" => self.snapshot(page),
             "measure" => self.measure(page),
             "choose" => self.choose(page, args),
+            "fill" => self.fill(page, args),
             "target" => match number(&args[0]).and_then(|id| self.holder(page, id)) {
                 Some((part, local)) => self.target(page, &part, local, args[1].as_bool().unwrap_or(false)),
                 None => self.inner.script(page, operation, args),

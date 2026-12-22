@@ -81,6 +81,8 @@ pub struct Tab {
     shown_private: Vec<crate::secrets::PageBox>,
     /// Whether the page's file pickers are held back.
     holding: bool,
+    /// The run has filled in a form and left its last field: a key that comes next is for that field (`act/fill.rs`).
+    filled: bool,
     /// The person chose Read only: actions that would change a page are not run.
     read_only: bool,
     /// A scheduled task's run is held to a gate: what it may do alone, and what waits for the owner.
@@ -114,6 +116,7 @@ impl Tab {
             secrets: Secrets::default(),
             shown_private: Vec::new(),
             holding: false,
+            filled: false,
             read_only: false,
             judge: None,
             previews: None,
