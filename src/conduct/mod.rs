@@ -93,8 +93,8 @@ fn conduct_in(
     run_id: String,
 ) -> Result<String, String> {
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
-    // Every model call of the run counts its cost on one meter, which its ending keeps.
-    let meter = Meter::default();
+    // Every model call of the run and of its parts counts its cost on one meter, which its folder keeps, and its ending.
+    let meter = Meter::kept_in(folder);
     job.options.clients = Arc::new(metered::MeteredClients::new(job.options.clients.clone(), meter.clone()));
     // The person's memories go with their vault, read as the run starts (`memories`); with them, the person is no
     // longer one who gave nothing about themselves. Each entry of their Key Vault is a tool of the run, typed without

@@ -43,8 +43,8 @@ pub fn conduct_unattended(
 /// [`conduct_unattended`], once its folder says it is running.
 fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result<String, String> {
     let started = Instant::now();
-    // Every model call of the run counts its cost on one meter, which its ending keeps.
-    let meter = crate::meter::Meter::default();
+    // Every model call of the run counts its cost on one meter, which its folder keeps, and its ending.
+    let meter = crate::meter::Meter::kept_in(&prepared.0);
     job.options.clients = std::sync::Arc::new(super::metered::MeteredClients::new(job.options.clients.clone(), meter.clone()));
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
     let Some(unattended) = job.options.unattended.clone() else {
