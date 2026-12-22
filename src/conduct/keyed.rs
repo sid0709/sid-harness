@@ -91,8 +91,9 @@ impl Clients for KeyClients {
         self.client_with(model, effort, Box::new(UreqTransport::default()))
     }
 
+    /// A server of the person's own takes every call, whichever provider's key stands beside it.
     fn openrouter(&self) -> bool {
-        self.provider == KeyProvider::OpenRouter
+        self.provider == KeyProvider::OpenRouter && self.server.is_none()
     }
 
     fn decisions(&self, model: &str) -> Decisions {
@@ -146,6 +147,7 @@ mod tests {
     fn a_server_of_ones_own_takes_the_decisions_too_and_needs_no_key() {
         let own = KeyClients::new(KeyProvider::OpenRouter, " ", Some("http://127.0.0.1:8080/v1".into()));
         assert_eq!(own.drawer().unwrap().bearer.as_str(), "Bearer local");
+        assert!(!own.openrouter(), "it serves neither the web search nor another company's model");
         // Asked in words of the server's chat model, not on a provider's Decisions API.
         assert_eq!(own.decider("model-d").name(), "model-d");
         assert_eq!(own.router("model-d").name(), "model-d");
