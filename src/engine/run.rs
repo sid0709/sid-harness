@@ -195,6 +195,9 @@ pub struct Agent {
     /// The decision model that checks the screen between batches of a plan and reviews what the
     /// plan filled in; `None` turns both off. Shared with the threads the reviews run on.
     pub(crate) decider: Option<Arc<dyn Decider + Send + Sync>>,
+    /// What every model call of the run cost, when the run's setup counts them (`with_meter`): the calls made before and beside its
+    /// steps too, which a session does not see.
+    pub(crate) meter: Option<crate::meter::Meter>,
     /// Writes every step to disk, when a trace folder is set (`with_trace_dir`).
     pub(crate) trace: Option<Tracer>,
     sessions: Mutex<HashMap<String, Arc<Mutex<Session>>>>,
@@ -202,7 +205,7 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(config: Config, model: Box<dyn Model + Send + Sync>) -> Self {
-        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, stand_in: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
+        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, stand_in: None, planner: None, decider: None, meter: None, trace: None, sessions: Mutex::new(HashMap::new()) }
     }
 
     /// Has another model than the driving one plan the milestones again when a result says the plan may not hold: the
@@ -244,6 +247,12 @@ impl Agent {
     /// next batch can go out without the driving model looking again.
     pub fn with_decider(mut self, decider: Box<dyn Decider + Send + Sync>) -> Self {
         self.decider = Some(Arc::from(decider));
+        self
+    }
+
+    /// Reads what the run has spent off `meter`, which every client of the run counts on, and not off its steps alone.
+    pub fn with_meter(mut self, meter: crate::meter::Meter) -> Self {
+        self.meter = Some(meter);
         self
     }
 

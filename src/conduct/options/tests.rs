@@ -164,3 +164,13 @@ fn a_stuck_step_goes_to_the_driving_model_asked_to_think_and_a_failed_one_to_ano
     let run = options(false, models(Depth::Auto));
     assert!(run.stronger_named("driving", None).is_none() && run.stand_in("driving").is_none());
 }
+
+#[test]
+fn a_task_has_a_cost_limit_unless_it_is_told_to_have_none() {
+    assert_eq!(cost_limit_named(None), Some(COST_LIMIT));
+    assert_eq!(cost_limit_named(Some(" 2.5 ")), Some(2.5));
+    assert_eq!(cost_limit_named(Some("None")), None);
+    for nonsense in ["", "much", "0", "-1", "NaN", "inf"] {
+        assert_eq!(cost_limit_named(Some(nonsense)), Some(COST_LIMIT), "{nonsense}");
+    }
+}

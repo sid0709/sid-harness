@@ -39,6 +39,10 @@ pub enum StopReason {
     StepLimit,
     /// The time given for the task was used up (`Config::budget`).
     TimeLimit,
+    /// The run spent what it may on its model calls (`Config::cost_limit`).
+    CostLimit,
+    /// The run used the tokens it may (`Config::token_limit`).
+    TokenLimit,
     /// The same action failed too many steps in a row.
     RepeatedFailure,
     /// The run kept changing the same control and it would not settle (`progress.rs`).
@@ -73,8 +77,13 @@ impl StopReason {
     pub fn is_harness_own(self) -> bool {
         matches!(
             self,
-            StopReason::NoChange | StopReason::StepLimit | StopReason::TimeLimit | StopReason::RepeatedFailure | StopReason::NoProgress | StopReason::NotConfirmed | StopReason::Reserved
-        )
+            StopReason::NoChange | StopReason::RepeatedFailure | StopReason::NoProgress | StopReason::NotConfirmed | StopReason::Reserved
+        ) || self.is_limit()
+    }
+
+    /// Whether the run ended for having used up what it was given, and not for what it met on the way.
+    pub fn is_limit(self) -> bool {
+        matches!(self, StopReason::StepLimit | StopReason::TimeLimit | StopReason::CostLimit | StopReason::TokenLimit)
     }
 }
 

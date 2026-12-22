@@ -49,6 +49,10 @@ impl Clients for MeteredClients {
         self.inner.keyed(model, effort).metered(self.meter.clone())
     }
 
+    fn meter(&self) -> Option<Meter> {
+        Some(self.meter.clone())
+    }
+
     fn openrouter(&self) -> bool {
         self.inner.openrouter()
     }

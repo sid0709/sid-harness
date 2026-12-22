@@ -272,6 +272,94 @@ fn the_step_limit_ends_the_run_and_resume_adds_a_budget() {
     assert_eq!(agent.step(&id, look()).unwrap().status, Status::Working);
 }
 
+/// What a run's calls cost, in dollars: each call of the driving model, what is spent beside it, and what was before the first.
+#[derive(Default)]
+struct Costs {
+    call: f64,
+    beside: f64,
+    before: f64,
+}
+
+/// Answers with a wait, and keeps what each call was told; asked for its last word, it gives an answer. Each call uses 100 tokens.
+struct Priced {
+    costs: Costs,
+    meter: crate::meter::Meter,
+    told: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Model for Priced {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        let told = request.messages.last().map(|message| message.text.clone()).unwrap_or_default();
+        let last = told.contains("The run is ending now");
+        self.told.lock().unwrap().push(told);
+        self.meter.add(crate::ports::Usage { cost: self.costs.call + self.costs.beside, ..Default::default() });
+        let content = if last {
+            r#"{"status":"done","message":"Ended.","answer":"Two of the three are read.","actions":[]}"#
+        } else {
+            r#"{"status":"working","message":"","actions":[{"kind":"wait","ms":100}]}"#
+        };
+        let usage = crate::ports::Usage { input_tokens: 90, output_tokens: 10, cost: self.costs.call, ..Default::default() };
+        Ok(ModelResponse { content: content.into(), usage, ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "priced"
+    }
+}
+
+/// Steps the run until it ends, and says in how many looks it did, how, and what the model was told on the way.
+fn until_it_ends(config: Config, costs: Costs, max_steps: u32) -> (usize, Step, Vec<String>) {
+    let (told, meter) = (std::sync::Arc::new(std::sync::Mutex::new(Vec::new())), crate::meter::Meter::default());
+    meter.add(crate::ports::Usage { cost: costs.before, ..Default::default() });
+    let model = Priced { costs, meter: meter.clone(), told: told.clone() };
+    let agent = Agent::new(Config { max_stale: 1_000, ..config }, Box::new(model)).with_meter(meter);
+    let mut task = Task::new("read the three pages");
+    task.persistence.max_steps = max_steps;
+    let id = agent.start(task, Profile::default());
+    for looks in 1..=60 {
+        let step = agent.step(&id, look()).unwrap();
+        if step.status != Status::Working {
+            let told = told.lock().unwrap().clone();
+            // The person may let it go on, with as much again.
+            agent.resume(&id).unwrap();
+            assert_eq!(agent.step(&id, look()).unwrap().status, Status::Working);
+            return (looks, step, told);
+        }
+    }
+    panic!("the run went on past its limits");
+}
+
+#[test]
+fn a_run_that_spent_what_it_may_is_told_as_it_nears_and_ends_with_the_best_answer_it_has() {
+    // Ten looks at a cent each are what it may spend: the eleventh ends it, with one call more for its last word.
+    let beside = || Costs { beside: 0.01, ..Costs::default() };
+    let (looks, step, told) = until_it_ends(Config { cost_limit: Some(0.099), ..Config::default() }, beside(), 50);
+    let stop = step.stop.expect("it says why");
+    assert_eq!((looks, step.status, stop.reason), (11, Status::Stuck, StopReason::CostLimit));
+    assert_eq!(step.answer.as_deref(), Some("Two of the three are read."));
+    assert!(stop.problem.starts_with("This task cost $0.10, the most it may cost"), "{}", stop.problem);
+    let near: Vec<usize> = told.iter().enumerate().filter(|(_, text)| text.contains("Little is left of what this task may use")).map(|(at, _)| at + 1).collect();
+    assert_eq!(near, [9], "told once, when 0.08 of it was spent");
+    // Its tokens are a limit of the same kind, and a run with neither limit goes on to its last step.
+    let (looks, step, _) = until_it_ends(Config { token_limit: Some(1_000), ..Config::default() }, beside(), 50);
+    assert_eq!((looks, step.stop.unwrap().reason), (11, StopReason::TokenLimit));
+    let (looks, step, _) = until_it_ends(Config::default(), beside(), 20);
+    assert_eq!((looks, step.stop.unwrap().reason), (21, StopReason::StepLimit));
+}
+
+#[test]
+fn what_a_run_may_spend_leaves_room_for_its_steps_and_counts_the_calls_made_beside_them() {
+    let config = || Config { cost_limit: Some(0.5), ..Config::default() };
+    // The person chose a driving model at a dollar a step: the step limit ends the run, and not the cost of its first step.
+    let (looks, step, _) = until_it_ends(config(), Costs { call: 1.0, ..Costs::default() }, 4);
+    assert_eq!((looks, step.stop.unwrap().reason), (5, StopReason::StepLimit));
+    // What such a run spends beside its steps still counts: as much again on pictures ends it half way.
+    let (looks, step, _) = until_it_ends(config(), Costs { call: 1.0, beside: 1.0, ..Costs::default() }, 4);
+    assert_eq!((looks, step.stop.unwrap().reason), (3, StopReason::CostLimit));
+    // And so does what was spent before its first step.
+    let (looks, step, _) = until_it_ends(config(), Costs { call: 0.001, before: 2.0, ..Costs::default() }, 40);
+    assert_eq!((looks, step.stop.unwrap().reason), (1, StopReason::CostLimit));
+}
+
 struct OverflowOnce {
     calls: std::sync::Mutex<u32>,
 }

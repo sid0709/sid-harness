@@ -69,6 +69,8 @@ impl Agent {
         };
         s.notes.push(note);
         s.forget_plan();
+        s.spent_before = self.spent(&s);
+        s.spend_told = false;
         s.extend();
         Ok(())
     }

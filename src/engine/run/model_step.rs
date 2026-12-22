@@ -271,6 +271,8 @@ impl Agent {
                 Ok(answer) => {
                     if planner == Planner::Driving {
                         self.driver_told(s, true);
+                        s.driven_steps += 1;
+                        s.driven_cost += answer.usage.cost;
                     }
                     calls.extend(driving(&answer.calls));
                     break answer;

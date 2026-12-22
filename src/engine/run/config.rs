@@ -91,6 +91,14 @@ pub struct Config {
     pub budget_converge_at: f64,
     pub budget_last_at: f64,
     pub budget_end_at: f64,
+    /// The most a run may spend on its model calls, in dollars, when it has a limit (`limits.rs`): the model is told once
+    /// `spend_last_at` of it is spent, and when all of it is, the run ends with the model's best-supported answer. It always leaves
+    /// room for the steps the run may take (`Persistence::max_steps`) at what its driving model costs: whoever has a dear model
+    /// drive chose its price, and what the limit is for is what a run spends beside it.
+    pub cost_limit: Option<f64>,
+    /// The most tokens a run may use, sent and answered, when it has a limit; it ends as `cost_limit` ends it.
+    pub token_limit: Option<u64>,
+    pub spend_last_at: f64,
 }
 
 impl Default for Config {
@@ -127,6 +135,9 @@ impl Default for Config {
             budget_converge_at: 0.5,
             budget_last_at: 0.8,
             budget_end_at: 0.92,
+            cost_limit: None,
+            token_limit: None,
+            spend_last_at: 0.8,
         }
     }
 }

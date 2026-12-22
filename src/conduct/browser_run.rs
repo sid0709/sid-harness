@@ -67,8 +67,6 @@ pub struct Journey {
     keeping: Option<(PathBuf, String)>,
     /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
     pub(super) keeps_memories: bool,
-    /// The tokens a scheduled run may still use, when it is one.
-    pub tokens_left: Option<u64>,
     /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
     /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
     /// (`apply_sheet`).
@@ -214,11 +212,6 @@ pub(super) fn browse(
     } = leg;
     let cancelled = &*lines.cancelled;
     let mut browser = lines.host.browser(task.tabs, job.options.read_only);
-    journey.tokens_left = job
-        .options
-        .unattended
-        .as_ref()
-        .map(|unattended| unattended.limits.tokens);
     // A run that goes on with the chat works on the page as it is when it already shows where the
     // run starts: opening it again would lose what was typed on it. So does a run that starts on the
     // page the person has open.
@@ -312,6 +305,8 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
             .unattended
             .as_ref()
             .map(|unattended| Duration::from_secs(unattended.limits.minutes * 60)),
+        cost_limit: options.cost_limit(),
+        token_limit: options.unattended.as_ref().map(|unattended| unattended.limits.tokens),
         ..Config::default()
     };
     // The models that plan a step are the ones the run waits on: the panel says how long they take, and a Stop is heard
@@ -322,6 +317,9 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
     let mut agent = Agent::new(config, watched(options.driver(model)))
         .with_trace_dir(folder)
         .with_decider(options.decider());
+    if let Some(meter) = options.clients.meter() {
+        agent = agent.with_meter(meter);
+    }
     if let Some(captcha) = options.captcha().filter(|captcha| *captcha != model) {
         agent = agent.with_captcha_model(watched(options.client(captcha)));
     }

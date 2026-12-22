@@ -47,7 +47,6 @@ pub fn run(
     let mut asked = Asked::default();
     let mut offered = HashSet::new();
     let mut plan = None;
-    let mut spent = 0;
     let mut retried = false;
     agent.connect_diagnostics(id,browser);
     loop {
@@ -133,16 +132,6 @@ pub fn run(
         };
         browser.check()?;
         super::verification::resumed(browser, journey, &step);
-        // A scheduled run has a number of tokens to use, summed over its steps.
-        if let Some(left) = &mut journey.tokens_left {
-            // Step usage is cumulative, including parallel readers.
-            let total = step.usage.input_tokens.saturating_add(step.usage.output_tokens);
-            *left = left.saturating_sub(total.saturating_sub(spent));
-            spent = total;
-            if *left == 0 {
-                return Err(t("The task used up the tokens a scheduled task may use.").into());
-            }
-        }
         if !step.resource_events.is_empty() {
             browser.tell(Told::Resources(std::mem::take(
                 &mut step.resource_events,
