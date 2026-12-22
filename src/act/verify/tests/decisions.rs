@@ -225,7 +225,7 @@ fn a_decision_model_that_cannot_be_asked_rests_the_checks_and_the_model_looks() 
     // A second failure in a row rests them twice as long.
     let s = agent.session(&id).unwrap();
     let s = s.lock().unwrap();
-    assert_eq!((s.checker_failures, s.checks_rest_until), (2, 3 + 4));
+    assert_eq!(s.checker, crate::session::Failing { times: 2, until: 3 + 4 });
 }
 
 #[test]

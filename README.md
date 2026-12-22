@@ -49,7 +49,7 @@ For a live UI, call `agent.step(&id, observation)` after each look and include t
 
 ## When the driving model fails
 
-- A driving model that fails (a request nothing answers, a reply that never parses) leaves the step to the model given to `Agent::with_escalation`, once, instead of ending the run; when that fails too the error names both. With none given, the run ends as it did.
+- A driving model that fails (a request nothing answers, a reply that never parses) leaves the step to the model given to `Agent::with_stand_in` (with none, to that of `Agent::with_escalation`), once, instead of ending the run, and from its second failure in a row it rests for some steps while that model drives; when that fails too the error names both. With none given, the run ends as it did.
 - A call that waited `recover::SLOW_ATTEMPT` for nothing is not sent again as it was (`recover::with_retries_unless_slow`, used by `OpenRouter`); a quick failure still is. `Error::timed_out` says whether no answer came in time.
 - The history keeps the first JSON object of each reply, the one the run acts on, and not the stray text a model may send after it; the trace keeps all of it.
 

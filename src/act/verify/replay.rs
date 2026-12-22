@@ -139,7 +139,7 @@ impl Agent {
                 return;
             }
         };
-        s.checker_failures = 0;
+        s.checker.answered();
         s.usage.add(verdicts.usage);
         let outcome = judge(verdict, &self.config.checkpoint, 0);
         s.last_check = Some(CheckTrace {

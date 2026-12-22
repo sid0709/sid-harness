@@ -1,3 +1,4 @@
+use super::planners::{Failure, Planner, all_failed};
 use super::*;
 
 use super::look::{LookOutcome, PreparedLook};
@@ -239,15 +240,13 @@ impl Agent {
         let replay = if calm { self.replay_answer(s, &obs, stale) } else { None };
         let replay_origin = replay.as_ref().map(|(_, origin)| origin.clone());
         let replay_origin_used = replay_origin.is_some();
-        // Whether this step is the stronger model's to plan. It had its turn even when it failed and the driving model
-        // answered for it (`gate::hold_stop` lets a stop that comes again with nothing done since stand only after it).
+        // Whether this step is the stronger model's to plan. It had its turn even when it failed and another model answered
+        // for it (`gate::hold_stop` lets a stop that comes again with nothing done since stand only after it).
         let meant_stronger = self.escalation.is_some() && s.escalate_next && !replay_origin_used;
-        // The stronger model also stands in for a driving model that failed, so that a run does not end on the one model that
-        // did not answer while it has another to ask: whether it was asked for this step, how the driving model failed when it
-        // did first, and whether it was the stronger model that answered.
-        let mut stronger_tried = false;
-        let mut driving_error: Option<Error> = None;
-        let mut stronger_answered = false;
+        // The models the step is asked of, the next one only when the one before it failed.
+        let mut line = self.planners(s, meant_stronger);
+        let mut planner = line.pop_front().unwrap_or(Planner::Driving);
+        let mut failures = Vec::new();
         let answer = if let Some((replayed, _)) = replay {
             replayed
         } else { loop {
@@ -266,30 +265,17 @@ impl Agent {
             messages.push(Message { role: Role::User, text: text.clone(), images: images.clone(), cache: false });
             let history_tokens = s.memory.budget_used(system.len() / 4);
             let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
-            let escalated = self.escalation.is_some() && s.escalate_next;
-            stronger_tried |= escalated;
-            // A driving model that failed (a request nothing answers, a reply that never fits) leaves the step to the
-            // stronger model, once, in place of ending a run that has another model to ask.
-            let stands_in = !escalated && !stronger_tried && self.escalation.is_some();
-            let planner: &(dyn Model + Send + Sync) = match (&self.escalation, escalated) {
-                (Some(stronger), true) => stronger.as_ref(),
-                _ => self.model.as_ref(),
-            };
-            match recover::ask(planner, messages, REPLY_SCHEMA_NAME, schema.clone()) {
+            // A prompt too long for the stronger model goes to the next one as it is, and is shortened for that one if it must be.
+            let shortens = planner != Planner::Stronger || line.is_empty();
+            match recover::ask(self.planner_model(planner), messages, REPLY_SCHEMA_NAME, schema.clone()) {
                 Ok(answer) => {
-                    stronger_answered = escalated;
+                    if planner == Planner::Driving {
+                        self.driver_told(s, true);
+                    }
                     calls.extend(driving(&answer.calls));
                     break answer;
                 }
-                // The stronger model failed (a provider that does not know it, a reply that does not fit): the
-                // driving model plans the step, as it would have. Not when the driving model failed first: the step has
-                // no model left then.
-                Err(recover::AskError::Model { calls: made, .. } | recover::AskError::Reply { calls: made, .. }) if escalated && driving_error.is_none() => {
-                    calls.extend(driving(&made));
-                    s.escalate_next = false;
-                    continue;
-                }
-                Err(recover::AskError::Model { error, calls: made }) if error.kind == ErrorKind::ContextWindow && !compacted_for_overflow && !s.memory.is_empty() => {
+                Err(recover::AskError::Model { error, calls: made }) if shortens && error.kind == ErrorKind::ContextWindow && !compacted_for_overflow && !s.memory.is_empty() => {
                     calls.extend(driving(&made));
                     compacted_for_overflow = true;
                     s.folded_now += s.memory.fold_to(1);
@@ -297,7 +283,7 @@ impl Agent {
                 }
                 // Still too long, and an answer of a connected tool is long: it is the one thing cut, and only now that the provider has said so.
                 // The answers are given whole (`tools::resolve_tool`); a run is not ended for one that no model could take in.
-                Err(recover::AskError::Model { error, calls: made }) if error.kind == ErrorKind::ContextWindow && shrunk < crate::tools::OVERFLOW_KEEP.len() && crate::tools::has_long_answer(&notes, crate::tools::OVERFLOW_KEEP[shrunk]) => {
+                Err(recover::AskError::Model { error, calls: made }) if shortens && error.kind == ErrorKind::ContextWindow && shrunk < crate::tools::OVERFLOW_KEEP.len() && crate::tools::has_long_answer(&notes, crate::tools::OVERFLOW_KEEP[shrunk]) => {
                     calls.extend(driving(&made));
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
@@ -308,7 +294,7 @@ impl Agent {
                 }
                 // Still too long, with pages read out of sight in it: they are told whole, and it is the provider that says they do not fit, so
                 // they are told less, and the model reads in them that they were cut.
-                Err(recover::AskError::Model { error, calls: made }) if error.kind == ErrorKind::ContextWindow && dom && !obs.pages_read.is_empty() && read_less < observation::READ_LESS.len() => {
+                Err(recover::AskError::Model { error, calls: made }) if shortens && error.kind == ErrorKind::ContextWindow && dom && !obs.pages_read.is_empty() && read_less < observation::READ_LESS.len() => {
                     calls.extend(driving(&made));
                     read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
                     read_less += 1;
@@ -317,46 +303,33 @@ impl Agent {
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", stale, map);
                     continue;
                 }
-                Err(recover::AskError::Model { error, calls: made }) if stands_in => {
-                    calls.extend(driving(&made));
-                    driving_error = Some(error);
-                    s.escalate_next = true;
-                    continue;
-                }
-                Err(recover::AskError::Reply { why, usage, calls: made }) if stands_in => {
+                Err(error) => {
+                    let (failure, usage, made) = Failure::of(error);
                     s.usage.add(usage);
                     calls.extend(driving(&made));
-                    driving_error = Some(Error::new(ErrorKind::Other, format!("reply: {why}")));
-                    s.escalate_next = true;
-                    continue;
-                }
-                Err(recover::AskError::Model { error, calls: made }) => {
-                    calls.extend(driving(&made));
-                    // Both models failed: the person is told how each did. The next step starts with the driving model.
-                    s.escalate_next = false;
-                    let error = match driving_error.take() {
-                        Some(first) => Error::new(first.kind, format!("{}; the stronger model that took over failed too: {}", first.message, error.message)),
-                        None => error,
+                    if planner == Planner::Driving && !failure.for_length() {
+                        self.driver_told(s, false);
+                    }
+                    failures.push((planner, failure));
+                    let Some(next) = line.pop_front() else {
+                        // The stronger model had its turn: the step after this one is planned as any other.
+                        s.escalate_next = false;
+                        let error = all_failed(failures);
+                        let why = match &error {
+                            StepError::Model(error) => error.to_string(),
+                            StepError::Reply(why) => why.clone(),
+                            other => other.to_string(),
+                        };
+                        self.fail(s, &obs, stale, why, calls);
+                        return Err(error);
                     };
-                    self.fail(s, &obs, stale, error.to_string(), calls);
-                    return Err(StepError::Model(error));
-                }
-                Err(recover::AskError::Reply { why, usage, calls: made }) => {
-                    s.usage.add(usage);
-                    calls.extend(driving(&made));
-                    s.escalate_next = false;
-                    let why = match driving_error.take() {
-                        Some(first) => format!("{why} (the driving model failed first: {first})"),
-                        None => why,
-                    };
-                    self.fail(s, &obs, stale, why.clone(), calls);
-                    return Err(StepError::Reply(why));
+                    planner = next;
                 }
             }
         } };
         s.usage.add(answer.usage);
         // The stronger model plans the one step, and the driving model goes on.
-        s.by_stronger = meant_stronger || stronger_answered;
+        s.by_stronger = meant_stronger || planner == Planner::Stronger;
         s.escalate_next = false;
         // The provider's own count of the request teaches the budget what a token is worth here.
         if let Some(reported) = answer.calls.iter().find_map(|call| call.response.as_ref().ok().map(|response| response.usage.input_tokens)) {

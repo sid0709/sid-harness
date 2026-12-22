@@ -12,6 +12,7 @@ mod look;
 mod misfiled;
 mod model_step;
 mod observation;
+mod planners;
 mod question;
 mod reply;
 mod sign_in;
@@ -185,6 +186,9 @@ pub struct Agent {
     /// (`with_escalation`, `progress.rs`), when the driving model is not already the strongest
     /// there is. Without one the brake tells the same model, with a picture.
     pub(crate) escalation: Option<Arc<dyn Model + Send + Sync>>,
+    /// The model a step the driving model failed is left to (`with_stand_in`). Without one it is the stronger model, when there
+    /// is one, else the step ends with the error.
+    pub(crate) stand_in: Option<Arc<dyn Model + Send + Sync>>,
     /// The model that plans a task's milestones again in the middle of a run (`replan.rs`), when it is not the driving
     /// model (`with_planner`). Shared with the thread that asks it.
     pub(crate) planner: Option<Arc<dyn Model + Send + Sync>>,
@@ -198,7 +202,7 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(config: Config, model: Box<dyn Model + Send + Sync>) -> Self {
-        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
+        Agent { config, model: Arc::from(model), captcha: None, summarizer: None, escalation: None, stand_in: None, planner: None, decider: None, trace: None, sessions: Mutex::new(HashMap::new()) }
     }
 
     /// Has another model than the driving one plan the milestones again when a result says the plan may not hold: the
@@ -219,6 +223,13 @@ impl Agent {
     /// driving model goes on.
     pub fn with_escalation(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
         self.escalation = Some(Arc::from(model));
+        self
+    }
+
+    /// Wires in the model that takes a step the driving model failed (a request nothing answers, a reply that never fits), in
+    /// place of ending the run. One of another provider is worth most: a provider that is down takes all its models with it.
+    pub fn with_stand_in(mut self, model: Box<dyn Model + Send + Sync>) -> Self {
+        self.stand_in = Some(Arc::from(model));
         self
     }
 

@@ -1,6 +1,9 @@
 //! One run of one task: the task, the profile it acts as, the model's memory, and the run's state.
 
+mod failing;
 mod runtime;
+
+pub use failing::Failing;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -410,10 +413,10 @@ pub struct Session {
     /// The controls the map could read nothing from that the model was already shown a picture
     /// of, by identity: the model is told to look at one when it comes into view, and after the run acts on one.
     pub unreadable_seen: BTreeSet<String>,
-    /// How many checks of the screen in a row could not be made, and the step before which none is made again
-    /// (`Session::checker_failed`).
-    pub checker_failures: u32,
-    pub checks_rest_until: u32,
+    /// How the checks of the screen and the driving model have been failing: the checks rest for it, and the driving model does
+    /// while another stands in for it (`Agent::with_stand_in`).
+    pub checker: Failing,
+    pub driver: Failing,
     /// The window as the last look saw it, to check the pictures sent mid-batch against.
     pub viewport: Viewport,
     /// Counts the plans the model has made, and what the current one fills in, by zone, for the

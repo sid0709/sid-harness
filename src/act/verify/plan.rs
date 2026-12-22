@@ -10,7 +10,7 @@ impl Agent {
     /// Whether this run's screen is checked between batches: a checker is wired in, and its checks do not rest after
     /// one that could not be made (`Session::checker_failed`).
     pub(crate) fn checks_on(&self, s: &Session) -> bool {
-        self.checks_available() && s.step >= s.checks_rest_until
+        self.checks_available() && !s.checker.rests(s.step)
     }
 
     /// Stores a new plan and returns the first batch to send. A batch the model put no check on
@@ -285,7 +285,7 @@ impl Agent {
                 }
             };
             pictured = seen;
-            s.checker_failures = 0;
+            s.checker.answered();
             s.usage.add(verdicts.usage);
             let outcome = judge(verdict, &self.config.checkpoint, s.load_waits);
             s.last_check = Some(CheckTrace {

@@ -22,7 +22,7 @@ impl Agent {
         {
             match counted(s, decider.as_ref(), decision.clone(), what) {
                 Ok(verdicts) => {
-                    s.checker_failures = 0;
+                    s.checker.answered();
                     return Ok(verdicts);
                 }
                 Err(error) => {
@@ -31,7 +31,7 @@ impl Agent {
                 }
             }
         }
-        let driving = self.logged(s, Arc::new(Spoken::new(Box::new(Arc::clone(&self.model)))));
+        let driving = self.logged(s, Arc::new(Spoken::new(Box::new(self.answering(s)))));
         counted(s, driving.as_ref(), decision, what)
     }
 }

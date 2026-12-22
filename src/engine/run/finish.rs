@@ -1,3 +1,4 @@
+use super::planners::{Failure, Planner};
 use super::*;
 
 impl Agent {
@@ -142,17 +143,27 @@ impl Agent {
         let schema = model::reply_schema_full(s.task.survey, checks, dom, hybrid, &s.profile.vault, s.task.tabs, !s.task.milestones.is_empty(), !s.task.skills.is_empty());
         let history_tokens = s.memory.budget_used(system.len() / 4);
         let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
-        match recover::ask(self.model.as_ref(), messages, REPLY_SCHEMA_NAME, schema) {
-            Ok(answer) => {
-                s.usage.add(answer.usage);
-                let said = answer.reply.answer.as_deref().map(lookup::tidy).filter(|said| !said.is_empty());
-                (said, driving(&answer.calls))
+        // The models are asked in the order of a step: the last word is not lost to a driving model that is down.
+        let mut made = Vec::new();
+        for planner in self.planners(s, false) {
+            let answer = recover::ask(self.planner_model(planner), messages.clone(), REPLY_SCHEMA_NAME, schema.clone());
+            if planner == Planner::Driving {
+                self.driver_told(s, answer.is_ok());
             }
-            Err(recover::AskError::Model { calls, .. }) => (None, driving(&calls)),
-            Err(recover::AskError::Reply { usage, calls, .. }) => {
-                s.usage.add(usage);
-                (None, driving(&calls))
+            match answer {
+                Ok(answer) => {
+                    s.usage.add(answer.usage);
+                    made.extend(driving(&answer.calls));
+                    let said = answer.reply.answer.as_deref().map(lookup::tidy).filter(|said| !said.is_empty());
+                    return (said, made);
+                }
+                Err(error) => {
+                    let (_, usage, calls) = Failure::of(error);
+                    s.usage.add(usage);
+                    made.extend(driving(&calls));
+                }
             }
         }
+        (None, made)
     }
 }

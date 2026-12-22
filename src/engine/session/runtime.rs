@@ -1,8 +1,5 @@
 use super::*;
 
-/// How many times the rest of the checks after a failure doubles, at most (`Session::checker_failed`): 32 steps.
-const MAX_REST_DOUBLINGS: u32 = 5;
-
 impl Session {
     pub fn new(task: Task, profile: Profile) -> Self {
         let step_limit = task.persistence.max_steps;
@@ -158,8 +155,8 @@ impl Session {
             proof_needed: false,
             resumed_unchecked: false,
             unreadable_seen: BTreeSet::new(),
-            checker_failures: 0,
-            checks_rest_until: 0,
+            checker: Failing::default(),
+            driver: Failing::default(),
             viewport: Viewport::default(),
             plan_gen: 0,
             sent_actions: Vec::new(),
@@ -200,12 +197,10 @@ impl Session {
         self.finished = false;
     }
 
-    /// A check of the screen could not be made: the checks rest until the run is two steps on, twice as many at each failure in a
-    /// row. A checker that is down is not waited for at every batch, and one that answers again is asked again: a single failure
-    /// used to end the checks for the rest of the run, its "done" unread with them.
+    /// A check of the screen could not be made: the checks rest, from the first failure on (`Failing`). A single failure used to
+    /// end them for the rest of the run, its "done" unread with them.
     pub(crate) fn checker_failed(&mut self) {
-        self.checker_failures += 1;
-        self.checks_rest_until = self.step + 2u32.pow(self.checker_failures.min(MAX_REST_DOUBLINGS));
+        self.checker.failed(self.step, 0);
     }
 
     /// Whether the run has used its steps.
