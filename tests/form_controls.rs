@@ -164,3 +164,37 @@ fn a_disabled_button_is_told_as_disabled_and_not_as_covered() {
     assert!(results[0].ok, "{results:?}");
     node(&look(&mut browser), "text", "The code is missing.");
 }
+
+/// A box, a choice and a file control that a page hides to draw its own are on the map where the page shows them, and a click by
+/// their number works them through what stands for them, past a link in the label. A plain box covered by its own label too.
+#[test]
+fn a_control_the_page_hides_to_draw_its_own_is_on_the_map_and_takes_a_click() {
+    let mut browser = browser(
+        r##"<style>
+            label { display: block; margin: 12px; } .gone { display: none; } .clear { opacity: 0; position: absolute; }
+            .tiny { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); overflow: hidden; } .drawn { display: inline-block; width: 20px; height: 20px; border: 1px solid; }
+            .over { position: relative; width: 300px; } .over span { position: absolute; inset: 0; }
+        </style>
+        <label><input type="checkbox" class="gone"><i class="drawn"></i> <a href="#terms">The terms</a> are fine with me</label>
+        <label><input type="radio" name="size" class="tiny"><i class="drawn"></i> Small</label>
+        <label><input type="radio" name="size" class="clear"><i class="drawn"></i> Large</label>
+        <label class="over"><input type="checkbox"><span>Send me news</span></label>
+        <label for="cv">Choose a file</label><input id="cv" type="file" class="gone">
+        <button aria-pressed="true" type="button">Bold</button>
+        <input type="checkbox" class="gone" aria-label="Kept out of sight">"##,
+    );
+    for (role, name) in [("checkbox", "The terms are fine with me"), ("radio", "Small"), ("radio", "Large"), ("checkbox", "Send me news")] {
+        let seen = look(&mut browser);
+        let control = node(&seen, role, name);
+        assert!(!control.states.iter().any(|state| state == "checked"), "{control:?}");
+        let results = browser.act(&[click(control)]).unwrap();
+        assert!(results[0].ok, "{name}: {results:?}");
+        let seen = look(&mut browser);
+        assert!(node(&seen, role, name).states.iter().any(|state| state == "checked"), "{name}: {:?}", node(&seen, role, name));
+        assert!(!seen.url.ends_with("#terms"), "the link in the label was clicked");
+    }
+    let seen = look(&mut browser);
+    assert_eq!(node(&seen, "button", "Choose a file").kind, "file");
+    assert!(node(&seen, "button", "Bold").states.iter().any(|state| state == "pressed"));
+    assert!(!seen.page.unwrap().nodes.iter().any(|node| node.name == "Kept out of sight"));
+}

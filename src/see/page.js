@@ -25,7 +25,11 @@
         const root = el.getRootNode();
         const refs = (el.getAttribute("aria-labelledby") || "").split(/\s+/)
             .map(id => root.getElementById?.(id)?.textContent).filter(Boolean).join(" ");
-        const labels = Array.from(el.labels || [], item => item.innerText || item.textContent).join(" ");
+        // A label drawn around its list holds the words of every option too, which are not the list's name.
+        const labels = Array.from(el.labels || [], item => {
+            const inner = tag(el) === "select" && item.contains(el) ? el.innerText : "";
+            return (item.innerText || item.textContent).replace(inner, " ");
+        }).join(" ");
         const inputButton = tag(el) === "input" && ["submit", "reset", "button"].includes(el.type);
         return clean(refs || el.getAttribute("aria-label") || labels || el.getAttribute("alt")
             || (inputButton ? el.value : "") || el.innerText || el.getAttribute("placeholder")
@@ -60,6 +64,11 @@
         }
         return el && !["html", "body"].includes(tag(el)) ? el : null;
     };
+    // What shows of a box or a file input: itself, or its label where the page hides it to draw one of its own. Nothing for the rest.
+    const shownFor = el => tag(el) === "input" && ["checkbox", "radio", "file"].includes(el.type) && [el, ...el.labels || []].find(node => {
+        const b = box(node);
+        return b.w > 4 && b.h > 4 && b.x + scrollX + b.w > 0 && node.ownerDocument.defaultView.getComputedStyle(node).visibility === "visible";
+    });
     const editable = el => !!el && (el.isContentEditable || tag(el) === "iframe"
         || tag(el) === "textarea" && !el.readOnly && !el.disabled
         || tag(el) === "input" && !el.readOnly && !el.disabled
@@ -280,47 +289,54 @@
         }
         const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
         if (!el) return null;
-        const viewportBox = () => {
-            const b = box(el);
+        const viewportBox = shown => {
+            const b = box(shown);
             return {
                 left: Math.max(0, b.x), top: Math.max(0, b.y),
                 right: Math.min(innerWidth, b.x + b.w), bottom: Math.min(innerHeight, b.y + b.h),
             };
         };
         const visible = ({left, top, right, bottom}) => left < right && top < bottom;
-        let area = viewportBox();
-        if (reveal && !visible(area)) {
-            el.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
-            area = viewportBox();
-        }
         const identity = {role: role(el), name: label(el)};
-        if (!visible(area)) return identity;
-
-        // Validate the hit in the element's own root and in each enclosing frame or shadow root.
-        const layers = [];
-        for (let current = el; current;) {
-            const root = current.getRootNode();
-            const rect = current.getBoundingClientRect(), offset = box(current);
-            layers.push({ current, root, dx: rect.x - offset.x, dy: rect.y - offset.y });
-            if (root === document) break;
-            current = root.host || root.defaultView?.frameElement;
-            if (!current) return identity;
-        }
+        // A click on its label works a control as one on itself does, but for a link or another control inside the label.
+        const labels = Array.from(el.labels || []);
+        const reaches = hit => el.contains(hit)
+            || labels.some(item => item.contains(hit)) && [null, el].includes(hit.closest("a[href], button, input, select, textarea"));
         // A disabled control takes no click, wherever it is hit. One only marked as disabled may answer a click that reaches it.
         const off = marks => el.matches(marks) ? {disabled: true} : {};
-        const {left, top, right, bottom} = area;
-        // A sticky header can cover the center without covering the whole target.
-        for (const [across, down] of [[.5, .5], [.5, .85], [.5, .15], [.15, .5], [.85, .5],
-            [.15, .85], [.85, .85], [.15, .15], [.85, .15]]) {
-            const x = left + (right - left) * across, y = top + (bottom - top) * down;
-            if (layers.every(({current, root, dx, dy}) => {
-                const hit = root.elementFromPoint?.(x + dx, y + dy);
-                return hit && current.contains(hit);
-            })) {
-                return {...identity, x, y, ...off(":disabled")};
+        let seen = false;
+        search: for (const shown of [el, ...labels]) {
+            let area = viewportBox(shown);
+            if (reveal && !visible(area)) {
+                shown.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
+                area = viewportBox(shown);
+            }
+            if (!visible(area)) continue;
+            // Validate the hit in the element's own root and in each enclosing frame or shadow root.
+            const layers = [];
+            for (let current = shown; current;) {
+                const root = current.getRootNode();
+                const rect = current.getBoundingClientRect(), offset = box(current);
+                layers.push({ current, root, dx: rect.x - offset.x, dy: rect.y - offset.y });
+                if (root === document) break;
+                current = root.host || root.defaultView?.frameElement;
+                if (!current) continue search;
+            }
+            seen = true;
+            const {left, top, right, bottom} = area;
+            // A sticky header can cover the center without covering the whole target.
+            for (const [across, down] of [[.5, .5], [.5, .85], [.5, .15], [.15, .5], [.85, .5],
+                [.15, .85], [.85, .85], [.15, .15], [.85, .15]]) {
+                const x = left + (right - left) * across, y = top + (bottom - top) * down;
+                if (layers.every(({current, root, dx, dy}) => {
+                    const hit = root.elementFromPoint?.(x + dx, y + dy);
+                    return hit && (current === shown ? reaches(hit) : current.contains(hit));
+                })) {
+                    return {...identity, x, y, ...off(":disabled")};
+                }
             }
         }
-        return {...identity, covered: true, href: linkDestination(el), ...off(":disabled,[aria-disabled=true]")};
+        return seen ? {...identity, covered: true, href: linkDestination(el), ...off(":disabled,[aria-disabled=true]")} : identity;
     }
     // Where a node is on the screen, in view or not: a text, which has no box of its own, by the lines it is written in.
     if (operation === "box") {
@@ -407,9 +423,10 @@
         if (el === globalThis.sidCursor || ["style", "script", "noscript", "template"].includes(tag(el))
             || el.getAttribute("aria-hidden") === "true" || el.inert) return;
         const style = el.ownerDocument.defaultView.getComputedStyle(el);
-        if (style.display === "none" || style.visibility !== "visible" || style.opacity === "0") return;
+        const shown = shownFor(el);
+        if (!shown && (style.display === "none" || style.visibility !== "visible" || style.opacity === "0")) return;
         let semantic = role(el);
-        const b = box(el);
+        const b = box(shown || el);
         const pane = /auto|scroll/.test(style.overflowY) && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 8;
         if (!semantic && pane && el !== el.ownerDocument.scrollingElement) semantic = "pane";
         if (semantic && b.w && b.h) {
@@ -418,13 +435,14 @@
             if (el === focused) states.push("focused");
             if (el.matches(":disabled,[aria-disabled=true]")) states.push("disabled");
             if (el.required || el.getAttribute("aria-required") === "true") states.push("required");
-            for (const state of ["checked", "selected", "expanded", "invalid", "readonly"]) {
+            for (const state of ["checked", "selected", "pressed", "expanded", "invalid", "readonly"]) {
                 if (el[state] === true || el.getAttribute("aria-" + state) === "true") states.push(state);
             }
             const kind = tag(el) === "input" ? el.type : "";
             const fieldValue = value(el);
             add(el, name, semantic, b, depth, frame, {
                 states, value: fieldValue, kind,
+                ...(kind === "file" ? {takes: clean([el.accept, el.multiple ? "several files" : ""].filter(Boolean).join(", ")).slice(0, 160)} : {}),
                 href: tag(el) === "a" && /^https?:/.test(el.href) ? el.href : "",
                 ...(pane ? {scroll: {top: el.scrollTop, view: el.clientHeight, height: el.scrollHeight, label: clean(el.getAttribute("aria-label"))}} : {}),
                 ...frames("sealed", el, {tag}),
@@ -437,7 +455,8 @@
             }
             if (tag(el) === "select") {
                 for (const option of Array.from(el.options).slice(0, 60)) {
-                    add(option, clean(option.label), "option", {x: b.x, y: b.y, w: 0, h: 0}, depth + 1, frame,
+                    const own = box(option);
+                    add(option, clean(option.label), "option", own.w && own.h ? own : {x: b.x, y: b.y, w: 0, h: 0}, depth + 1, frame,
                         {states: option.selected ? ["selected"] : []});
                 }
             }
@@ -446,7 +465,7 @@
             const body = el.contentDocument?.body;
             if (body) walk(body, depth + 1, ++frameCount);
         }
-        const children = el.shadowRoot?.childNodes || (tag(el) === "slot" && el.assignedNodes().length
+        const children = tag(el) === "select" ? [] : el.shadowRoot?.childNodes || (tag(el) === "slot" && el.assignedNodes().length
             ? el.assignedNodes() : el.childNodes);
         const labeled = semantic && !["pane", "region", "group", "form", "main", "navigation"].includes(semantic);
         for (const child of children) walk(child, depth + (semantic ? 1 : 0), frame, inControl || labeled);

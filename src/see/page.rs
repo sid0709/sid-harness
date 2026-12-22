@@ -133,6 +133,9 @@ pub struct PageNode {
     /// An input's type when it is not plain text (`email`, `search`, `file`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
+    /// What a control that takes files says it takes, as the page wrote it (`.pdf,.docx`), and whether it takes several.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub takes: String,
     /// Readable class tokens, only on a node with no name of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hint: String,
@@ -328,6 +331,9 @@ impl PageNode {
         }
         if !self.kind.is_empty() {
             parts.push(format!("type={}", self.kind));
+        }
+        if !self.takes.is_empty() {
+            parts.push(format!("takes {}", self.takes));
         }
         if !self.value.is_empty() {
             parts.push(format!("value=\"{}\"", self.value));
