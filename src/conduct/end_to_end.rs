@@ -4,6 +4,7 @@
 
 mod files;
 mod missions;
+mod programs;
 mod side_by_side;
 
 use std::{

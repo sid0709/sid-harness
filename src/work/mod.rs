@@ -4,10 +4,12 @@
 //! person. The folder belongs to the chat, so a later request finds what an earlier one made; the runs of one request that
 //! work at the same time share it.
 
+pub mod code;
 mod convert;
 mod copy;
 mod given;
 mod kind;
+mod lent;
 mod markup;
 mod media;
 mod names;
@@ -45,7 +47,7 @@ pub(crate) const WORKERS: &str = "workers";
 /// Whether a tool is one of the run's own, which work on the chat's files and in the run's own tabs: no app, no way in to a site,
 /// and nothing anybody is asked to allow for being called.
 pub(crate) fn own(tool: &Tool) -> bool {
-    tool.id == tool::TOOL_ID || tool.id == WORKERS
+    [tool::TOOL_ID, code::TOOL_ID, WORKERS].contains(&tool.id.as_str())
 }
 
 /// What the run's own tools give, a line each, for whoever plans the request before the run begins.
@@ -56,6 +58,9 @@ pub(crate) fn abilities(tools: &[Tool]) -> String {
         ),
         WORKERS => Some(
             "- It works on several independent parts of a task at the same time, each in a tab of its own. When the same work is to be done for each of several things, or several works do not need each other's results, the approach says to find out first what each part needs, then to give all of them out at once, never one after another.",
+        ),
+        code::TOOL_ID => Some(
+            "- It writes programs and runs them on those files: it works out figures over many rows, merges, converts and changes documents and tables, draws charts, and checks what it made.",
         ),
         _ => None,
     };
@@ -274,7 +279,7 @@ impl Workspace {
         let mut on_disk = Vec::new();
         // A part looks for its own: what another one's program is writing is that one's to find.
         let own = self.part.as_ref().map_or("", |part| part.own());
-        names::walk(&self.shelf.folder.join(own), own, &mut on_disk);
+        names::walk(&self.shelf.folder.join(own), own, &mut on_disk, &mut Vec::new());
         let before = files.len();
         files.retain(|file| !file.name.starts_with(own) || on_disk.contains(&file.name));
         let gone = files.len() < before;
@@ -324,13 +329,20 @@ impl Workspace {
     }
 
     fn enter_as(&self, files: &mut Vec<WorkFile>, name: &str, kind: FileKind, origin: Origin, note: String) -> Result<WorkFile, String> {
-        let (bytes, changed) = stamp(&self.shelf.folder.join(name)).ok_or_else(|| format!("{name} is not there."))?;
+        let mut file = self.as_it_is(name, kind, origin, &note)?;
         let old = files.iter().position(|file| names::same(&file.name, name)).map(|at| files.remove(at));
-        let note = if note.trim().is_empty() { old.map(|file| file.note).unwrap_or_default() } else { one_line(&note) };
-        let file = WorkFile { name: name.to_owned(), media: kind.media.into(), called: kind.called.into(), bytes, origin, note, changed };
+        if file.note.is_empty() {
+            file.note = old.map(|file| file.note).unwrap_or_default();
+        }
         files.push(file.clone());
         self.keep(files);
         Ok(file)
+    }
+
+    /// The file of this name as the disk has it now.
+    fn as_it_is(&self, name: &str, kind: FileKind, origin: Origin, note: &str) -> Result<WorkFile, String> {
+        let (bytes, changed) = stamp(&self.shelf.folder.join(name)).ok_or_else(|| format!("{name} is not there."))?;
+        Ok(WorkFile { name: name.to_owned(), media: kind.media.into(), called: kind.called.into(), bytes, origin, note: one_line(note), changed })
     }
 
     /// Keeps the list. It is made again from the folder when it cannot be read, so a list that could not be kept costs the

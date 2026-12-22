@@ -54,7 +54,7 @@ fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Re
     let chat = job.chat.clone();
     let told = chat.render();
     // Work on the chat's files reaches nothing outside them, so nobody needs to be there to allow it.
-    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), &folder);
+    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), &folder, &lines.cancelled);
     let mut task = job.options.task_unattended(&job.goal, &unattended);
     task.tools.extend(bench.catalog());
     let reading =

@@ -23,7 +23,8 @@ pub struct Document {
 #[derive(Clone, Debug)]
 pub struct Program<'a> {
     pub source: &'a str,
-    /// The folder of the files, where it runs: what it reads and writes is there.
+    /// The folder where it runs, with a copy of every file of the chat, made for this program alone: what it reads and writes is
+    /// there. Once it has ended, nothing of it goes on, and whatever it left there can be read, moved and removed.
     pub folder: &'a Path,
     /// How long it may go on: a program that waits for what never comes would hold the run.
     pub wait: Duration,
@@ -43,9 +44,12 @@ pub struct Ran {
 pub enum End {
     #[default]
     Done,
+    /// It broke off. What it printed says why.
     Failed,
     /// It was stopped at the end of its time.
     TimedOut,
+    /// It was stopped with the run, by the person.
+    Stopped,
 }
 
 /// What a platform does.
@@ -90,6 +94,8 @@ pub trait Workshop: Send + Sync {
         Err(NOT_HERE.into())
     }
 
+    /// Runs a program. What it does may come from a page's words, so the platform holds it to its folder: no network, nothing of
+    /// the person's, no other program. An `Err` says why it could not be run at all.
     fn run(&self, _program: &Program<'_>) -> Result<Ran, String> {
         Err(NOT_HERE.into())
     }

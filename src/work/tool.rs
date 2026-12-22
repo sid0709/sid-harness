@@ -58,7 +58,7 @@ fn wanted(arguments: &Value) -> String {
 }
 
 /// The first of these fields that holds words. A model writes a number or a yes as words now and then, and the other way.
-fn said(arguments: &Value, names: &[&str]) -> Option<String> {
+pub(super) fn said(arguments: &Value, names: &[&str]) -> Option<String> {
     names.iter().find_map(|name| match arguments.get(name)? {
         Value::String(words) => Some(words.clone()),
         Value::Number(number) => Some(number.to_string()),

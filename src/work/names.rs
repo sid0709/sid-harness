@@ -39,7 +39,7 @@ fn shortened(part: &str) -> String {
     format!("{}{end}", part[..cut].trim_end())
 }
 
-fn whole_letters(name: &str) -> Cow<'_, str> {
+pub(super) fn whole_letters(name: &str) -> Cow<'_, str> {
     ComposingNormalizerBorrowed::new_nfc().normalize(name)
 }
 
@@ -88,22 +88,21 @@ pub(super) fn meant<'a>(files: &'a [WorkFile], name: &str) -> Option<&'a WorkFil
         .or_else(|| only(&|file| without_end(&last(file))))
 }
 
-/// The names of the files under `folder`, hidden ones and what a program keeps for itself left out.
-pub(super) fn walk(folder: &Path, within: &str, found: &mut Vec<String>) {
+/// The names of the files under `folder`, what a program keeps for itself left out. What is no file of the chat goes to `hidden`:
+/// a name that begins with a dot, and a link, which is not followed, for it may lead out of the folder.
+pub(super) fn walk(folder: &Path, within: &str, found: &mut Vec<String>, hidden: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let Ok(name) = entry.file_name().into_string() else { continue };
-        if name.starts_with('.') || name == "__pycache__" {
-            continue;
-        }
         let shown = format!("{within}{name}");
-        // A link is not followed: it may lead out of the folder.
         match entry.file_type() {
-            Ok(kind) if kind.is_dir() => walk(&entry.path(), &format!("{shown}/"), found),
+            _ if name == "__pycache__" => {}
+            _ if name.starts_with('.') => hidden.push(shown),
+            Ok(kind) if kind.is_dir() => walk(&entry.path(), &format!("{shown}/"), found, hidden),
             Ok(kind) if kind.is_file() => found.push(shown),
-            _ => {}
+            _ => hidden.push(shown),
         }
     }
 }

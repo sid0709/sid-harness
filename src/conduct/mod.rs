@@ -117,7 +117,7 @@ fn conduct_in(
 
     // What the person handed over with the request belongs to it: whoever reads the request reads of the files too.
     let attached = chat.take_attached();
-    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), folder);
+    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), folder, &lines.cancelled);
     let asked = with_files(&job.goal, &attached);
     let mut task = job
         .options
