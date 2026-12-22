@@ -3,8 +3,10 @@
 //! script, and the run's tabs. Moved from Sid's desktop browser (`browser/actions.rs`) as it was.
 
 mod form;
+mod point;
 mod port;
 use form::FieldStep;
+use point::COVERED;
 #[cfg(test)]
 mod tests;
 
@@ -21,8 +23,6 @@ use crate::{
     ports::{Browser, Error, ErrorKind},
     words::t,
 };
-
-const COVERED: &str = "The control is covered on the live page. Scroll to uncover it or use a different control.";
 
 impl Tab {
     pub(super) fn scroll(
@@ -81,47 +81,6 @@ impl Tab {
         } else {
             Err("The action is outside the current viewport.".into())
         }
-    }
-
-    pub(super) fn point(
-        &self,
-        action: &Action,
-        fallback: (f64, f64),
-    ) -> Result<(f64, f64), String> {
-        if let Some(target) = &action.target {
-            let point = self
-                .page
-                .script(PageId::Run, "target", json!([target.id, true]))?;
-            let role = point["role"].as_str().unwrap_or_default();
-            let name = point["name"].as_str().unwrap_or_default();
-            if role == target.role && (target.name.is_empty() || name == target.name) {
-                if let (Some(x), Some(y)) = (point["x"].as_f64(), point["y"].as_f64()) {
-                    return self.in_viewport(x, y);
-                }
-                if point["covered"].as_bool() == Some(true) {
-                    if role == "link"
-                        && !name.is_empty()
-                        && matches!(&action.kind, Kind::Click { modifiers, .. } if modifiers.is_empty())
-                        && !action.commits
-                        && action.commit == crate::action::Commit::None
-                        && let Some(href) = point["href"]
-                            .as_str()
-                            .filter(|href| href.len() <= 2048)
-                            .and_then(web_address)
-                    {
-                        return Err(format!(
-                            "The link is covered on the live page. Its verified destination is {href:?}. If the task only needs to read that page, open this address directly. Otherwise uncover the control first."
-                        ));
-                    }
-                    return Err(COVERED.into());
-                }
-            }
-            // "seen" entries come from a picture and have no live DOM node.
-            if target.role != "seen" {
-                return Err("The control moved, changed, or is covered.".into());
-            }
-        }
-        self.in_viewport(fallback.0, fallback.1)
     }
 
     pub(super) fn click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
