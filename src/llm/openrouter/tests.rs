@@ -22,6 +22,26 @@ fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
 }
 
 #[test]
+fn what_is_shown_goes_as_the_kind_its_data_says() {
+    let shown = |data: &str| {
+        let request = ModelRequest {
+            messages: vec![Message { role: Role::User, text: "what is it".into(), images: vec![data.into()], cache: false }],
+            schema_name: String::new(),
+            schema: Value::Null,
+        };
+        build_body("some/model", "", &request)["messages"][0]["content"][1].clone()
+    };
+    assert_eq!(shown("data:audio/mpeg;base64,AAA"), json!({"type": "input_audio", "input_audio": {"data": "AAA", "format": "mp3"}}));
+    assert_eq!(shown("data:audio/mp4;base64,AAA")["input_audio"]["format"], "m4a");
+    assert_eq!(shown("data:audio/wav;base64,AAA")["input_audio"]["format"], "wav");
+    assert_eq!(shown("data:video/mp4;base64,AAA"), json!({"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAA"}}));
+    assert_eq!(shown("data:application/pdf;base64,AAA"), json!({"type": "file", "file": {"filename": "document.pdf", "file_data": "data:application/pdf;base64,AAA"}}));
+    // A picture, as data or by its address.
+    assert_eq!(shown("data:image/jpeg;base64,AAA")["image_url"]["url"], "data:image/jpeg;base64,AAA");
+    assert_eq!(shown("https://example.com/a.png")["type"], "image_url");
+}
+
+#[test]
 fn claude_is_given_a_schema_with_many_unions_in_words_and_a_small_one_strictly() {
     let request = |schema: Value| ModelRequest {
         messages: vec![

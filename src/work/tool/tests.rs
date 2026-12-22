@@ -1,0 +1,189 @@
+use std::{path::Path, sync::Mutex};
+
+use serde_json::json;
+
+use super::*;
+use crate::{
+    ports::{Error, ErrorKind, ModelRequest, ModelResponse},
+    work::{Document, Offers, zip::pack},
+};
+
+/// A platform whose PDFs are the words of the page printed, after the sign of a PDF.
+struct Desk;
+
+fn drawing() -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(3, 2).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+impl Workshop for Desk {
+    fn offers(&self) -> Offers {
+        Offers { reads: true, draws: true, prints: true, writes: vec!["docx".into()], python: None }
+    }
+    fn read(&self, document: &Path) -> Result<Document, String> {
+        let words = String::from_utf8(std::fs::read(document).unwrap()).unwrap();
+        Ok(Document { words: words.trim_start_matches("%PDF-").to_owned(), pages: 1 })
+    }
+    fn draw(&self, _: &Path, page: usize) -> Result<Vec<u8>, String> {
+        if page == 1 { Ok(drawing()) } else { Err(format!("There is no page {page}.")) }
+    }
+    fn print(&self, page: &Path, pdf: &Path) -> Result<(), String> {
+        let words = crate::work::markup::words_of_html(&std::fs::read_to_string(page).unwrap());
+        std::fs::write(pdf, format!("%PDF-{words}")).map_err(|error| error.to_string())
+    }
+    fn rewrite(&self, from: &Path, to: &Path) -> Result<(), String> {
+        let words = crate::work::markup::words_of_html(&std::fs::read_to_string(from).unwrap());
+        let body: String = words.lines().map(|line| format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", crate::browse::markdown::escape(line))).collect();
+        std::fs::write(to, pack(&[("word/document.xml", format!("<w:document>{body}</w:document>").as_bytes())])).map_err(|error| error.to_string())
+    }
+}
+
+/// A model that sees and hears: it keeps what it was asked and shown.
+#[derive(Default)]
+struct Eyes(Mutex<Vec<(String, String)>>);
+
+impl Model for Eyes {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        let asked = request.messages.last().unwrap();
+        self.0.lock().unwrap().push((asked.text.clone(), asked.images[0].chars().take(24).collect()));
+        if asked.text.contains("silent") {
+            return Err(Error::new(ErrorKind::Server, "no answer"));
+        }
+        Ok(ModelResponse { content: "A cat on a chair.".into(), ..ModelResponse::default() })
+    }
+    fn name(&self) -> &str {
+        "eyes"
+    }
+}
+
+struct Bench {
+    _folder: tempfile::TempDir,
+    files: Workspace,
+    eyes: Eyes,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        Self { files: Workspace::open(folder.path().join("files")), _folder: folder, eyes: Eyes::default() }
+    }
+    fn call(&self, arguments: Value) -> String {
+        Files { workspace: &self.files, shop: &Desk, eyes: Some(&self.eyes) }.call(&arguments)
+    }
+    fn names(&self) -> Vec<String> {
+        self.files.files().into_iter().map(|file| file.name).collect()
+    }
+}
+
+#[test]
+fn a_document_is_written_corrected_converted_and_read_back() {
+    let bench = Bench::new();
+    let page = "<html><head><style>p{margin:0}</style></head><body><h1>Plan</h1><p>Start on Mnday.</p></body></html>";
+    assert_eq!(bench.call(json!({"do": "write", "file": "plan.html", "text": page, "note": "The plan"})), "Written: plan.html — web page, 100 bytes, made in this chat: The plan.");
+    assert_eq!(bench.call(json!({"do": "change", "file": "plan.html", "old": "Mnday", "new": "Monday"})), "Changed in 1 place: plan.html — web page, 101 bytes, made in this chat: The plan.");
+    let made = bench.call(json!({"do": "convert", "file": "plan.html", "to": "pdf"}));
+    assert_eq!(made, "Made: plan.pdf — PDF, 28 bytes, made in this chat: made from plan.html. It has 1 page. Read back, it says:\n# Plan\nStart on Monday.");
+    let word = bench.call(json!({"do": "convert", "file": "plan", "to": "for Ada/plan.docx"}));
+    assert!(word.starts_with("Not done: There is no one file \"plan\". The files: plan.html, plan.pdf."), "{word}");
+    let word = bench.call(json!({"do": "convert", "file": "plan.html", "to": "for Ada/plan.docx"}));
+    assert!(word.contains("for Ada/plan.docx — Word document") && word.ends_with("# Plan\nStart on Monday."), "{word}");
+    assert_eq!(bench.names(), ["plan.html", "plan.pdf", "for Ada/plan.docx"]);
+    assert!(std::fs::read_dir(bench.files.folder()).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with(".plan")), "no page of a step in the middle is left");
+}
+
+#[test]
+fn a_long_file_is_read_by_parts_or_whole_and_its_words_are_found() {
+    let bench = Bench::new();
+    let words: String = (0..5_000).map(|number| format!("line {number}\n")).collect();
+    let whole = words.chars().count();
+    bench.files.write("long.txt", words.as_bytes(), Origin::Given, "").unwrap();
+    let first = bench.call(json!({"do": "read", "file": "long.txt"}));
+    assert!(first.starts_with(&format!("long.txt (text, {whole} characters), characters 0 to {PART}:\nline 0\n")));
+    assert!(first.ends_with(&format!("[It goes on: read on with from: {PART}, or give all: true.]")));
+    let last = bench.call(json!({"do": "read", "file": "long.txt", "from": (whole - 10).to_string()}));
+    assert_eq!(last, format!("long.txt (text, {whole} characters), from character {} to its end:\nline 4999\n", whole - 10));
+    let all = bench.call(json!({"do": "read", "file": "long.txt", "all": "true"}));
+    assert_eq!(all, format!("long.txt (text, {whole} characters):\n{words}"));
+    assert!(bench.call(json!({"do": "read", "file": "long.txt", "from": 9_999_999})).starts_with("Not done: "));
+    let found = bench.call(json!({"do": "find", "words": "LINE 4321"}));
+    let at = words.find("line 4321").unwrap();
+    assert!(found.starts_with(&format!("long.txt at character {at}: ")), "{found}");
+    let many = bench.call(json!({"do": "find", "words": "line 1", "file": "long.txt"}));
+    assert!(many.ends_with(&format!("\nThese are the first {PLACES} of 1111 places.")), "{}", &many[many.len() - 80..]);
+    assert_eq!(bench.call(json!({"do": "find", "words": "nothing"})), "\"nothing\" stands nowhere in them.");
+}
+
+#[test]
+fn a_picture_a_recording_and_a_scan_are_asked_about_and_reading_one_writes_down_what_it_says() {
+    let bench = Bench::new();
+    bench.files.write("cat.png", &drawing(), Origin::Given, "").unwrap();
+    bench.files.write("memo.mp3", b"ID3\x03 words", Origin::Given, "").unwrap();
+    bench.files.write("scan.pdf", b"%PDF-", Origin::Given, "").unwrap();
+    bench.files.write("page.html", b"<html><p>Hello</p></html>", Origin::Made, "").unwrap();
+    assert_eq!(bench.call(json!({"do": "ask", "file": "cat.png", "question": "What is it?"})), "Of cat.png: A cat on a chair.");
+    assert_eq!(bench.call(json!({"do": "read", "file": "memo.mp3"})), "memo.mp3 (MP3 sound, 17 characters):\nA cat on a chair.");
+    assert_eq!(bench.call(json!({"do": "read", "file": "scan.pdf"})), "scan.pdf (PDF, 1 pages, 17 characters):\nA cat on a chair.");
+    bench.call(json!({"do": "ask", "file": "page.html", "question": "Is it one page?"}));
+    assert!(bench.call(json!({"do": "ask", "file": "page.html", "question": "?", "page": 2})).contains("There is no page 2."));
+    assert!(bench.call(json!({"do": "ask", "file": "cat.png", "question": "silent"})).starts_with("Not done: The model that looks at files gave no answer"));
+    let asked = bench.eyes.0.lock().unwrap();
+    let shown: Vec<&str> = asked.iter().map(|(_, shown)| shown.split(';').next().unwrap()).collect();
+    assert_eq!(shown, ["data:image/png", "data:audio/mpeg", "data:application/pdf", "data:image/png", "data:image/png"], "a page of a document is shown as it looks");
+    assert!(asked[1].0.contains(media::WRITE_DOWN));
+    assert_eq!(bench.names().len(), 4, "looking at a page leaves no file");
+}
+
+#[test]
+fn a_table_becomes_a_workbook_and_a_workbook_a_table() {
+    let bench = Bench::new();
+    bench.call(json!({"do": "write", "file": "costs.csv", "text": "Item,Price\n\"Tea, green\",3.5\n"}));
+    let made = bench.call(json!({"do": "convert", "file": "costs.csv", "to": "costs.xlsx"}));
+    assert!(made.contains("costs.xlsx — Excel file") && made.ends_with("1: Item | Price\n2: Tea, green | 3.5"), "{made}");
+    let back = bench.call(json!({"do": "convert", "file": "costs.xlsx", "to": "back.csv"}));
+    assert!(back.ends_with("Read back, it says:\nItem,Price\n\"Tea, green\",3.5\n"), "{back}");
+    let printed = bench.call(json!({"do": "convert", "file": "costs.xlsx", "to": "costs.pdf"}));
+    assert!(printed.ends_with("Item | Price\nTea, green | 3.5"), "{printed}");
+    bench.call(json!({"do": "write", "file": "notes.md", "text": "# One\n\n- two\n"}));
+    let page = bench.call(json!({"do": "convert", "file": "notes.md", "to": "html"}));
+    assert!(page.contains("notes.html — web page") && page.ends_with("# One\n- two"), "{page}");
+    let picture = bench.call(json!({"do": "convert", "file": "notes.md", "to": "notes.jpg"}));
+    assert!(picture.starts_with("Made: notes.jpg — JPEG picture"), "{picture}");
+}
+
+#[test]
+fn what_cannot_be_done_is_said_with_what_can_be() {
+    let bench = Bench::new();
+    assert_eq!(bench.call(json!({"do": "read", "file": "a.txt"})), "Not done: There is no one file \"a.txt\". There are no files yet.");
+    assert_eq!(bench.call(json!({"do": "list"})), "There are no files yet.");
+    assert!(bench.call(json!({"do": "fly"})).starts_with("Not done: \"fly\" is nothing this tool does."));
+    assert!(bench.call(json!({"do": "write", "file": "cv.pdf", "text": "x"})).contains("convert that to cv.pdf"));
+    assert!(bench.call(json!({"do": "write", "file": "../x.txt", "text": "x"})).contains("goes out of the folder"));
+    bench.call(json!({"do": "write", "file": "a.txt", "text": "one one"}));
+    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "a.key"})).contains("Files are made here as: pdf, docx, html, txt, csv, xlsx, png, jpg."));
+    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "something nice"})).contains("does not say what kind"));
+    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "b.txt"})).contains("a.txt is text already"));
+    assert!(bench.call(json!({"do": "change", "file": "a.txt", "old": "one", "new": "two"})).contains("2 times"));
+    assert!(bench.call(json!({"do": "change", "file": "a.txt", "old": "three", "new": "two"})).contains("does not stand in"));
+    assert_eq!(bench.call(json!({"do": "change", "file": "a.txt", "old": "one", "new": "", "every": true})), "Changed in 2 places: a.txt — text, 1 bytes, made in this chat.");
+    assert_eq!(bench.call(json!({"do": "write", "file": "a.txt", "text": "more", "add": true})), "Written: a.txt — text, 5 bytes, made in this chat.");
+}
+
+#[test]
+fn an_archive_is_listed_and_unpacked_and_no_file_of_it_gets_out_of_the_folder() {
+    let bench = Bench::new();
+    bench.files.write("all.zip", &pack(&[("in/a.txt", b"one"), ("../../out.txt", b"two")]), Origin::Given, "").unwrap();
+    assert_eq!(bench.call(json!({"do": "read", "file": "all.zip"})), "all.zip (zip archive, 43 characters):\nin/a.txt — 3 bytes\n../../out.txt — 3 bytes\n");
+    let unpacked = bench.call(json!({"do": "unpack", "file": "all.zip"}));
+    assert!(unpacked.starts_with("Unpacked:\nall/in/a.txt — text, 3 bytes") && unpacked.contains("Not unpacked:\n../../out.txt: "), "{unpacked}");
+    assert_eq!(bench.names(), ["all.zip", "all/in/a.txt"]);
+}
+
+#[test]
+fn the_run_is_told_of_what_the_platform_does_and_of_nothing_else() {
+    let full = tool(&Desk, true).description;
+    assert!(full.contains("Files are made here as: pdf, docx, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
+    let bare = tool(&crate::work::Nothing, false).description;
+    assert!(!bare.contains("pdf, ") && !bare.contains("ask: file") && !bare.contains("ask how it looks"), "{bare}");
+    assert!(changes(&json!({"do": "Write"})) && !changes(&json!({"do": "read"})));
+}

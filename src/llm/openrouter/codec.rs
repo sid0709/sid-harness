@@ -57,9 +57,7 @@ pub fn build_body(model: &str, reasoning: &str, request: &ModelRequest) -> Value
                 text.as_object_mut().unwrap().insert("cache_control".into(), json!({"type": CACHE_EPHEMERAL}));
             }
             let mut parts = vec![text];
-            for image in &message.images {
-                parts.push(json!({"type": "image_url", "image_url": {"url": image}}));
-            }
+            parts.extend(message.images.iter().map(|shown| part_of(shown)));
             json!({"role": role, "content": parts})
         })
         .collect();
@@ -77,6 +75,25 @@ pub fn build_body(model: &str, reasoning: &str, request: &ModelRequest) -> Value
         out.insert("reasoning".into(), json!({"effort": reasoning}));
     }
     Value::Object(out)
+}
+
+/// What is shown with a message, as the API takes it: a picture, or by the kind its data URL names, a recording, a video or
+/// a document (the `files` tool asks about those, `work::media`).
+fn part_of(shown: &str) -> Value {
+    let named = shown.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,"));
+    match named {
+        Some((media, data)) if media.starts_with("audio/") => {
+            let format = match &media["audio/".len()..] {
+                "mpeg" => "mp3",
+                "mp4" => "m4a",
+                other => other,
+            };
+            json!({"type": "input_audio", "input_audio": {"data": data, "format": format}})
+        }
+        Some((media, _)) if media.starts_with("video/") => json!({"type": "video_url", "video_url": {"url": shown}}),
+        Some(("application/pdf", _)) => json!({"type": "file", "file": {"filename": "document.pdf", "file_data": shown}}),
+        _ => json!({"type": "image_url", "image_url": {"url": shown}}),
+    }
 }
 
 /// The body for OpenAI's own chat API: the same messages and schema, without what only OpenRouter

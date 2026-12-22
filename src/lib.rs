@@ -31,6 +31,7 @@ pub mod see;
 pub mod skillset;
 pub mod start;
 pub mod words;
+pub mod work;
 #[cfg(test)]
 pub(crate) mod testing;
 
