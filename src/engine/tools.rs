@@ -5,6 +5,7 @@ use crate::resource::{ResourceEvent, ResourceKind, ResourceStatus};
 use crate::run::{Agent, Question, Status, Step, StepError};
 use crate::session::Session;
 
+mod arguments;
 mod catalog;
 pub mod clock;
 pub(crate) mod health;
@@ -125,9 +126,8 @@ impl Session {
             .find(|tool| tool.id == choice.id)
             .cloned();
         let arguments = (choice.arguments_json.len() <= MAX_ARGUMENT_BYTES)
-            .then(|| serde_json::from_str::<Value>(&choice.arguments_json).ok())
-            .flatten()
-            .filter(Value::is_object);
+            .then(|| arguments::object(&choice.arguments_json))
+            .flatten();
         let (Some(tool), Some(arguments)) = (tool, arguments) else {
             self.notes.push(
                 "Tool request rejected. Pick a catalog ID and supply a JSON object of arguments."
