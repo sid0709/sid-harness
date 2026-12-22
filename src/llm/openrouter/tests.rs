@@ -270,3 +270,66 @@ fn a_refusal_for_the_length_of_the_prompt_is_a_context_window_error_and_other_re
     assert_eq!(status_error(429, "Too many tokens per minute").kind, ErrorKind::RateLimited);
     assert_eq!(status_error(502, "prompt is too long").kind, ErrorKind::Server);
 }
+
+/// Keeps the body of every request; the first `slow` of them answer only after a while.
+struct Bodies {
+    sent: Arc<std::sync::Mutex<Vec<Value>>>,
+    slow: usize,
+}
+
+impl Transport for Bodies {
+    fn post(&self, _url: &str, _bearer: &str, body: &[u8]) -> Result<HttpResponse, Error> {
+        let count = {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push(serde_json::from_slice(body).unwrap());
+            sent.len()
+        };
+        if count <= self.slow {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let content = json!({"choices": [{"message": {"content": "{}"}, "delta": {"content": "{}"}}]});
+        let line = if serde_json::from_slice::<Value>(body).unwrap()["stream"] == true { format!("data: {content}") } else { content.to_string() };
+        Ok(HttpResponse { status: 200, body: line, retry_after: None })
+    }
+}
+
+/// The `session_id` of each request of two whole calls and a streamed one, made by one client of `base_url`.
+fn sessions(base_url: &str, made: impl Fn(OpenRouter) -> OpenRouter, slow: usize) -> Vec<Option<String>> {
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let client = made(OpenRouter::new("key", "some/model", base_url, "", Box::new(Bodies { sent: sent.clone(), slow })));
+    let request = || ModelRequest { schema: Value::Null, ..Default::default() };
+    client.complete(request()).unwrap();
+    client.complete(request()).unwrap();
+    client.complete_streaming(request(), &mut |_| {}).unwrap();
+    let sent = sent.lock().unwrap();
+    sent.iter().map(|body: &Value| body.get("session_id").map(|id| id.as_str().unwrap().to_string())).collect()
+}
+
+/// OpenRouter sends the calls that name one session to one provider, whose cache then holds the prompt of the call before.
+#[test]
+fn the_calls_of_one_client_name_one_random_session_at_openrouter() {
+    let ours = sessions("https://openrouter.ai/api/v1", |client| client, 0);
+    let first = ours[0].clone().unwrap();
+    assert_eq!(ours, vec![Some(first.clone()); 3]);
+    assert!(first.len() == 32 && first.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
+    // Another client is another run's, or another model's of the same run.
+    assert_ne!(sessions("https://openrouter.ai/api/v1/", |client| client, 0)[0].as_ref(), Some(&first));
+}
+
+/// A field an endpoint does not know may be refused, and with it every call of the run.
+#[test]
+fn no_other_endpoint_is_sent_a_session() {
+    for other in ["https://api.openai.com/v1", "http://127.0.0.1:8080/v1", "https://models.example.com/openrouter.ai/v1", "https://openrouter.ai.example.com/v1", "not an address"] {
+        assert_eq!(sessions(other, |client| client, 0), vec![None, None, None], "{other}");
+    }
+    assert_eq!(sessions("https://openrouter.ai/api/v1", OpenRouter::for_openai, 0), vec![None, None, None]);
+}
+
+/// The request sent again beside one that has no answer is free to go to another provider than the one that keeps silent.
+#[test]
+fn a_request_sent_again_beside_itself_is_not_bound_to_the_silent_provider() {
+    let sent = sessions("https://openrouter.ai/api/v1", |client| client.with_hedge(Some(Duration::from_millis(50))), 1);
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert!(sent[0].is_some() && sent[1].is_none(), "{sent:?}");
+    assert!(sent[2] == sent[0] && sent[3] == sent[0], "{sent:?}");
+}
