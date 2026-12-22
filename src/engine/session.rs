@@ -263,6 +263,8 @@ pub struct Session {
     /// What the run's scripts returned (`Kind::Eval`), the newest `evidence::MAX_SEEN_PAGES` of them, each at the origin it ran at: an
     /// answer's lines are looked up in them as in a page (`evidence::sources`), though they are no page the run shows at its end.
     pub(crate) script_answers: Vec<crate::observe::ReadPage>,
+    /// What the run's tools returned, each with its tool's title, for the same lookup (`evidence::keep_tool_answer`).
+    pub(crate) tool_answers: Vec<(String, String)>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,

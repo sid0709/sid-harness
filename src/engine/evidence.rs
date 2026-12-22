@@ -15,6 +15,8 @@ use crate::session::Session;
 
 /// The pages kept in the ledger of what the run looked at.
 pub const MAX_SEEN_PAGES: usize = 80;
+/// The results of tools kept for the same lookup. A long job reads one file after another, and its answer quotes them all.
+const MAX_TOOL_ANSWERS: usize = 400;
 /// The most candidate lines a quote is put to the decision model with.
 pub const MAX_CANDIDATES: usize = 3;
 /// The share of a quote's words a node must hold to be a candidate for it.
@@ -29,9 +31,19 @@ pub enum Pages<'a> {
     Words(&'a str),
     /// What a script of the run returned (`Session::script_answers`): no page, and so none the run shows at its end.
     Answer(&'a str),
+    /// What a tool of the run returned (`Session::tool_answers`), the words of a file it read among them: no page either.
+    Tool(&'a str),
 }
 
-/// A page of the run and where it is.
+/// What gave a line that was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Page,
+    Script,
+    Tool,
+}
+
+/// A page of the run and where it is; for what a tool returned, the tool's title.
 pub struct Seen<'a> {
     pub url: String,
     pub pages: Pages<'a>,
@@ -48,8 +60,8 @@ pub struct Located {
     /// The line, with the lines beside it on the page.
     pub line: String,
     pub here: bool,
-    /// Whether it is in what a script returned rather than on a page.
-    pub script: bool,
+    /// Whether it is on a page, or in what a script or a tool returned.
+    pub by: By,
     /// The share of the quote's words the line holds.
     pub share: f64,
 }
@@ -85,7 +97,8 @@ fn share_of(wanted: &BTreeSet<String>, have: &BTreeSet<String>) -> f64 {
 }
 
 /// The pages of the run a quote is looked for in, the one in view first, then the ledger of pages looked at, the pages read out
-/// of sight (the newest first) and the maps of the other tabs; then what the run's scripts returned (the newest first).
+/// of sight (the newest first) and the maps of the other tabs; then what the run's scripts and its tools returned (the newest
+/// first).
 pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> Vec<Seen<'a>> {
     let here_url = without_fragment(&obs.url).to_string();
     let mut out = vec![Seen { url: here_url.clone(), pages: Pages::Map(page), here: true }];
@@ -113,6 +126,9 @@ pub fn sources<'a>(s: &'a Session, obs: &'a Observation, page: &'a PageMap) -> V
     }
     for read in s.script_answers.iter().rev() {
         out.push(Seen { url: read.url.clone(), pages: Pages::Answer(&read.text), here: false });
+    }
+    for (title, text) in s.tool_answers.iter().rev() {
+        out.push(Seen { url: title.clone(), pages: Pages::Tool(text), here: false });
     }
     out
 }
@@ -175,10 +191,15 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near: Vec<String> = (at.saturating_sub(1)..=(at + 1).min(page.nodes.len() - 1)).map(|k| page.nodes[k].plain_line()).collect();
-                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, script: false, share });
+                    all.push(Located { url: source.url.clone(), node: Some(node.id), line: crate::ask::clip(&near.join(" | "), MAX_LINE_CHARS), here: source.here, by: By::Page, share });
                 }
             }
-            Pages::Words(text) | Pages::Answer(text) => {
+            Pages::Words(text) | Pages::Answer(text) | Pages::Tool(text) => {
+                let by = match source.pages {
+                    Pages::Answer(_) => By::Script,
+                    Pages::Tool(_) => By::Tool,
+                    _ => By::Page,
+                };
                 let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
                 for (at, line) in lines.iter().enumerate() {
                     let share = share_of(&wanted, &words_of(line));
@@ -186,7 +207,7 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
                         continue;
                     }
                     let near = lines[at.saturating_sub(1)..=(at + 1).min(lines.len() - 1)].join(" | ");
-                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, script: matches!(source.pages, Pages::Answer(_)), share });
+                    all.push(Located { url: source.url.clone(), node: None, line: crate::ask::clip(&near, MAX_LINE_CHARS), here: source.here, by, share });
                 }
             }
         }
@@ -206,6 +227,13 @@ pub fn locate(quote: &str, seen: &[Seen<'_>]) -> Vec<Located> {
 }
 
 impl Session {
+    /// Keeps what a tool returned, whole, for the lines of an answer to be looked up in.
+    pub(crate) fn keep_tool_answer(&mut self, title: &str, text: &str) {
+        self.tool_answers.push((title.to_owned(), text.to_owned()));
+        let over = self.tool_answers.len().saturating_sub(MAX_TOOL_ANSWERS);
+        self.tool_answers.drain(..over);
+    }
+
     /// Keeps the map of the page this look is of in the ledger of what the run looked at, a page seen again replacing its map, the
     /// newest `MAX_SEEN_PAGES` of them. Nothing for a look with no map.
     pub(crate) fn keep_page_seen(&mut self, obs: &Observation) {

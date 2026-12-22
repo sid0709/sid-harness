@@ -1,4 +1,5 @@
 use super::*;
+use crate::evidence::By;
 
 impl Agent {
     /// Reads a "done" against what the request asks for (`Task::requirements_or_goal`): one question to the decision
@@ -230,7 +231,8 @@ impl Agent {
                         continue;
                     }
                     held.push(match (best.here, node) {
-                        _ if best.script => format!("{text} (returned by a script at {})", best.url),
+                        _ if best.by == By::Script => format!("{text} (returned by a script at {})", best.url),
+                        _ if best.by == By::Tool => format!("{text} (returned by {})", best.url),
                         (true, Some(id)) => format!("[{id}] {text}"),
                         (true, None) => text.clone(),
                         (false, _) => format!("{text} (read from {})", best.url),
@@ -238,8 +240,8 @@ impl Agent {
                     if let (true, Some(id)) = (best.here, best.node) {
                         nodes.push(id);
                     }
-                    // What a script returned is no page: the run opens none for it at its end (`source_page`).
-                    if best.script {
+                    // What a script or a tool returned is no page: the run opens none for it at its end (`source_page`).
+                    if best.by != By::Page {
                         continue;
                     }
                     match pages.iter_mut().find(|(url, _, _)| *url == best.url) {
@@ -440,6 +442,7 @@ fn account_text(s: &Session, obs: &Observation, reply: &Reply) -> String {
     if !proof.is_empty() {
         text.push_str(&format!(" What it names on the page as showing it: {proof:?}."));
     }
+    text.push_str(&crate::work::shown(s.files.as_ref()));
     let account: String = reply.message.trim().chars().take(MAX_ACCOUNT_CHARS).collect();
     if !account.is_empty() {
         text.push_str(&format!(" Its own account: {account:?}."));

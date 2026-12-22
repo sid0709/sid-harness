@@ -442,3 +442,12 @@ fn a_run_with_a_folder_of_files_is_told_how_to_keep_a_picture_and_no_other() {
         assert!(told(&task));
     }
 }
+
+#[test]
+fn a_run_with_tools_is_told_that_what_they_gave_is_quoted_too() {
+    let mut task = golden_task(true);
+    let told = |task: &Task| system_prompt(task, &Profile::default(), &Config::default(), true).contains("What a tool or a file gave you is quoted the same way");
+    assert!(!told(&task));
+    task.tools.push(crate::tools::Tool { id: "files".into(), title: "Files".into(), description: "Reads".into(), kind: crate::resource::ResourceKind::Skill, reaches: Vec::new() });
+    assert!(told(&task));
+}

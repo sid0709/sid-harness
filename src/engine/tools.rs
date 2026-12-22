@@ -380,6 +380,9 @@ impl Agent {
             // A tool that failed is no way in: the site's own pages are, so the run is not held back from them.
             guard.tool_nudged.extend(tool.reaches.iter().cloned());
         }
+        if status == ResourceStatus::Succeeded {
+            guard.keep_tool_answer(&tool.title, &text);
+        }
         guard.tool_fresh.push(format!("{} {label}: {text}", tool.title));
         guard.tool_evidence.push(format!("{} {label}: {text}", tool.title));
         let over = guard.tool_evidence.len().saturating_sub(MAX_EVIDENCE);
@@ -460,5 +463,7 @@ mod batch_tests;
 mod grant_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;

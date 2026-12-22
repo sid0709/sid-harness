@@ -276,11 +276,12 @@ impl Agent {
         let Some(decider) = self.decider_for(s) else { return };
         let Some(stage) = s.milestones.items.iter().find(|item| item.id == id) else { return };
         let mut questions = BTreeMap::new();
-        let background = if s.research_status.is_empty() { String::new() } else {
+        let mut background = if s.research_status.is_empty() { String::new() } else {
             let rows = s.research_status.values().filter(|(ok,_)| *ok).count();
             let complete = s.research_status.values().filter(|(_,full)| *full).count();
             format!(" Background research evidence across this run: {} distinct requested sources, {rows} extracted, {complete} with all requested fields present. Count this for research stages only. It does not establish a successful save or the accuracy of classifications.", s.research_status.len())
         };
+        background.push_str(&crate::work::shown(s.files.as_ref()));
         questions.insert(
             ASK_STAGE.to_string(),
             Question::yes_no(format!(

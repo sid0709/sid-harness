@@ -96,6 +96,7 @@ impl Session {
             tool_evidence: Vec::new(),
             tool_fresh: Vec::new(),
             script_answers: Vec::new(),
+            tool_answers: Vec::new(),
             last_tool_call: String::new(),
             tool_repeats: 0,
             queued_tools: Default::default(),
