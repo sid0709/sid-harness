@@ -83,10 +83,27 @@ fn a_download_that_takes_long_or_fails_is_said_so() {
     assert!(again.elapsed() < waited / 2, "{waited:?}, then {:?}", again.elapsed());
     assert!(files.is_empty());
 
-    let held = entry("3", "setup.pkg", Fetched::Not("the browser holds it until the person keeps it".into()));
-    let (mut tab, files, _) = with_downloads(&folder, Vec::new(), vec![vec![held]]);
-    assert_eq!(told(&mut tab), ["The download of \"setup.pkg\" did not come: the browser holds it until the person keeps it"]);
+    let failed = entry("3", "notes.txt", Fetched::Not("the site stopped sending it".into()));
+    let (mut tab, files, _) = with_downloads(&folder, Vec::new(), vec![vec![failed]]);
+    assert_eq!(told(&mut tab), ["The download of \"notes.txt\" did not come: the site stopped sending it"]);
     assert!(files.is_empty() && told(&mut tab).is_empty());
+}
+
+#[test]
+fn a_download_the_browser_holds_is_said_once_and_comes_when_the_person_keeps_it() {
+    let folder = Folder::new("held");
+    let held = || vec![entry("3", "setup.pkg", Fetched::Held("a program can harm the computer".into()))];
+    let kept = folder.came("3", "setup.pkg", "a program");
+    let (mut tab, files, _) = with_downloads(&folder, Vec::new(), vec![held(), held(), vec![kept]]);
+    assert_eq!(told(&mut tab), ["The browser holds the download of \"setup.pkg\" until the person keeps it (a program can harm the computer): once they do, it comes among FILES"]);
+    assert!(told(&mut tab).is_empty() && files.is_empty(), "said once");
+    assert!(told(&mut tab)[0].starts_with("Downloaded, and among FILES now: setup.pkg"));
+
+    // Asked for, it is not waited for either.
+    let (mut tab, _, _) = with_downloads(&folder, Vec::new(), vec![vec![], vec![], held()]);
+    tab.observe(false).unwrap();
+    let result = act(&mut tab, vec![Kind::Download { url: "https://files.example/setup.pkg".into() }]).remove(0);
+    assert!(!result.ok && result.error.contains("until the person keeps it"), "{} {}", result.detail, result.error);
 }
 
 #[test]

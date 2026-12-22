@@ -25,7 +25,7 @@ const BETWEEN_ASKS: Duration = Duration::from_millis(60);
 
 const NO_FILES: &str = "this run has no folder to keep files in";
 
-/// The downloads that need nothing more, and those a look has waited for, by the platform's names for them.
+/// The downloads that need nothing more, and those a look has waited for or told of, by the platform's names for them.
 #[derive(Default)]
 pub(super) struct Known {
     told: HashSet<String>,
@@ -57,15 +57,22 @@ impl Tab {
                 if self.downloads.told.contains(&download.id) {
                     continue;
                 }
-                if let Fetched::Coming(part) = download.state {
-                    wait |= !self.downloads.waited.contains(&download.id);
-                    coming.push((download.id, still(&download.name, part)));
-                    continue;
+                match &download.state {
+                    Fetched::Coming(part) => {
+                        wait |= !self.downloads.waited.contains(&download.id);
+                        coming.push((download.id, still(&download.name, *part)));
+                    }
+                    // Said once: the person may keep it at any time, and then it comes as any other.
+                    Fetched::Held(why) => {
+                        if self.downloads.waited.insert(download.id) {
+                            notes.push(held(&download.name, why));
+                        }
+                    }
+                    _ => notes.push(match self.settle(&download) {
+                        Ok(kept) => format!("Downloaded, and among FILES now: {}", kept.line()),
+                        Err(why) => format!("The download of {:?} did not come: {why}", download.name),
+                    }),
                 }
-                notes.push(match self.settle(&download) {
-                    Ok(kept) => format!("Downloaded, and among FILES now: {}", kept.line()),
-                    Err(why) => format!("The download of {:?} did not come: {why}", download.name),
-                });
             }
             if !wait || Instant::now() >= until {
                 self.downloads.waited.extend(coming.iter().map(|(id, _)| id.clone()));
@@ -101,6 +108,10 @@ impl Tab {
                         return Ok(still(&download.name, part));
                     }
                     Fetched::Coming(_) => {}
+                    Fetched::Held(why) => {
+                        self.downloads.waited.insert(download.id);
+                        return Err(held(&download.name, &why));
+                    }
                     _ => return self.settle(&download).map(|kept| format!("kept among FILES: {}", kept.line())),
                 },
                 None if started.elapsed() >= BEGINS => return Err(format!("the browser began no download of {url}: the address may show a page, or ask for a sign-in, instead of giving a file")),
@@ -119,9 +130,13 @@ impl Tab {
                 files.save(path, &download.name, &format!("from {from}"))
             }
             Fetched::Not(why) => Err(why.clone()),
-            Fetched::Coming(_) => Err("it is still coming".into()),
+            Fetched::Coming(_) | Fetched::Held(_) => Err("it is not there yet".into()),
         }
     }
+}
+
+fn held(name: &str, why: &str) -> String {
+    format!("The browser holds the download of {name:?} until the person keeps it ({why}): once they do, it comes among FILES")
 }
 
 fn still(name: &str, part: Option<u8>) -> String {

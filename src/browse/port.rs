@@ -199,7 +199,9 @@ pub enum Fetched {
     Coming(Option<u8>),
     /// Whole, at this place on the disk.
     Kept(std::path::PathBuf),
-    /// It ended without the file, or it waits for the person: why, in words.
+    /// It waits for the person to keep it or not: why, in words.
+    Held(String),
+    /// It ended without the file: why, in words.
     Not(String),
 }
 
