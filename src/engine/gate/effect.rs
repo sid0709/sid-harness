@@ -108,10 +108,7 @@ fn effect_question(name: &str) -> Question {
 fn effect_of(answer: &Answer, guards: &[Commit]) -> Option<(Commit, f64)> {
     let likely = |commit: Commit| {
         let (option, _, _) = EFFECTS.iter().find(|(_, effect, _)| *effect == commit)?;
-        match answer.probabilities.is_empty() {
-            true => (answer.choice.as_deref() == Some(*option)).then_some(1.0),
-            false => answer.probabilities.get(*option).copied(),
-        }
+        answer.likely(option)
     };
     let read: Vec<(Commit, f64)> = guards.iter().filter_map(|commit| likely(*commit).map(|sure| (*commit, sure))).collect();
     let sure: f64 = read.iter().map(|(_, sure)| sure).sum();

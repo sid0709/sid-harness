@@ -279,6 +279,16 @@ pub struct Answer {
     pub probabilities: BTreeMap<String, f64>,
 }
 
+impl Answer {
+    /// How likely an option of a choice is. A provider that gives no probabilities is taken at its pick.
+    pub(crate) fn likely(&self, option: &str) -> Option<f64> {
+        if self.probabilities.is_empty() {
+            return (self.choice.as_deref() == Some(option)).then_some(1.0);
+        }
+        self.probabilities.get(option).copied()
+    }
+}
+
 /// Why a call to a model or a browser failed. The kind says whether trying again can help.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
