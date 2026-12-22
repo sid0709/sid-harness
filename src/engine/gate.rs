@@ -11,8 +11,8 @@
 //!   leaves one unmet is sent back naming it, so the model fixes that one and keeps what already
 //!   meets the others, and what the check found is shown with every look after it, so the work
 //!   left does not hang on the model's notes. The passes begin again whenever a check finds fewer
-//!   unmet than the one before; once they are used up with none fewer the "done" stands, and its
-//!   message names what the check could not confirm, so the person reads it beside the answer.
+//!   unmet than the one before; once they are used up with none fewer the "done" stands, and the
+//!   run's report names what the check could not confirm, so the person reads it under the answer.
 //! - The person is asked last. A model that stops for them (a CAPTCHA, a code, a document) has
 //!   often done so with fillable fields still empty: the optional ones the person's details
 //!   answer, a part of the page it never scrolled to, or the rest of the step it stopped on. So a
@@ -25,7 +25,8 @@
 //!   once, to press the button that sends the page first; otherwise the first stop of a run is
 //!   sent back once, to go through the whole page, and later ones while parts of it are unseen.
 //! - An action that cannot be taken back goes out only as the person allows. The model names
-//!   what each click commits (`Action::commit`); the task's allowances say, per kind, whether
+//!   what each click commits (`Action::commit`), and where the person is to be asked the decision
+//!   model reads the clicks it named nothing of (`effect.rs`); the task's allowances say, per kind, whether
 //!   the run may do it on its own, must ask first, or never may. A click to ask about is held
 //!   with what follows it, a question goes to the person, and the rest of the plan goes on; the
 //!   answer sets the allowance and tells the model. A click the person reserved for themselves
@@ -42,6 +43,7 @@
 mod commit;
 mod completion;
 mod draft;
+mod effect;
 mod form;
 mod stop;
 
@@ -219,6 +221,7 @@ impl Agent {
     /// for an action the gate puts in.
     pub(crate) fn gate(&self, s: &mut Session, obs: &Observation, reply: &mut Reply, planned: &mut Vec<Action>, dropped: &mut Vec<String>, number: u32, lost: usize) {
         if reply.status == Status::Working {
+            self.read_effects(s, obs, planned);
             hold_vault(s, &obs.url, planned, dropped);
             hold_upload(s, planned, dropped);
             hold_commits_lost(s, planned, dropped, lost);
