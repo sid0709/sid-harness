@@ -416,10 +416,7 @@ fn apply(
     journey: &Journey,
 ) -> Result<(), String> {
     match command {
-        RunCommand::Message { text } => {
-            journey.said(&text);
-            agent.say(id, &text)
-        }
+        RunCommand::Message { text } => agent.say(id, &journey.heard(&text)),
         RunCommand::Answer {
             id: question,
             text,
@@ -437,7 +434,7 @@ fn apply(
                         .map_err(|error| error.to_string());
                 }
             }
-            let heard = agent.answer_decided(id, &question, &text, allow);
+            let heard = agent.answer_decided(id, &question, &journey.answered(text), allow);
             if heard.is_ok() {
                 for line in journey.keep_grants(agent, id) {
                     browser.tell(Told::Note {

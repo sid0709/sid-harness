@@ -37,6 +37,30 @@ fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {
 }
 
 #[test]
+fn the_search_is_asked_in_the_persons_words_and_never_by_the_names_of_their_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let files = crate::work::Workspace::open(folder.path());
+    let letter = files.write("Letter to River Lane.txt", b"Dear", crate::work::Origin::Given, "").unwrap();
+    let routed = |route| Routing {
+        route,
+        weights: Default::default(),
+        usage: Default::default(),
+        latency: Default::default(),
+        attempts: 1,
+        refers_back: None,
+        apps_offered: false,
+        followed: false,
+        deep: None,
+    };
+    let (fact, act) = (routed(Route::Fact), routed(Route::Act));
+    let given = std::slice::from_ref(&letter);
+    assert_eq!(search::words(&fact, "When does it open?", &[]), Some("When does it open?"));
+    assert_eq!(search::words(&fact, "When does it open?", given), Some("When does it open?"));
+    assert_eq!(search::words(&act, "When does it open?", &[]), None);
+    assert_eq!(search::words(&fact, &letter.name, given), None);
+}
+
+#[test]
 fn the_router_is_offered_what_the_connected_apps_can_do() {
     let tool = |id: &str, kind, title: &str| Tool {
         id: id.into(),

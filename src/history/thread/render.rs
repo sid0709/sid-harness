@@ -21,10 +21,17 @@ struct Words<'a> {
 }
 
 impl Words<'_> {
-    /// The message as a record tells it, at most `most` characters of its words.
+    /// The message as a record tells it, at most `most` characters of its words. Files alone were said by their names, which
+    /// are told once.
     fn told(&self, most: usize) -> String {
-        let given = if self.files.is_empty() { String::new() } else { format!(" [handed over: {}]", self.files.join(", ")) };
-        format!("{}{given}", clip(self.text, most))
+        let files = self.files.join(", ");
+        if self.files.is_empty() {
+            clip(self.text, most)
+        } else if self.text == files {
+            format!("[handed over: {files}]")
+        } else {
+            format!("{} [handed over: {files}]", clip(self.text, most))
+        }
     }
 }
 

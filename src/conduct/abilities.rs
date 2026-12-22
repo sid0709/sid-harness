@@ -10,7 +10,7 @@ use crate::{
     chat::Chat,
     ports::{Model, ToolPort},
     tools::Tool,
-    work::{Nothing, WorkFile, Workshop, Workspace, own, tool},
+    work::{Nothing, WorkFile, Workshop, Workspace, own, own_words, tool},
 };
 
 /// What the run's own tools work with: the chat's files, what the platform does with files, and the model that looks at them.
@@ -38,13 +38,18 @@ impl Bench {
     }
 }
 
-/// The request with the files handed over with it, as the run and those who read the request for it are told of it.
-pub(super) fn with_files(goal: &str, attached: &[WorkFile]) -> String {
+/// The request with the files handed over with it, as the run and those who read the request for it are told of it; so is what
+/// the person says while the run goes on. Files handed over with no words are told alone.
+pub(super) fn with_files(said: &str, attached: &[WorkFile]) -> String {
     if attached.is_empty() {
-        return goal.to_owned();
+        return said.to_owned();
     }
     let files: Vec<String> = attached.iter().map(|file| format!("{} ({})", file.name, file.called)).collect();
-    format!("{goal}\n\n[Handed over with this request: {}]", files.join(", "))
+    let files = format!("[Handed over with this request: {}]", files.join(", "));
+    match own_words(said, attached) {
+        "" => files,
+        words => format!("{words}\n\n{files}"),
+    }
 }
 
 /// The run's own tools beside those of the platform.

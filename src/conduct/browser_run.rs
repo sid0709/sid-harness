@@ -27,7 +27,7 @@ use crate::words::phrase;
 use super::history::{Outcome, history_budget};
 use super::{
     Job, Lines,
-    abilities::{Abilities, Bench},
+    abilities::{Abilities, Bench, with_files},
     allowed_phrase, check,
     execution::run_heard,
     inbox::Inbox,
@@ -147,10 +147,20 @@ impl Journey {
         }
     }
 
-    /// The person wrote while the run went on.
-    pub fn said(&self, text: &str) {
-        if let Some((chat, run)) = &self.chat {
-            chat.said(run, Via::Say, text);
+    /// The person wrote while the run went on: the chat keeps it, with the files they handed over with it, and the run is told
+    /// of it as this says it.
+    pub(super) fn heard(&self, text: &str) -> String {
+        let Some((chat, run)) = &self.chat else { return text.to_owned() };
+        let files = chat.take_attached();
+        chat.said_with(run, Via::Say, text, &files);
+        with_files(text, &files)
+    }
+
+    /// The person answered a question of the run, which the run keeps; the chat keeps it when files came with it.
+    pub(super) fn answered(&self, text: String) -> String {
+        match &self.chat {
+            Some((chat, _)) if !chat.handed_over().is_empty() => self.heard(&text),
+            _ => text,
         }
     }
 

@@ -51,14 +51,16 @@ struct Scripted {
     reply: &'static str,
     step: &'static str,
     asked: Arc<Mutex<Vec<String>>>,
-    /// What the page is driven by before `step`, a reply each, and what each step showed the model that drives it.
+    /// What the page is driven by before `step`, a reply each, and what each step showed the model that drives it, with the
+    /// instructions before it, which hold the request.
     before: Arc<Mutex<VecDeque<String>>>,
     shown: Arc<Mutex<Vec<String>>>,
+    instructions: Arc<Mutex<Vec<String>>>,
 }
 
 impl Scripted {
     fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
-        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default() }
+        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default() }
     }
 }
 
@@ -67,11 +69,13 @@ struct Driving {
     before: Arc<Mutex<VecDeque<String>>>,
     then: &'static str,
     shown: Arc<Mutex<Vec<String>>>,
+    instructions: Arc<Mutex<Vec<String>>>,
 }
 
 impl Model for Driving {
     fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
         self.shown.lock().unwrap().push(request.messages.last().map(|message| message.text.clone()).unwrap_or_default());
+        self.instructions.lock().unwrap().push(request.messages.first().map(|message| message.text.clone()).unwrap_or_default());
         let content = self.before.lock().unwrap().pop_front().unwrap_or_else(|| self.then.to_owned());
         Ok(crate::ports::ModelResponse { content, ..Default::default() })
     }
@@ -86,7 +90,7 @@ impl Clients for Scripted {
         Box::new(ByPrompt { name: model.to_owned(), reply: self.reply })
     }
     fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
-        Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone() })
+        Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone(), instructions: self.instructions.clone() })
     }
     fn summarizer(&self, model: &str, _timeout: Duration) -> Box<dyn Model + Send + Sync> {
         Replying::new(model).0
@@ -153,7 +157,11 @@ impl Decider for Keeps {
 struct Seen {
     opened: Arc<Mutex<Vec<String>>>,
     told: Arc<Mutex<Vec<Told>>>,
+    /// What the person does when the run at work tells them something.
+    hears: Arc<Mutex<Option<Hears>>>,
 }
+
+type Hears = Box<dyn FnMut(&Told) + Send>;
 
 /// A platform whose page in view is none, whose browser shows one page of the library, and whose tools are none.
 struct Platform(Seen);
@@ -193,6 +201,9 @@ impl Browser for Page {
 
 impl RunBrowser for Page {
     fn tell(&self, told: Told) {
+        if let Some(hears) = &mut *self.seen.hears.lock().unwrap() {
+            hears(&told);
+        }
         self.seen.told.lock().unwrap().push(told);
     }
     fn check(&self) -> Result<(), String> {

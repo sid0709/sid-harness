@@ -180,14 +180,14 @@ fn conduct_in(
     check(cancelled)?;
     let looking = routing
         .as_ref()
-        .filter(|routing| routing.may_search())
-        .and_then(|routing| {
+        .and_then(|routing| Some((routing, search::words(routing, &job.goal, &attached)?)))
+        .and_then(|(routing, words)| {
             let sonar = job.options.search()?;
             Some(search::start(
                 sonar,
                 job.options.keyed(job.options.reader()),
                 job.options.decisions(),
-                job.goal.clone(),
+                words.to_owned(),
                 routing.drafts(),
                 teller.clone(),
             ))

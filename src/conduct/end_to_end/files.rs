@@ -5,7 +5,11 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 
 use super::{Scripted, begin, conduct};
-use crate::{mission::Told, resource::ResourceStatus, work::Origin};
+use crate::{
+    mission::{RunCommand, Told},
+    resource::ResourceStatus,
+    work::{Handed, Origin, WorkFile, named},
+};
 
 /// A reply that asks for calls of the files tool.
 fn calls(calls: &[serde_json::Value]) -> String {
@@ -67,6 +71,77 @@ fn talk_in_a_chat_with_files_has_the_tool_that_reads_them() {
     job.chat.workspace().unwrap().write("draft.txt", b"A draft", Origin::Made, "").unwrap();
     conduct(job, &lines).expect("the answer");
     assert!(shown.lock().unwrap()[0].contains("- draft.txt — text, 7 bytes"));
+    let _ = std::fs::remove_dir_all(runs);
+    let _ = std::fs::remove_dir_all(files);
+}
+
+/// Files the chat takes in as the person hands them over, under these names.
+fn taken(chat: &crate::chat::Chat, names: &[&str]) -> Vec<WorkFile> {
+    let what: Vec<Handed> = names.iter().map(|name| Handed::Bytes { name: (*name).into(), bytes: "9:10,Pier 2\n".as_bytes().into() }).collect();
+    let taken = chat.workspace().unwrap().take(&what).unwrap();
+    taken.into_iter().map(|one| one.file).collect()
+}
+
+#[test]
+fn files_handed_over_with_no_words_are_a_request_told_by_them_alone() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let clients = Scripted::new("work", "{}", &asked);
+    let instructions = clients.instructions.clone();
+    let (mut job, lines, _seen, _commands, runs) = begin("files-alone", "", clients);
+    let files = runs.with_extension("files");
+    job.chat.keep_files_in(&files);
+    let given = taken(&job.chat, &["ferries.csv", "map.txt"]);
+    job.chat.hand_over(&given);
+    job.goal = named(&given);
+    let chat = job.chat.clone();
+    conduct(job, &lines).expect("the answer");
+    let instructions = instructions.lock().unwrap();
+    let told = "[Handed over with this request: ferries.csv (CSV table), map.txt (text)]";
+    assert!(instructions[0].contains(told) && !instructions[0].contains("ferries.csv, map.txt"), "the names are told once: {}", instructions[0]);
+    let thread = chat.render().full;
+    assert!(thread.contains("Person: [handed over: ferries.csv, map.txt]"), "{thread}");
+    // The run's folder is known by what was asked, as every other is.
+    let folder = std::fs::read_dir(&runs).unwrap().flatten().next().unwrap().path();
+    assert_eq!(std::fs::read_to_string(folder.join("task.md")).unwrap(), "ferries.csv, map.txt");
+    let _ = std::fs::remove_dir_all(runs);
+    let _ = std::fs::remove_dir_all(files);
+}
+
+#[test]
+fn a_file_handed_over_while_the_run_works_is_told_with_the_words_and_is_among_its_files_at_once() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let clients = Scripted::new("work", "{}", &asked);
+    let (before, shown) = (clients.before.clone(), clients.shown.clone());
+    let (job, lines, seen, commands, runs) = begin("files-during", "Plan the day", clients);
+    let files = runs.with_extension("files");
+    job.chat.keep_files_in(&files);
+    let chat = job.chat.clone();
+    let write = |name: &str| calls(&[json!({"do": "write", "file": name, "text": "Morning\n"})]);
+    before.lock().unwrap().extend([write("one.md"), write("two.md"), calls(&[json!({"do": "list"})])]);
+    // The person says something when the first file the run made is shown to them, and hands over another alone at the second.
+    let person = chat.clone();
+    *seen.hears.lock().unwrap() = Some(Box::new(move |told| {
+        let Told::File(made) = told else { return };
+        let (given, words) = if made.name == "one.md" {
+            (taken(&person, &["ferries.csv"]), "Use these times".to_owned())
+        } else {
+            let given = taken(&person, &["pier.txt"]);
+            let words = named(&given);
+            (given, words)
+        };
+        person.hand_over(&given);
+        commands.send(RunCommand::Message { text: words }).unwrap();
+    }));
+    conduct(job, &lines).expect("the answer");
+    let shown = shown.lock().unwrap();
+    assert!(shown[1].contains("- ferries.csv — CSV table, 12 bytes, given by the person\n"), "{}", shown[1]);
+    assert!(shown[2].contains("Use these times\n\n[Handed over with this request: ferries.csv (CSV table)]"), "{}", shown[2]);
+    assert!(shown[3].contains("[Handed over with this request: pier.txt (text)]") && !shown[3].contains("pier.txt\n\n["), "{}", shown[3]);
+    let thread = chat.render().full;
+    assert!(thread.contains("Person (while you worked): Use these times [handed over: ferries.csv]"), "{thread}");
+    assert!(thread.contains("Person (while you worked): [handed over: pier.txt]"), "{thread}");
+    assert!(chat.handed_over().is_empty());
+    *seen.hears.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(runs);
     let _ = std::fs::remove_dir_all(files);
 }

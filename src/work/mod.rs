@@ -6,6 +6,7 @@
 
 mod convert;
 mod copy;
+mod given;
 mod kind;
 mod markup;
 mod media;
@@ -19,6 +20,8 @@ pub mod tool;
 mod workshop;
 mod zip;
 
+pub use given::{Handed, Taken, Unfit, named};
+pub(crate) use given::own_words;
 pub use kind::{FileKind, Shape, extension};
 pub(crate) use workshop::Nothing;
 pub use workshop::{Document, End, Offers, Program, Ran, Workshop};

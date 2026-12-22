@@ -21,7 +21,7 @@ pub struct Chat {
     files: Arc<Mutex<Files>>,
 }
 
-/// The files of a chat, once it has a folder for them, and those handed over since the last request.
+/// The files of a chat, once it has a folder for them, and those handed over since the person last said something.
 #[derive(Default)]
 struct Files {
     workspace: Option<Workspace>,
@@ -73,7 +73,12 @@ impl Chat {
     /// Has the chat keep its files in `folder`, the ones there already with them: a platform that keeps the chat keeps its
     /// files beside it. One that does not has them in the folder of the first run that needs one (`files_in`).
     pub fn keep_files_in(&self, folder: impl Into<PathBuf>) {
-        self.files().workspace = Some(Workspace::open(folder));
+        let folder = folder.into();
+        let mut files = self.files();
+        // The list a run works with is the one to go on with: a second of the same folder would not know what it does.
+        if files.workspace.as_ref().is_none_or(|held| held.folder() != folder) {
+            files.workspace = Some(Workspace::open(folder));
+        }
     }
 
     /// The chat's files; none before it has a folder for them.
@@ -90,14 +95,32 @@ impl Chat {
     /// when it was given no place for them.
     pub fn attach(&self, from: &Path, folder: &Path) -> Result<WorkFile, String> {
         let file = self.files_in(folder).give(from)?;
-        let mut files = self.files();
-        if !files.attached.iter().any(|known| known.name == file.name) {
-            files.attached.push(file.clone());
-        }
+        self.hand_over(std::slice::from_ref(&file));
         Ok(file)
     }
 
-    /// The files handed over since the last request, which this one is about.
+    /// These files of the chat go with what the person says next, to a run at work or as a request of its own: the run that
+    /// hears it is told of them with the words. A platform that copies large files does so first (`Workspace::take`).
+    pub fn hand_over(&self, files: &[WorkFile]) {
+        let mut held = self.files();
+        for file in files {
+            if !held.attached.iter().any(|known| known.name == file.name) {
+                held.attached.push(file.clone());
+            }
+        }
+    }
+
+    /// They do not go with it after all: nothing was said.
+    pub fn withdraw(&self, files: &[WorkFile]) {
+        self.files().attached.retain(|held| !files.iter().any(|file| file.name == held.name));
+    }
+
+    /// The files that go with what the person says next, which no run has heard of.
+    pub fn handed_over(&self) -> Vec<WorkFile> {
+        self.files().attached.clone()
+    }
+
+    /// The files handed over since the person last said something, which what they say now is about.
     pub(crate) fn take_attached(&self) -> Vec<WorkFile> {
         std::mem::take(&mut self.files().attached)
     }
@@ -194,6 +217,7 @@ impl Chat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::work::Handed;
 
     #[test]
     fn a_file_handed_over_is_the_next_requests_and_stays_the_chats() {
@@ -210,7 +234,29 @@ mod tests {
         assert_eq!(chat.workspace().unwrap().path("cv.txt"), Some(kept.join("cv.txt")));
         let again = Chat::restored(chat.snapshot());
         again.keep_files_in(&kept);
+        let list = again.workspace().unwrap();
+        again.keep_files_in(&kept);
+        list.write("notes.txt", b"x", crate::work::Origin::Made, "").unwrap();
+        assert_eq!(again.workspace().unwrap().files().len(), 2, "the same folder keeps the list it has");
+        chat.workspace().unwrap().changes();
         assert_eq!(again.workspace().unwrap().files(), chat.workspace().unwrap().files());
+    }
+
+    #[test]
+    fn files_the_chat_took_in_go_with_the_next_words_unless_they_are_withdrawn() {
+        let folder = tempfile::tempdir().unwrap();
+        let chat = Chat::default();
+        chat.keep_files_in(folder.path().join("chat"));
+        let picture = |name: &str| Handed::Bytes { name: name.into(), bytes: name.as_bytes().into() };
+        let taken = chat.workspace().unwrap().take(&[picture("one.png"), picture("two.png")]).unwrap();
+        assert!(chat.handed_over().is_empty(), "taken in is not said yet");
+        let files: Vec<WorkFile> = taken.into_iter().map(|one| one.file).collect();
+        chat.hand_over(&files);
+        chat.hand_over(&files[..1]);
+        assert_eq!(chat.handed_over(), files);
+        chat.withdraw(&files[..1]);
+        assert_eq!(chat.take_attached(), files[1..]);
+        assert!(chat.handed_over().is_empty());
     }
 
     #[test]
