@@ -1,0 +1,166 @@
+//! What a run does with the controls of a form in a real browser: text typed again into a field, and a button the page
+//! holds disabled. Run with `cargo test --test form_controls`.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use sid_harness::{
+    action::{Action, Kind},
+    browse::{Pace, Tab},
+    mission::Teller,
+    observe::{ActionResult, Observation},
+    page::PageNode,
+    ports::Browser,
+};
+
+#[path = "chromium.rs"]
+mod chromium;
+
+use chromium::Chromium;
+
+const FORM: &str = "https://form.example/";
+
+/// The run's browser on a page of the test's own.
+fn browser(body: &str) -> Tab {
+    let script: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/browser.mjs");
+    let chromium = Chromium::launch(&script).expect("Chromium did not start: run npm install in tests/browser");
+    chromium.fixture("GET", FORM, 200, body, "text/html; charset=utf-8").unwrap();
+    let mut tab = Tab::new(Box::new(chromium), Pace::default(), Teller::new(|_| {}));
+    tab.open(FORM).expect("the page did not open");
+    tab
+}
+
+fn look(browser: &mut Tab) -> Observation {
+    browser.observe(false).expect("the page was not read")
+}
+
+fn node<'a>(look: &'a Observation, role: &str, name: &str) -> &'a PageNode {
+    let nodes = &look.page.as_ref().expect("a page map").nodes;
+    nodes.iter().find(|node| node.role == role && node.name == name).unwrap_or_else(|| panic!("no {role} {name:?} in {nodes:#?}"))
+}
+
+/// What the field holds now.
+fn held(browser: &mut Tab, field: &str) -> String {
+    node(&look(browser), "textbox", field).value.clone()
+}
+
+fn on(node: &PageNode, mut action: Value) -> Action {
+    action["target"] = json!({"id": node.id, "role": node.role, "name": node.name, "frame": node.frame});
+    serde_json::from_value(action).unwrap()
+}
+
+/// A click on a control of the last look.
+fn click(node: &PageNode) -> Action {
+    on(node, json!({"id": "a1", "kind": "click", "x": node.x + node.w / 2., "y": node.y + node.h / 2.}))
+}
+
+/// Text for the field that a click before it gave the keyboard.
+fn typed(text: &str) -> Action {
+    Action::new("a2", Kind::Type { text: text.into(), secret: false, vault: None })
+}
+
+/// Text for a field it names.
+fn typed_into(node: &PageNode, text: &str) -> Action {
+    on(node, json!({"id": "a2", "kind": "type", "text": text}))
+}
+
+/// Clicks a field and types into it, as a plan does.
+fn fill(browser: &mut Tab, field: &str, text: &str) -> ActionResult {
+    let seen = look(browser);
+    let results = browser.act(&[click(node(&seen, "textbox", field)), typed(text)]).unwrap();
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
+    results[1].clone()
+}
+
+/// Text typed again into a field takes the place of what the run typed there before, whichever way the plan names the field.
+#[test]
+fn text_typed_again_replaces_what_the_run_typed_there_before() {
+    let mut browser = browser(
+        r#"<label>Code <input></label> <label>Email <input type="email"></label> <label>Password <input type="password"></label>
+        <p id="length"></p>
+        <script>
+            const password = document.querySelector("[type=password]");
+            password.addEventListener("input", () => { document.getElementById("length").textContent = `The password has ${password.value.length} characters.`; });
+        </script>"#,
+    );
+    assert_eq!(fill(&mut browser, "Code", "k7f2x").detail, "", "nothing was replaced the first time");
+    let again = fill(&mut browser, "Code", "m3p8q");
+    assert_eq!(held(&mut browser, "Code"), "m3p8q");
+    assert!(again.detail.contains("replaced"), "{again:?}");
+
+    let seen = look(&mut browser);
+    let results = browser.act(&[typed_into(node(&seen, "textbox", "Code"), "z9w4r")]).unwrap();
+    assert!(results[0].ok, "{results:?}");
+    assert_eq!(held(&mut browser, "Code"), "z9w4r");
+
+    fill(&mut browser, "Email", "ada@old.example");
+    fill(&mut browser, "Email", "ada@new.example");
+    assert_eq!(held(&mut browser, "Email"), "ada@new.example");
+
+    let seen = look(&mut browser);
+    let password = node(&seen, "textbox", "Password");
+    for secret in ["long and wrong", "right"] {
+        let secret = Action::new("a2", Kind::Type { text: secret.into(), secret: true, vault: None });
+        let results = browser.act(&[click(password), secret]).unwrap();
+        assert!(results.iter().all(|result| result.ok), "{results:?}");
+    }
+    node(&look(&mut browser), "text", "The password has 5 characters.");
+}
+
+/// What the run did not type there stays, and so does text it is adding to: after a key that places the caret, and in a text area.
+#[test]
+fn text_the_run_did_not_type_or_is_adding_to_stays() {
+    let mut browser = browser(r#"<label>Phone <input type="tel" value="+1 "></label> <label>City <input></label> <label>Notes <textarea></textarea></label>"#);
+    fill(&mut browser, "Phone", "555 0100");
+    assert_eq!(held(&mut browser, "Phone"), "+1 555 0100");
+
+    fill(&mut browser, "City", "New York");
+    let seen = look(&mut browser);
+    let city = node(&seen, "textbox", "City");
+    let results = browser.act(&[Action::new("a1", Kind::Key { keys: "End".into() }), typed_into(city, " City")]).unwrap();
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
+    assert_eq!(held(&mut browser, "City"), "New York City");
+
+    fill(&mut browser, "Notes", "One.");
+    fill(&mut browser, "Notes", " Two.");
+    assert_eq!(held(&mut browser, "Notes"), "One. Two.");
+}
+
+/// A button the page holds disabled is told as that, whether or not the page lets a pointer reach it, and takes the click once it is
+/// enabled. One only marked as disabled gets the click that lands on it: the page may answer it.
+#[test]
+fn a_disabled_button_is_told_as_disabled_and_not_as_covered() {
+    for reached in ["none", "auto"] {
+        let mut browser = browser(&format!(
+            r#"<style>button:disabled {{ pointer-events: {reached}; }}</style>
+            <label>Code <input></label> <button disabled>Open account</button> <p></p>
+            <script>
+                const code = document.querySelector("input"), send = document.querySelector("button");
+                code.addEventListener("blur", () => {{ send.disabled = code.value.length !== 5; }});
+                send.addEventListener("click", () => {{ document.querySelector("p").textContent = "The account is open now."; }});
+            </script>"#
+        ));
+        fill(&mut browser, "Code", "k7f2x");
+        let seen = look(&mut browser);
+        let send = node(&seen, "button", "Open account");
+        assert!(send.states.iter().any(|state| state == "disabled"), "{send:?}");
+        let results = browser.act(&[click(send)]).unwrap();
+        assert!(!results[0].ok && results[0].error.contains("disabled") && !results[0].error.contains("covered"), "pointer-events {reached}: {results:?}");
+
+        // The page checks the code once its field is left.
+        browser.act(&[Action::new("a1", Kind::Key { keys: "Tab".into() })]).unwrap();
+        let seen = look(&mut browser);
+        let results = browser.act(&[click(node(&seen, "button", "Open account"))]).unwrap();
+        assert!(results[0].ok, "pointer-events {reached}: {results:?}");
+        node(&look(&mut browser), "text", "The account is open now.");
+    }
+
+    let mut browser = browser(
+        r#"<button aria-disabled="true">Open account</button> <p></p>
+        <script>document.querySelector("button").addEventListener("click", () => { document.querySelector("p").textContent = "The code is missing."; });</script>"#,
+    );
+    let seen = look(&mut browser);
+    let results = browser.act(&[click(node(&seen, "button", "Open account"))]).unwrap();
+    assert!(results[0].ok, "{results:?}");
+    node(&look(&mut browser), "text", "The code is missing.");
+}

@@ -82,7 +82,7 @@ For a live UI, call `agent.step(&id, observation)` after each look and include t
 
 ```sh
 cargo test --lib
-cargo test --test browser_tasks --test skill_pages --test chromium_port --test benchmark
+cargo test --test browser_tasks --test skill_pages --test form_controls --test chromium_port --test benchmark
 node --test src/see/*.test.mjs
 python3 -B examples/benchmark/test_bu_bench.py
 ```

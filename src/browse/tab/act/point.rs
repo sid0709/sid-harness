@@ -5,6 +5,9 @@ use super::*;
 
 pub(super) const COVERED: &str = "The control is covered on the live page. Scroll to uncover it or use a different control.";
 
+/// Told as covered, a button that waited for the page's own check of a field sent a recorded run back to fill that field again.
+pub(super) const DISABLED: &str = "The control is disabled on the live page, so nothing was done to it. A page enables it once it has what it waits for: an answer still missing, or its own check of one just given, which some pages make only when the field is left (key \"Tab\"). Look again before you use it.";
+
 impl Tab {
     pub(in crate::browse::tab) fn point(
         &self,
@@ -18,6 +21,10 @@ impl Tab {
             let role = point["role"].as_str().unwrap_or_default();
             let name = point["name"].as_str().unwrap_or_default();
             if role == target.role && (target.name.is_empty() || name == target.name) {
+                // A pointer may still rest on a disabled control: the page can say there why it is.
+                if point["disabled"].as_bool() == Some(true) && !matches!(action.kind, Kind::Hover { .. }) {
+                    return Err(DISABLED.into());
+                }
                 if let (Some(x), Some(y)) = (point["x"].as_f64(), point["y"].as_f64()) {
                     return self.in_viewport(x, y);
                 }

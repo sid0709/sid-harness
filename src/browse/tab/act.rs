@@ -101,7 +101,7 @@ impl Tab {
         Ok(())
     }
 
-    fn act_one(&mut self, action: &Action, field: FieldStep<'_>, measured: Option<serde_json::Value>) -> Result<String, String> {
+    fn act_one(&mut self, action: &Action, field: FieldStep<'_>, to_fill: Option<u32>, measured: Option<serde_json::Value>) -> Result<String, String> {
         if action.kind.is_tab() {
             if !self.tabs {
                 return Err("Tab actions are unavailable in this run.".into());
@@ -306,10 +306,7 @@ impl Tab {
                 let release = self.mouse("mouseReleased", last, "left", 0, 1, mods);
                 movement.and(release)?;
             }
-            Kind::Type {
-                vault: Some(key), ..
-            } => self.type_detail(key, &state)?,
-            Kind::Type { text, secret, .. } => self.type_text(text, *secret, &state)?,
+            Kind::Type { .. } => return self.type_in(action, to_fill, &state),
             Kind::Paste {
                 text,
                 table,

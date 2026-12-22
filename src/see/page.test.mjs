@@ -45,6 +45,40 @@ test('a link covered by another control has a destination but no click point', (
     assert(exposedEdge.y >= headerBottom && exposedEdge.y < 70);
 });
 
+test('a control says it is disabled where a click cannot do anything, also when the pointer goes through it', () => {
+    let reached = true, marks = [];
+    const document = {activeElement: null, elementFromPoint: () => reached ? button : {}};
+    const window = {document};
+    document.defaultView = window;
+    const button = {
+        ownerDocument: document, isConnected: true, nodeType: 1, localName: 'button', type: 'submit', innerText: 'Send',
+        getRootNode: () => document,
+        getBoundingClientRect: () => ({x: 20, y: 10, width: 160, height: 60}),
+        getAttribute: () => null, hasAttribute: () => false,
+        matches: asked => marks.some(mark => asked.split(',').includes(mark)),
+        contains: node => node === button,
+    };
+    const inspect = runInNewContext(`(${script})`, {
+        document, window, innerWidth: 600, innerHeight: 300, Node: {ELEMENT_NODE: 1}, sidNodes: [null, button],
+    });
+    const told = () => {
+        const {x, covered, disabled} = inspect('target', [1, true]);
+        return {point: x !== undefined, covered: !!covered, disabled: !!disabled};
+    };
+    assert.deepEqual(told(), {point: true, covered: false, disabled: false});
+    marks = [':disabled'];
+    assert.deepEqual(told(), {point: true, covered: false, disabled: true});
+    reached = false;
+    assert.deepEqual(told(), {point: false, covered: true, disabled: true});
+    marks = ['[aria-disabled=true]'];
+    assert.deepEqual(told(), {point: false, covered: true, disabled: true});
+    reached = true;
+    assert.deepEqual(told(), {point: true, covered: false, disabled: false}, 'the page may answer a click on one only marked as disabled');
+    marks = [];
+    reached = false;
+    assert.deepEqual(told(), {point: false, covered: true, disabled: false});
+});
+
 test('paste replaces only the identified, focused field and verifies its value', async () => {
     let selected = false;
     const editor = {

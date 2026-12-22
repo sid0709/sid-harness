@@ -197,6 +197,17 @@ fn a_dropdown_asked_for_at_a_point_of_the_frame_is_asked_of_the_frame_at_the_poi
 }
 
 #[test]
+fn a_field_of_the_frame_typed_into_again_is_asked_in_the_frame_for_what_it_holds() {
+    let (page, asked) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    asked.lock().unwrap().clear();
+    let selected = framed.script(PageId::Run, "input", json!({"type": "retype", "id": 4, "select": true})).unwrap();
+    assert_eq!(selected, json!(true));
+    assert_eq!(*asked.lock().unwrap(), [r#"F1 input {"type":"retype","id":1,"select":true}"#]);
+}
+
+#[test]
 fn choose_reaches_the_dropdown_that_has_the_keyboard_in_the_frame() {
     let (page, asked) = Embedding::new();
     let framed = Framed::new(Box::new(page));

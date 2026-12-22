@@ -306,6 +306,8 @@
             current = root.host || root.defaultView?.frameElement;
             if (!current) return identity;
         }
+        // A disabled control takes no click, wherever it is hit. One only marked as disabled may answer a click that reaches it.
+        const off = marks => el.matches(marks) ? {disabled: true} : {};
         const {left, top, right, bottom} = area;
         // A sticky header can cover the center without covering the whole target.
         for (const [across, down] of [[.5, .5], [.5, .85], [.5, .15], [.15, .5], [.85, .5],
@@ -315,10 +317,10 @@
                 const hit = root.elementFromPoint?.(x + dx, y + dy);
                 return hit && current.contains(hit);
             })) {
-                return {...identity, x, y};
+                return {...identity, x, y, ...off(":disabled")};
             }
         }
-        return {...identity, covered: true, href: linkDestination(el)};
+        return {...identity, covered: true, href: linkDestination(el), ...off(":disabled,[aria-disabled=true]")};
     }
     if (operation === "file_control") {
         // The file control the node is or holds: itself, the control of its label, the one file input

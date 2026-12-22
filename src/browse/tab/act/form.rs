@@ -39,7 +39,38 @@ pub(super) fn step(actions: &[Action], i: usize) -> FieldStep<'_> {
     }
 }
 
+/// The field the text of action `i` is for, when the plan leaves to the run where in the field it goes: a plain click right before gave that field
+/// the keyboard, or the action names it and is the first of its batch. After a key or other text, the plan has placed the caret itself.
+pub(super) fn field_to_fill(actions: &[Action], i: usize) -> Option<u32> {
+    let before = actions[..i].iter().rev().find(|action| !matches!(action.kind, Kind::Wait { .. }));
+    let gave = match before {
+        None => &actions[i],
+        Some(click) if matches!(&click.kind, Kind::Click { modifiers, .. } if modifiers.is_empty()) => click,
+        Some(_) => return None,
+    };
+    gave.target.as_ref().map(|target| target.id)
+}
+
+/// Said of text that took the place of what the run had typed there before.
+const REPLACED: &str = "this text replaced what was typed there before";
+
 impl Tab {
+    /// Types the action's words into the field that has the keyboard. Typed again into the field `to_fill`, they replace what the run typed there
+    /// before: a recorded run that clicked a box and typed its code again sent the old code and the new one as one.
+    pub(super) fn type_in(&self, action: &Action, to_fill: Option<u32>, state: &Value) -> Result<String, String> {
+        let field = state["focusId"].as_u64().filter(|id| *id != 0);
+        let replaced = field.is_some_and(|id| {
+            let asked = json!({"type": "retype", "id": id, "select": to_fill.map(u64::from) == Some(id), "scripted": !self.page.real_input()});
+            self.page.script(PageId::Run, "input", asked).is_ok_and(|selected| selected == true)
+        });
+        match &action.kind {
+            Kind::Type { vault: Some(key), .. } => self.type_detail(key, state)?,
+            Kind::Type { text, secret, .. } => self.type_text(text, *secret, state)?,
+            _ => return Err("This action types no text.".into()),
+        }
+        Ok(if replaced { REPLACED.into() } else { String::new() })
+    }
+
     // An anchored text field needs no cursor animation delay. Still check the live
     // page and dispatch its real mouse events; the next action verifies the focus.
     pub(super) fn click_field(

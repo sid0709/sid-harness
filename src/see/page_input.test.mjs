@@ -258,3 +258,51 @@ test('a visible option label wins over a different option’s internal value', (
     assert.equal(select.selectedIndex, 1);
     assert.deepEqual(select.seen, ['input', 'change']);
 });
+
+test('text typed again replaces only what the run typed into that field before', () => {
+    const field = new Field();
+    field.select = () => field.setSelectionRange(0, field.value.length);
+    const document = {activeElement: field};
+    const window = {document, ...events};
+    document.defaultView = window;
+    const run = runInNewContext(`(${script})`, {document, window, sidNodes: [null, field], ...events});
+    const retype = (extra = {}) => run('input', {type: 'retype', id: 1, select: true, scripted: true, ...extra});
+    const type = text => run('input', {type: 'text', text});
+
+    field.value = '+1 ';
+    field.setSelectionRange(3, 3);
+    assert.equal(retype(), false, 'the page put this there');
+    type('555 0100');
+    assert.equal(field.value, '+1 555 0100');
+    assert.equal(retype({select: false}), false, 'the plan placed the caret');
+    type(' x2');
+    assert.equal(field.value, '+1 555 0100 x2');
+    assert.equal(retype({id: 0}), false, 'another field is meant');
+    assert.equal(retype(), true);
+    type('555 0199');
+    assert.equal(field.value, '555 0199');
+    field.value = '';
+    assert.equal(retype(), false, 'nothing is left there to replace');
+    field.value = 'again';
+    field.localName = 'textarea';
+    assert.equal(retype(), false, 'a text area is added to');
+    field.localName = 'input';
+    field.readOnly = true;
+    assert.equal(retype(), false);
+});
+
+test('an email field, which tells no selection, is emptied for text typed again by script', () => {
+    const field = new Field();
+    Object.assign(field, {type: 'email', select: () => {}, setSelectionRange: () => { throw new Error('no selection'); }, selectionStart: null, selectionEnd: null});
+    const document = {activeElement: field};
+    const window = {document, ...events};
+    document.defaultView = window;
+    const run = runInNewContext(`(${script})`, {document, window, sidNodes: [null, field], ...events});
+    for (const address of ['ada@old.example', 'ada@new.example']) {
+        run('input', {type: 'retype', id: 1, select: true, scripted: true});
+        run('input', {type: 'text', text: address});
+        assert.equal(field.value, address);
+    }
+    assert.equal(run('input', {type: 'retype', id: 1, select: true, scripted: false}), true);
+    assert.equal(field.value, 'ada@new.example', 'real input replaces the selection itself');
+});

@@ -156,7 +156,7 @@ impl Browser for Tab {
                     }
                     self.diagnostic(event);
                 }
-                match self.act_one(action, field, measured) {
+                match self.act_one(action, field, form::field_to_fill(actions, index), measured) {
                     Ok(detail) => {
                         result.ok = true;
                         result.detail = detail;

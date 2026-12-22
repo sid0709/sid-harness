@@ -149,6 +149,21 @@
         el.focus({preventScroll: true});
         return active() === el && (!direct || el.value === "");
     }
+    // Text is about to go into the field `id`, which has the keyboard (`browse/tab/act/form.rs`). What the run typed there before is
+    // selected, so the text replaces it, as it does for a person who types an answer again; `select` is false when the plan placed the
+    // caret itself. What the page put there (a country's code, the start of an address) stays, and a text area is added to.
+    if (args.type === "retype") {
+        const el = active();
+        if (!el || globalThis.sidNodes?.[args.id] !== el || tag(el) !== "input" || !(editable(el) || secretField(el))) return false;
+        const typed = globalThis.sidTyped ||= new WeakSet();
+        const again = args.select && typed.has(el) && el.value !== "";
+        typed.add(el);
+        if (!again) return false;
+        el.select();
+        // An email or a number field tells no selection, so typing by script would add to it: it is emptied for that.
+        if (args.scripted && el.selectionStart === null) setValue(el, "", 0, "deleteContentBackward");
+        return true;
+    }
     // A native dropdown (a select that shows one option): the one a click lands on, the node `id` of the map or the
     // point `x`, `y`, is given the keyboard as the click would give it, without the list a click opens, which on a Mac
     // is a native menu that holds the browser while it is open (`browse/tab/dropdown.rs`). With neither, whether the

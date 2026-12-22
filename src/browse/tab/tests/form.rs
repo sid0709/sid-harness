@@ -1,9 +1,13 @@
 use super::*;
 
+#[derive(Default)]
 pub(super) struct Field {
     covered: Mutex<bool>,
     stays_covered: bool,
     focus: Mutex<u32>,
+    disabled: bool,
+    /// Whether the run typed into it before, and the text is still there.
+    typed_before: bool,
 }
 
 impl Field {
@@ -12,6 +16,7 @@ impl Field {
         Some(match operation {
             "measure" => json!({"url":URL, "viewport":viewport(), "revision":0,
                 "focusId":focus, "editable":focus != 0}),
+            "target" if self.disabled => json!({"name":"City","role":"textbox","x":30,"y":40,"disabled":true}),
             "target" if *self.covered.lock().unwrap() => {
                 json!({"name":"City","role":"textbox","covered":true})
             }
@@ -27,6 +32,7 @@ impl Field {
                 }
                 json!(true)
             }
+            "input" if args["type"] == "retype" => json!(self.typed_before && args["select"] == true),
             "input" if args["type"] == "refocus" => {
                 assert_eq!(args["id"], 1);
                 *self.focus.lock().unwrap() = 1;
@@ -43,6 +49,7 @@ fn run(focus: u32, stays_covered: bool) -> (Vec<ActionResult>, Vec<String>) {
         covered: Mutex::new(true),
         stays_covered,
         focus: Mutex::new(focus),
+        ..Field::default()
     });
     let mut tab = tab_on(page);
     tab.observe(false).unwrap();
@@ -109,9 +116,8 @@ fn direct_targets_move_focus_without_clicking_and_reject_redirects() {
     for focus in [1, 99] {
         let (mut page, log) = Scripted::new(true);
         page.field = Some(Field {
-            covered: Mutex::new(false),
-            stays_covered: false,
             focus: Mutex::new(focus),
+            ..Field::default()
         });
         let mut tab = tab_on(page);
         tab.observe(false).unwrap();
@@ -138,4 +144,72 @@ fn direct_targets_move_focus_without_clicking_and_reject_redirects() {
         );
         assert!(!events.iter().any(|s| s.contains("Pressed")));
     }
+}
+
+/// The field of the made-up page, for an action on it.
+fn on_field(id: &str, kind: Kind) -> Action {
+    let mut action = Action::new(id, kind);
+    action.target = Some(crate::action::Target { id: 1, role: "textbox".into(), name: "City".into(), ..Default::default() });
+    action
+}
+
+fn typing(text: &str) -> Kind {
+    Kind::Type { text: text.into(), secret: false, vault: None }
+}
+
+fn click() -> Kind {
+    Kind::Click { x: 30., y: 40., modifiers: String::new() }
+}
+
+/// What the page is asked before the text goes in, for each way a plan can get there; the text that replaced another says so.
+#[test]
+fn text_typed_again_replaces_the_run_s_own_unless_the_plan_placed_the_caret() {
+    let end = || Action::new("k", Kind::Key { keys: "End".into() });
+    let plans = [
+        (vec![on_field("c", click()), Action::new("t", typing("Boston"))], true),
+        (vec![on_field("c", click()), Action::new("w", Kind::Wait { ms: 1 }), Action::new("t", typing("Boston"))], true),
+        (vec![on_field("t", typing("Boston"))], true),
+        (vec![Action::new("t", typing("Boston"))], false),
+        (vec![end(), on_field("t", typing(" City"))], false),
+        (vec![on_field("c", click()), end(), Action::new("t", typing(" City"))], false),
+        (vec![on_field("s", typing("New ")), on_field("t", typing("York"))], false),
+    ];
+    for (plan, replaces) in plans {
+        for typed_before in [true, false] {
+            let (mut page, asked) = Scripted::new(true);
+            page.field = Some(Field { focus: Mutex::new(1), typed_before, ..Field::default() });
+            let mut tab = tab_on(page);
+            tab.observe(false).unwrap();
+            let results = tab.act(&plan).unwrap();
+            assert!(results.iter().all(|result| result.ok), "{results:?}");
+            let asked = asked.lock().unwrap();
+            let last = asked.iter().rposition(|line| line.starts_with("field input") && line.contains("retype")).expect("the page is asked each time");
+            assert!(asked[last].contains(&format!("\"select\":{replaces}")), "{plan:?}: {}", asked[last]);
+            assert!(asked[last..].iter().any(|line| line.starts_with("input Text")), "it is asked before the text goes in: {asked:?}");
+            assert_eq!(results.last().unwrap().detail.contains("replaced"), replaces && typed_before, "{plan:?}");
+        }
+    }
+}
+
+/// A disabled field is told as disabled and gets no click and no text; a pointer may rest on it, for what the page says there.
+#[test]
+fn a_disabled_control_is_told_and_gets_no_input() {
+    let act = |actions: &[Action]| {
+        let (mut page, asked) = Scripted::new(true);
+        page.field = Some(Field { disabled: true, ..Field::default() });
+        let mut tab = tab_on(page);
+        tab.observe(false).unwrap();
+        let results = tab.act(actions).unwrap();
+        let sent = asked.lock().unwrap().iter().filter(|line| line.starts_with("input ")).count();
+        (results, sent)
+    };
+    let double = Kind::DoubleClick { x: 30., y: 40., modifiers: String::new() };
+    for kind in [click(), double, typing("Boston")] {
+        let (results, sent) = act(&[on_field("a", kind)]);
+        assert!(!results[0].ok && results[0].error.contains("disabled") && sent == 0, "{results:?}");
+    }
+    let (results, sent) = act(&[on_field("c", click()), Action::new("t", typing("Boston"))]);
+    assert!(results[0].error.contains("disabled") && results[1].skipped && sent == 0, "{results:?}");
+    let (results, sent) = act(&[on_field("h", Kind::Hover { x: 30., y: 40., modifiers: String::new() })]);
+    assert!(results[0].ok && sent == 1, "{results:?}");
 }
