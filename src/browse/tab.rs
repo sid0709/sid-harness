@@ -270,6 +270,10 @@ impl RunBrowser for Tab {
         self.teller.tell(told);
     }
 
+    fn tell_through(&mut self, teller: Teller) {
+        self.teller = teller;
+    }
+
     fn check(&self) -> Result<(), String> {
         Tab::check(self)
     }

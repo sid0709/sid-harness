@@ -6,10 +6,12 @@
 
 pub mod agenda;
 pub mod board;
+mod crew;
 mod guard;
 mod host;
 mod intend;
 pub mod keeper;
+mod made;
 pub mod picture;
 mod protocol;
 mod reduce;
@@ -22,10 +24,12 @@ mod unkept;
 #[cfg(test)]
 mod tests;
 
+pub use crew::{Crew, Piece, PieceId, PieceState};
 pub use guard::guarded;
 pub use host::{MissionHost, MissionListener};
 pub use keeper::Keeper;
 pub use intend::{DetailReply, Effects, KeptDetail, KeptFact, MissionVault, Refusal, intend};
+pub use made::MadeFile;
 pub use protocol::*;
 pub use store::{MissionStore, MissionSummary};
 pub use told::{Teller, Told};

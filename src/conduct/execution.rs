@@ -58,6 +58,7 @@ pub fn run(
         if let Some(offer) = journey.apply_sheet(agent, id, tools) {
             browser.tell(Told::Question(offer));
         }
+        journey.tell_files(|told| browser.tell(told));
         browser.focus_survey(focus.clone());
         let started = Instant::now();
         agent.diagnostic(id, serde_json::json!({"phase":"observe.start","retry":retried}));

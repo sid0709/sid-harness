@@ -22,6 +22,7 @@ mod metered;
 pub mod options;
 pub mod search;
 mod steps;
+mod told_files;
 pub mod toolbox;
 mod unattended;
 mod verification;
@@ -29,7 +30,7 @@ pub mod watch;
 
 pub use browser_run::{DraftPage, Journey};
 pub use history::run_folder;
-pub use host::{Job, Lines, RunBrowser, RunHost, RunTools};
+pub use host::{Beside, Job, Lines, RunBrowser, RunHost, RunTools};
 pub use keyed::{KeyClients, KeyProvider};
 pub use unattended::{conduct_unattended, prepare_folder};
 

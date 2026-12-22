@@ -2,7 +2,11 @@
 //! a web page, writing a Word file, running a program. Each platform gives what it has (`RunHost::workshop`), and the run is
 //! told of what is there and of nothing else.
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
 
 /// Said of what the platform does not do.
 const NOT_HERE: &str = "This device cannot do that.";
@@ -23,6 +27,8 @@ pub struct Program<'a> {
     pub folder: &'a Path,
     /// How long it may go on: a program that waits for what never comes would hold the run.
     pub wait: Duration,
+    /// Set when the person stops the run: the program is ended with it.
+    pub stopped: Arc<AtomicBool>,
 }
 
 /// How a program ended.

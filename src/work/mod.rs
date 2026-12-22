@@ -100,6 +100,11 @@ pub struct WorkFile {
 }
 
 impl WorkFile {
+    /// When it was last written, as the disk says it.
+    pub(crate) fn written(&self) -> u64 {
+        self.changed
+    }
+
     /// The file as the run is told of it: its name, what it is, how large, where it is from and what it was said to be.
     pub fn line(&self) -> String {
         let note = if self.note.is_empty() { String::new() } else { format!(": {}", self.note) };

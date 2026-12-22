@@ -4,8 +4,8 @@ use super::{Script, choice, decision, detail, plain};
 use crate::learn::Proposal;
 use crate::run::Choice;
 use crate::mission::{
-    AskId, AskKind, AskState, Change, DraftNote, DraftState, Ending, How, Line, MissionEvent, MissionSnapshot,
-    OfferId, OfferState, RunState, Source,
+    AskId, AskKind, AskState, Change, Crew, DraftNote, DraftState, Ending, How, Line, MadeFile, MissionEvent, MissionSnapshot,
+    OfferId, OfferState, Piece, PieceId, PieceState, RunState, Source,
 };
 
 fn ask(leg: u32, id: &str) -> AskId {
@@ -224,4 +224,47 @@ fn a_question_s_answers_are_kept_and_an_older_mission_s_plain_answers_still_read
     let Change::Asked { question } = event.change else { panic!("an ask") };
     assert_eq!(question.options, vec![Choice::new("Blue"), Choice::new("Red")]);
     assert!(question.recommended().is_none() && question.why.is_empty());
+}
+
+#[test]
+fn a_file_made_anew_in_the_same_run_stands_where_it_stood() {
+    let file = |bytes: u64| MadeFile { name: "plan.pdf".into(), path: "/c/plan.pdf".into(), bytes, ..MadeFile::default() };
+    let shown = |script: &Script| -> Vec<u64> {
+        script.mission.lines.iter().filter_map(|line| if let Line::File { file } = line { Some(file.bytes) } else { None }).collect()
+    };
+    let mut script = Script::new();
+    script.begun("Write the plan").change(Change::File { file: file(1) });
+    script.change(Change::Step { text: "Reading it back".into() });
+    script.change(Change::File { file: file(2) });
+    assert_eq!(shown(&script), [2], "one line for one file, as it is now");
+    script.change(Change::Finished { answered: true, text: "Written.".into(), sources: Vec::new() });
+    script.begun("Make it shorter").change(Change::File { file: file(3) });
+    assert_eq!(shown(&script), [2, 3], "a later run shows the file it made in its own place");
+}
+
+#[test]
+fn the_pieces_of_a_task_change_in_place_and_none_goes_on_after_the_run() {
+    let piece = |state: PieceState, said: &str| Piece { title: "One".into(), state, said: said.into(), page: String::new() };
+    let crew = |script: &Script, at: usize| -> Vec<PieceState> {
+        let crews: Vec<&Crew> = script.mission.lines.iter().filter_map(|line| if let Line::Crew { crew } = line { Some(crew) } else { None }).collect();
+        crews[at].pieces.iter().map(|piece| piece.state).collect()
+    };
+    let begun = || Crew { number: 1, title: "Read the pages".into(), pieces: vec![Piece::default(), Piece::default(), Piece::default()] };
+    let at = |piece: u32| PieceId { crew: 1, piece };
+    let mut script = Script::new();
+    script.begun("Compare them").change(Change::Crew { crew: begun() });
+    script.change(Change::Piece { id: at(1), piece: piece(PieceState::Done, "Read.") });
+    script.change(Change::Piece { id: at(3), piece: piece(PieceState::Working, "Opening the page") });
+    script.change(Change::Piece { id: at(0), piece: piece(PieceState::Failed, "") });
+    script.change(Change::Piece { id: at(9), piece: piece(PieceState::Failed, "") });
+    script.change(Change::Piece { id: PieceId { crew: 2, piece: 1 }, piece: piece(PieceState::Failed, "") });
+    assert_eq!(crew(&script, 0), [PieceState::Done, PieceState::Waiting, PieceState::Working], "a piece it does not have changes nothing");
+    script.change(Change::Stopped { message: "Stopped.".into() });
+    assert_eq!(crew(&script, 0), [PieceState::Done, PieceState::Left, PieceState::Left]);
+    script.begun("Again").change(Change::Crew { crew: begun() });
+    script.change(Change::Piece { id: at(1), piece: piece(PieceState::NeedsPerson, "Sign in") });
+    assert_eq!(crew(&script, 0)[0], PieceState::Done, "the crews of a later run are counted anew");
+    assert_eq!(crew(&script, 1)[0], PieceState::NeedsPerson);
+    let json = serde_json::to_string(&script.mission).unwrap();
+    assert_eq!(serde_json::from_str::<MissionSnapshot>(&json).unwrap(), script.mission);
 }

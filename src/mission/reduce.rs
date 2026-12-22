@@ -8,6 +8,7 @@ use super::protocol::{
     Ask, AskId, AskKind, AskState, Change, Draft, DraftNote, DraftState, Ending, Fact, How, Line, MissionEvent,
     MissionSnapshot, Offer, OfferId, OfferState, RunState, Source,
 };
+use super::{MadeFile, Piece, PieceId};
 use crate::{learn::Proposal, run::Question};
 
 /// How many characters of the first request the title keeps.
@@ -72,6 +73,9 @@ impl MissionSnapshot {
                 }
             }
             Change::Picture { path } => self.lines.push(Line::Picture { path: path.clone() }),
+            Change::File { file } => self.made(file),
+            Change::Crew { crew } => self.lines.push(Line::Crew { crew: crew.clone() }),
+            Change::Piece { id, piece } => self.piece(*id, piece),
             Change::Draft { note } => self.draft(note),
             Change::Finished { answered, text, sources } => self.finish(*answered, text, sources, event.at_ms),
             Change::Stopped { message } => self.stop(message, event.at_ms),
@@ -186,6 +190,31 @@ impl MissionSnapshot {
         self.lines.push(Line::Fact { question: question.to_owned() });
     }
 
+    /// A file made anew in the same run stands where it stood, as it is now.
+    fn made(&mut self, file: &MadeFile) {
+        let since = self.lines.iter().rposition(|line| matches!(line, Line::Took { .. })).map_or(0, |at| at + 1);
+        let known = self.lines[since..].iter_mut().find_map(|line| match line {
+            Line::File { file: known } if known.path == file.path => Some(known),
+            _ => None,
+        });
+        match known {
+            Some(known) => known.clone_from(file),
+            None => self.lines.push(Line::File { file: file.clone() }),
+        }
+    }
+
+    /// The crews of a run are counted anew by each run: a piece is of the last crew of its number.
+    fn piece(&mut self, id: PieceId, piece: &Piece) {
+        let crew = self.lines.iter_mut().rev().find_map(|line| match line {
+            Line::Crew { crew } if crew.number == id.crew => Some(crew),
+            _ => None,
+        });
+        let at = usize::try_from(id.piece).ok().and_then(|piece| piece.checked_sub(1));
+        if let Some(known) = crew.zip(at).and_then(|(crew, at)| crew.pieces.get_mut(at)) {
+            known.clone_from(piece);
+        }
+    }
+
     fn draft(&mut self, note: &DraftNote) {
         let shown = self.lines.iter().rposition(|line| matches!(line, Line::Draft { draft } if draft.state.is_open()));
         let draft = match note {
@@ -271,10 +300,10 @@ impl MissionSnapshot {
             ask.state = AskState::Closed;
         }
         for line in &mut self.lines {
-            if let Line::Draft { draft } = line
-                && draft.state.is_open()
-            {
-                draft.state = DraftState::Stopped;
+            match line {
+                Line::Draft { draft } if draft.state.is_open() => draft.state = DraftState::Stopped,
+                Line::Crew { crew } => crew.end(),
+                _ => {}
             }
         }
         self.confirmed = None;

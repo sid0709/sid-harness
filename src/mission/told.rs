@@ -7,7 +7,7 @@ use std::{fmt, path::PathBuf, sync::Arc};
 
 use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
-use super::{AskId, Change, DraftNote};
+use super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId};
 
 /// What a run tells the person while it works.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +37,12 @@ pub enum Told {
     Fact(String),
     /// A picture the run made, kept as this file.
     Picture(PathBuf),
+    /// A file of the chat that the run made, saved or pictured, or made anew.
+    File(MadeFile),
+    /// The run works on independent pieces of the task at the same time.
+    Crew(Crew),
+    /// How one of them stands now.
+    Piece(PieceId, Piece),
     /// The answer a web search drafted, while it is checked on its page.
     Draft(DraftNote),
 }
@@ -57,6 +63,9 @@ impl Told {
             Self::Proposals(proposals) => Change::Offered { proposals: proposals.clone() },
             Self::Fact(question) => Change::Fact { question: question.clone() },
             Self::Picture(path) => Change::Picture { path: path.clone() },
+            Self::File(file) => Change::File { file: file.clone() },
+            Self::Crew(crew) => Change::Crew { crew: crew.clone() },
+            Self::Piece(id, piece) => Change::Piece { id: *id, piece: piece.clone() },
             Self::Draft(note) => Change::Draft { note: note.clone() },
         }
     }
@@ -78,6 +87,9 @@ impl Told {
             Self::Proposals(..) => "proposals",
             Self::Fact(..) => "fact",
             Self::Picture(..) => "picture",
+            Self::File(..) => "file",
+            Self::Crew(..) => "crew",
+            Self::Piece(..) => "piece",
             Self::Draft(..) => "draft",
         }
     }

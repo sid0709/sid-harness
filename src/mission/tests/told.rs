@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use super::super::{AskId, Change, DraftNote, RunState, Teller, Told};
+use super::super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId, PieceState, RunState, Teller, Told};
 use super::Script;
 use crate::run::Question;
 
@@ -28,6 +28,12 @@ fn every_kind_of_told_is_the_change_the_window_made_of_it() {
         (Told::Paused("Solve the check".into()), Change::Handoff { message: "Solve the check".into() }),
         (Told::Fact("Do you have a car?".into()), Change::Fact { question: "Do you have a car?".into() }),
         (Told::Picture(PathBuf::from("/d/Sid 1.png")), Change::Picture { path: PathBuf::from("/d/Sid 1.png") }),
+        (Told::File(MadeFile { name: "menu.pdf".into(), ..MadeFile::default() }), Change::File { file: MadeFile { name: "menu.pdf".into(), ..MadeFile::default() } }),
+        (Told::Crew(Crew { number: 1, ..Crew::default() }), Change::Crew { crew: Crew { number: 1, ..Crew::default() } }),
+        (
+            Told::Piece(PieceId { crew: 1, piece: 2 }, Piece { state: PieceState::Done, ..Piece::default() }),
+            Change::Piece { id: PieceId { crew: 1, piece: 2 }, piece: Piece { state: PieceState::Done, ..Piece::default() } },
+        ),
         (
             Told::Draft(DraftNote::Writing { answer: "It opens at 9".into() }),
             Change::Draft { note: DraftNote::Writing { answer: "It opens at 9".into() } },

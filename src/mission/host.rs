@@ -133,6 +133,8 @@ fn rewrites_snapshot(change: &Change) -> bool {
             | Change::Status { .. }
             | Change::Resources { .. }
             | Change::Picture { .. }
+            | Change::File { .. }
+            | Change::Piece { .. }
             | Change::Draft { .. }
     )
 }

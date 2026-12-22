@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     chat::Chat,
-    mission::{RunCommand, Teller, Told},
+    mission::{PieceId, RunCommand, Teller, Told},
     ports::{Browser, Error, ToolPort},
     task::Resource,
     tools::Tool,
@@ -60,6 +60,27 @@ pub trait RunHost: Send {
     fn workshop(&self) -> Option<Arc<dyn Workshop>> {
         None
     }
+    /// How many independent pieces of a task this device carries at the same time, each in a tab of its own (`beside`): as
+    /// many as its memory has room for. None where the platform has no such tabs.
+    fn carries(&self) -> usize {
+        0
+    }
+    /// The platform for one piece of the task, which a thread of its own works on while others go on: its browser works in a
+    /// new tab out of the person's sight, and is stopped with the run. `piece` is how the mission counts it (`mission::Crew`),
+    /// so that the person can open its tab from there; `title` is what to call it. None when no more tabs can be opened.
+    fn beside(&self, _piece: PieceId, _title: &str) -> Option<Beside> {
+        None
+    }
+    /// Said to the platform of a piece when the piece is over: its tab is closed, or left open for the person, who has
+    /// something to do there (`keep`).
+    fn over(&self, _keep: bool) {}
+}
+
+/// What the platform gives a piece of the task that is worked on beside others (`RunHost::beside`).
+pub struct Beside {
+    pub host: Box<dyn RunHost>,
+    /// The run's own tools, for this piece: one that asks something of the page in view asks the piece's page.
+    pub tools: Box<dyn RunTools>,
 }
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
@@ -77,6 +98,8 @@ pub trait RunBrowser: Browser {
 
     /// Tells the person what the run does, as the run's other parts tell it.
     fn tell(&self, told: Told);
+    /// Has `tell` go through `teller` from now on: a piece of a task tells what it does as a piece.
+    fn tell_through(&mut self, _teller: Teller) {}
     /// Whether the run may go on: an error once it was stopped, or once its tab is gone.
     fn check(&self) -> Result<(), String>;
     /// Waits for `duration`, and hears a stop meanwhile.

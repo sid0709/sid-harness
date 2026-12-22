@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::{Crew, MadeFile, Piece, PieceId};
 use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
 /// One change of a mission, numbered by its host from 1 in the order the changes happened.
@@ -63,6 +64,12 @@ pub enum Change {
     FactAnswered { question: String, yes: bool, saved: String },
     /// A picture the run made for the person, kept as a file.
     Picture { path: PathBuf },
+    /// A file of the chat the run made, saved or pictured, or made anew.
+    File { file: MadeFile },
+    /// The run began to work on independent pieces of the task at the same time.
+    Crew { crew: Crew },
+    /// How one of them stands now.
+    Piece { id: PieceId, piece: Piece },
     /// The answer a web search drafted, as it is written and checked on its page.
     Draft { note: DraftNote },
     /// The run ended: with its answer (`answered`), or with why it could not give one.
@@ -211,6 +218,10 @@ pub enum Line {
     Resource { event: ResourceEvent },
     Draft { draft: Draft },
     Picture { path: PathBuf },
+    /// A file of the chat, as it was last made.
+    File { file: MadeFile },
+    /// The pieces of the task worked on at the same time, as they stand.
+    Crew { crew: Crew },
     /// Where a question was asked; its card is in `asks`.
     Ask { ask: AskId },
     /// Where answers were offered to keep; each is in `offers`, by its id.

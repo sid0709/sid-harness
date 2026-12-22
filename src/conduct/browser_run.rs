@@ -32,6 +32,7 @@ use super::{
     execution::run,
     options::RunOptions,
     search::{self, DRAFT_WAIT},
+    told_files::ToldFiles,
     watch::{Watch, Watched},
 };
 use crate::{chat::Chat, mission::{DraftNote, Told}};
@@ -73,6 +74,8 @@ pub struct Journey {
     /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
     /// (`apply_sheet`).
     pub sheet: Option<Receiver<Result<Sheet, String>>>,
+    /// The files the run makes, told to the person as they come.
+    pub(super) files: Option<ToldFiles>,
 }
 
 impl Journey {
@@ -133,6 +136,13 @@ impl Journey {
             }
         }
         said
+    }
+
+    /// Tells the person of the files that came since the last time.
+    pub(super) fn tell_files(&mut self, tell: impl Fn(Told)) {
+        if let Some(files) = &mut self.files {
+            files.tell(tell);
+        }
     }
 
     /// The person wrote while the run went on.
@@ -231,6 +241,7 @@ pub(super) fn browse(
     journey.start_url = task.start_url.clone();
     journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
     journey.keeps_memories = job.options.keeping.is_some();
+    journey.files = Some(ToldFiles::new(bench.files.clone()));
     if !task.milestones.is_empty() {
         lines.teller.tell(Told::Plan(Milestones::with_tools(
                 &task.milestones,
@@ -268,6 +279,7 @@ pub(super) fn browse(
         &tools,
         &mut journey,
     );
+    journey.tell_files(|told| lines.teller.tell(told));
     browser.release_pickers();
     browser.hide_cursor();
     // The keys of the Key Vault the run typed are counted as used.
