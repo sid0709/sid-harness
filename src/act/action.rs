@@ -79,6 +79,21 @@ pub struct Action {
     /// one that is not there yet is waited for. Never sent.
     #[serde(default, skip_serializing)]
     pub within: String,
+    /// Set on each action a `fill` was spread into (`model::entries`): the control is to end up holding what the action
+    /// says, whatever that takes, and one that does not take it holds nothing else up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Entry>,
+}
+
+/// What makes an action one entry of a `fill`: the harness's own single action for one of the controls the fill names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The id of the fill (`s1a2`), which all its entries share.
+    pub of: String,
+    /// For a control that is on or off (a box, a radio, a switch, a button that stays pressed): which it is to be. A click
+    /// flips such a control; an entry sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
 }
 
 /// A node of the page map named by an action: its number on the map the model was shown, and
@@ -138,6 +153,7 @@ impl Action {
             deferred: false,
             recipe_sig: String::new(),
             within: String::new(),
+            entry: None,
         }
     }
 

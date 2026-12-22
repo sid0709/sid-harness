@@ -5,7 +5,7 @@ use super::*;
 pub fn is_action_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "back" | "captcha" | "capture" | "choose" | "click" | "close_tab" | "double_click" | "download" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+        "back" | "captcha" | "capture" | "choose" | "click" | "close_tab" | "double_click" | "download" | "drag" | "eval" | "fill" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
     )
 }
 

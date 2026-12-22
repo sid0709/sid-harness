@@ -1,4 +1,7 @@
+use super::entries::{self, Single};
 use super::*;
+use crate::act::fill;
+use crate::action::Entry;
 
 /// Turns the model's actions into ones the browser can run, and says why it refused the rest.
 /// An action that would land outside the screenshot, type nothing, or press no key is refused
@@ -10,7 +13,7 @@ use super::*;
 /// model, in the engine): the words of the label only find the controls it may mean, and which of them is meant is the
 /// resolver's to say. The control it names is the one clicked (the words are what the model read on the page, and a
 /// number is easily one off); when it names none, the number stands. No action is refused for its label, and no plan
-/// with it.
+/// with it. A `fill` is spread into the single actions of its entries (`entries.rs`), and counts as the one action it is.
 pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions: usize, screens: &[f64], page: Option<&PageMap>, resolver: &dyn LabelResolver) -> (Vec<Action>, Vec<String>) {
     let max_actions = if raw.iter().all(|a| a.kind == "read") {
         max_actions.max(crate::model::MAX_READ_PAGES)
@@ -24,18 +27,34 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
     // Whether every action from the first that waits for its result on is a read out of sight: reads that follow it go with it. A run
     // of 2026-12-10 had a script's read of Notion and the store's pages planned together, and the pages were left for another step.
     let mut reads_only = false;
-    for (i, input) in raw.into_iter().enumerate() {
-        let n = i + 1;
+    // An action refused whole: a fill is told of once, not for each of its entries.
+    let mut refused_whole = 0;
+    for Single { n, mark, place, input, on, refused } in entries::spread(raw, page) {
+        if n == refused_whole {
+            continue;
+        }
+        let of = format!("s{step}a{n}");
+        let entry = !mark.is_empty();
+        let whole = format!("action {n} ({})", if entry { "fill" } else { input.kind.as_str() });
+        let begun = entry && valid.last().and_then(|action: &Action| action.entry.as_ref()).is_some_and(|entry| entry.of == of);
         if let Some(first) = tab_action {
-            dropped.push(format!("action {n} ({}): not sent, since action {first} is a tab action and the rest of the plan was made for the page it leaves; plan it again at the next look", input.kind));
+            dropped.push(format!("{whole}: not sent, since action {first} is a tab action and the rest of the plan was made for the page it leaves; plan it again at the next look"));
+            refused_whole = n;
             continue;
         }
         if let Some(first) = mail_action {
-            dropped.push(format!("action {n} ({}): not sent, since action {first} takes a code or a link from the mail, which comes with the next look; plan it again then", input.kind));
+            dropped.push(format!("{whole}: not sent, since action {first} takes a code or a link from the mail, which comes with the next look; plan it again then"));
+            refused_whole = n;
             continue;
         }
-        if valid.len() >= max_actions {
-            dropped.push(format!("action {n} ({}): only {max_actions} actions run per step", input.kind));
+        if !begun && fill::count(&valid) >= max_actions {
+            dropped.push(format!("{whole}: only {max_actions} actions run per step"));
+            refused_whole = n;
+            continue;
+        }
+        let said = format!("{whole}{place}");
+        if let Some(why) = refused {
+            dropped.push(format!("{said}: {why}"));
             continue;
         }
         let mut input = input;
@@ -59,7 +78,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         let mut target = match aim(&input, vp, page) {
             Ok(target) => target,
             Err(why) => {
-                dropped.push(format!("action {n} ({}): {why}", input.kind));
+                dropped.push(format!("{said}: {why}"));
                 continue;
             }
         };
@@ -84,7 +103,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             target = match aim(&input, vp, page.into()) {
                 Ok(target) => target,
                 Err(why) => {
-                    dropped.push(format!("action {n} ({}): {why}", input.kind));
+                    dropped.push(format!("{said}: {why}"));
                     continue;
                 }
             };
@@ -94,9 +113,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         // none is the model's mistake. With actions before it, what they do may bring the control (the
         // option of a list the click before it opens), and a control of the same name that is there
         // already is another one: it is bound on the look right before it runs (`anchor::bind`).
-        let mut deferred = false;
+        let mut deferred = entry && target.is_none();
         let target = match (target, page) {
-            (None, Some(page)) if names_by_words(&input) => {
+            (None, Some(page)) if !entry && names_by_words(&input) => {
                 if valid.is_empty() {
                     let commits = input.commit.as_deref().map(str::trim).is_some_and(|commit| !commit.is_empty());
                     match anchor::find_by_label(page, input.label.as_deref().unwrap_or(""), commits, input.within.as_deref().unwrap_or("")) {
@@ -105,7 +124,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
                             Some((anchor::target_of(&page.nodes[at], &identity), anchor::centre_of(&page.nodes[at], vp)))
                         }
                         Err(why) => {
-                            dropped.push(format!("action {n} ({}): {why}", input.kind));
+                            dropped.push(format!("{said}: {why}"));
                             continue;
                         }
                     }
@@ -124,28 +143,30 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
             input.url = page.nodes.iter().find(|node| node.id == link.id).map(|node| node.href.clone());
         }
         let aimed = target.as_ref().map(|(_, point)| *point).or(deferred.then_some(Point { x: 0.0, y: 0.0 }));
-        let kind = match kind_of(&input, vp, aimed) {
+        let kind = match if entry { entries::kind_of(&input, vp, aimed) } else { kind_of(&input, vp, aimed) } {
             Ok(kind) => kind,
             Err(why) => {
-                dropped.push(format!("action {n} ({}): {why}", input.kind));
+                dropped.push(format!("{said}: {why}"));
                 continue;
             }
         };
         if let Some(first) = fresh_look
             && !(reads_only && kind.out_of_sight())
         {
-            dropped.push(format!("action {n} ({}): wait for the result of action {first} before planning the next action", input.kind));
+            dropped.push(format!("{whole}: wait for the result of action {first} before planning the next action"));
+            refused_whole = n;
             // What the model planned after an action that does not go out was planned on top of it.
             reads_only = false;
             continue;
         }
-        let mut action = Action::new(format!("s{step}a{n}"), kind);
+        let mut action = Action::new(format!("{of}{mark}"), kind);
+        action.entry = entry.then_some(Entry { of, on });
         // A targeted action is placed by the browser, on the node, wherever the page is scrolled.
         if target.is_none()
             && !deferred
             && let Err(why) = place_on_screen(&mut action, input.screen, vp, screens)
         {
-            dropped.push(format!("action {n} ({}): {why}", input.kind));
+            dropped.push(format!("{said}: {why}"));
             continue;
         }
         // A scroll keeps its node in its kind (`Kind::Scroll::node`), for the browser to bring it into view or to scroll
@@ -182,6 +203,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         withhold_secrets_from_checks(&mut valid, page);
         derive_typing_checks(&mut valid, page);
     }
+    entries::settle_checks(&mut valid);
     (valid, dropped)
 }
 
@@ -208,10 +230,14 @@ const TYPED_INTO: &[&str] = &["textbox", "searchbox", "spinbutton", "clickable"]
 /// is to hold what was typed, in the way the page writes it (`check::Test::Typed`). A plan whose typing
 /// has no check is cut after a few actions for the model to look, and typing is the part of a form that
 /// the map can answer for at no cost. The control is the one the nearest action before the typing took
-/// hold of; a secret is never checked (`withhold_secrets_from_checks`).
+/// hold of; a secret is never checked (`withhold_secrets_from_checks`), and an entry of a fill is read back by the browser.
 fn derive_typing_checks(actions: &mut [Action], page: &PageMap) {
     let mut holding: Option<u32> = None;
     for action in actions.iter_mut() {
+        if action.entry.is_some() {
+            holding = None;
+            continue;
+        }
         if let Some(target) = &action.target {
             holding = Some(target.id);
         }
@@ -243,10 +269,15 @@ fn derive_typing_checks(actions: &mut [Action], page: &PageMap) {
 /// password and nor does the screen. What goes into a password box, or is typed from the vault by its
 /// key, gets no check on its value. (A code typed as a secret into boxes the page shows is another
 /// matter: its boxes are read, and the check says which character each holds.) The control the
-/// nearest action before the typing took hold of is the one it goes into.
+/// nearest action before the typing took hold of is the one it goes into. The check of a fill is about all of it
+/// (`entries::settle_checks`).
 fn withhold_secrets_from_checks(actions: &mut [Action], page: &PageMap) {
     let mut holding: Option<u32> = None;
     for action in actions.iter_mut() {
+        if action.entry.is_some() {
+            holding = None;
+            continue;
+        }
         if let Some(target) = &action.target {
             holding = Some(target.id);
         }
@@ -279,10 +310,14 @@ fn aim(input: &RawAction, vp: &Viewport, page: Option<&PageMap>) -> Result<Optio
 /// Gives the typing that goes into a control the map cannot read a check of its own: the text typed
 /// is to show in that control, which only the screen can say. A model that wrote no check for it
 /// (it sees nothing in the map to check) would otherwise go on blind and, finding nothing, type again.
-/// The control is the one the nearest action before the typing took hold of.
+/// The control is the one the nearest action before the typing took hold of. A fill tells of one it could not read back.
 pub fn check_typing_into_unreadable(actions: &mut [Action], page: &PageMap) {
     let mut holding: Option<u32> = None;
     for action in actions.iter_mut() {
+        if action.entry.is_some() {
+            holding = None;
+            continue;
+        }
         if let Some(target) = &action.target {
             holding = Some(target.id);
         }

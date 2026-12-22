@@ -3,9 +3,11 @@
 
 mod checks;
 mod actions;
+mod entries;
 mod schema;
 pub(crate) use schema::reply_schema_with_browser;
 pub use actions::is_action_kind;
+pub use entries::RawEntry;
 pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
 use actions::{commit_of, kind_of, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};
@@ -267,7 +269,7 @@ pub struct RawAction {
     #[serde(default)]
     pub option: Option<String>,
     /// The node of the page map to act on, by its number, in DOM mode.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "entries::number")]
     pub target: Option<u32>,
     /// The pages to read out of sight, for a read_pages.
     #[serde(default)]
@@ -306,6 +308,12 @@ pub struct RawAction {
     /// For an eval: the script.
     #[serde(default)]
     pub source: Option<String>,
+    /// For a fill: the controls, each with what it is to hold.
+    #[serde(default, alias = "fields", alias = "values", alias = "items", deserialize_with = "entries::read", skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<RawEntry>,
+    /// For a fill of one control, written without a list: what it is to hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 /// A point of a drag's path as the model writes it.

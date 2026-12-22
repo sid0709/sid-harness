@@ -123,6 +123,7 @@ impl Agent {
                 "read_pages" => capabilities.read_pages && (s.task.dom_mode() || capabilities.session),
                 "read_document" => capabilities.read_document,
                 "paste" => capabilities.paste && s.task.dom_mode(),
+                "fill" => s.task.dom_mode(),
                 "forward" | "reload" | "stop" | "find" => capabilities.chrome,
                 "eval" => capabilities.session,
                 "capture" | "download" => capabilities.files,
@@ -159,6 +160,7 @@ impl Agent {
             Some(decider) if self.checks_on(s) => Box::new(crate::ask::LabelAsker::new(decider)),
             _ => Box::new(model::NoResolver),
         };
+        s.name_files(&mut reply.actions);
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
         // What of the plan cannot go out as written is told to the model at its next look, with why. Only the trace was told before,
         // and a run went on counting on a key action of thirteen keys that never went out (2026-12-10). A step held back for a
@@ -170,10 +172,9 @@ impl Agent {
             }
         }
         dropped.extend(unavailable);
-        // How many actions of the plan could not be carried out: the click that sends the page
-        // waits for them.
-        // A survey or a resume is a request the harness grants, not an action lost.
-        let mut lost = written.saturating_sub(planned.len());
+        // How many actions of the plan could not be carried out, an entry of a fill for each it holds: the click that sends the
+        // page waits for them. A survey or a resume is a request the harness grants, not an action lost.
+        let mut lost = dropped.len();
         let (mut planned, survey_asked) = without_survey(planned);
         // A saved answer the model asks to read comes with its next look.
         let (kept, recalls) = without_recall(planned);
