@@ -224,6 +224,7 @@ impl Agent {
         };
         let mut system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks);
         system.push_str(&crate::tools::catalog_prompt(&s.task.tools));
+        system.push_str(&prompt::own_part(&s.task));
         // Fold the oldest turns before building the prompt when the history passes budget.
         let system_tokens = system.len() / 4;
         self.compact(s, system_tokens);

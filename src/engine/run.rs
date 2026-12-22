@@ -283,7 +283,7 @@ impl Agent {
     /// cannot be written never stops a run.
     fn trace_start(&self, session: &Session) {
         let Some(tracer) = &self.trace else { return };
-        let system = prompt::system_prompt(&session.task, &session.profile, &self.config, self.checks_available());
+        let system = prompt::system_prompt(&session.task, &session.profile, &self.config, self.checks_available()) + &prompt::own_part(&session.task);
         let info = SessionTrace {
             started: trace::rfc3339(session.created),
             start: StartTrace {

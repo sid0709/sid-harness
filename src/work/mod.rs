@@ -10,6 +10,7 @@ mod markup;
 mod media;
 mod names;
 mod office;
+mod parts;
 mod read;
 mod sheets;
 mod text;
@@ -34,10 +35,13 @@ use crate::tools::Tool;
 /// The list of the files, in their folder. Its name begins with a dot, as the names of the files never do.
 const LIST: &str = ".files.json";
 
-/// Whether a tool is one of the run's own, which work on the chat's files and reach nothing of the person's: no app, no way in to
-/// a site, and nothing anybody is asked to allow.
+/// The tool that has several parts of a task worked on at the same time (`conduct::workers`).
+pub(crate) const WORKERS: &str = "workers";
+
+/// Whether a tool is one of the run's own, which work on the chat's files and in the run's own tabs: no app, no way in to a site,
+/// and nothing anybody is asked to allow for being called.
 pub(crate) fn own(tool: &Tool) -> bool {
-    tool.id == tool::TOOL_ID
+    tool.id == tool::TOOL_ID || tool.id == WORKERS
 }
 
 /// What the run's own tools give, a line each, for whoever plans the request before the run begins.
@@ -45,6 +49,9 @@ pub(crate) fn abilities(tools: &[Tool]) -> String {
     let told = |id: &str| match id {
         tool::TOOL_ID => Some(
             "- It keeps the files of this chat: what the person handed over, what it makes, what a page saves. It reads documents, tables, pictures and recordings, writes files, turns one kind into another, and gives a page one of them to upload.",
+        ),
+        WORKERS => Some(
+            "- It works on several independent parts of a task at the same time, each in a tab of its own. When the same work is to be done for each of several things, or several works do not need each other's results, the approach says to find out first what each part needs, then to give all of them out at once, never one after another.",
         ),
         _ => None,
     };
@@ -114,7 +121,11 @@ impl WorkFile {
 
 /// The files of a chat, shared by everything that works with them.
 #[derive(Clone)]
-pub struct Workspace(Arc<Shelf>);
+pub struct Workspace {
+    shelf: Arc<Shelf>,
+    /// Set in the hands of one of several parts of a task that are worked on at the same time (`parts`).
+    part: Option<parts::Part>,
+}
 
 struct Shelf {
     folder: PathBuf,
@@ -123,7 +134,7 @@ struct Shelf {
 
 impl std::fmt::Debug for Workspace {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("Workspace").field(&self.0.folder).finish()
+        formatter.debug_struct("Workspace").field("folder", &self.shelf.folder).field("part", &self.part).finish()
     }
 }
 
@@ -132,32 +143,46 @@ impl Workspace {
     pub fn open(folder: impl Into<PathBuf>) -> Self {
         let folder = folder.into();
         let files = std::fs::read(folder.join(LIST)).ok().and_then(|list| serde_json::from_slice(&list).ok()).unwrap_or_default();
-        let workspace = Self(Arc::new(Shelf { folder, files: Mutex::new(files) }));
+        let workspace = Self { shelf: Arc::new(Shelf { folder, files: Mutex::new(files) }), part: None };
         workspace.changes();
         workspace
     }
 
     pub fn folder(&self) -> &Path {
-        &self.0.folder
+        &self.shelf.folder
     }
 
     /// Every file, in the order they came.
     pub fn files(&self) -> Vec<WorkFile> {
-        self.held().clone()
+        self.held().iter().filter(|file| self.sees(&file.name)).cloned().collect()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.held().is_empty()
+        !self.held().iter().any(|file| self.sees(&file.name))
+    }
+
+    fn sees(&self, name: &str) -> bool {
+        self.part.as_ref().is_none_or(|part| part.sees(name))
+    }
+
+    /// The name a file is kept under when it is written as `name`.
+    fn named(&self, name: &str) -> Result<String, String> {
+        let name = names::safe(name)?;
+        Ok(self.part.as_ref().map_or(name.clone(), |part| part.within(&name)))
     }
 
     /// The file a name means: the one named so, else the only one it can be, by its last part or without its end.
     pub fn find(&self, name: &str) -> Option<WorkFile> {
-        names::meant(&self.held(), name).cloned()
+        let files = self.held();
+        match &self.part {
+            Some(part) => part.meant(&files, name).cloned(),
+            None => names::meant(&files, name).cloned(),
+        }
     }
 
     /// Where the file a name means is on the disk.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
-        self.find(name).map(|file| self.0.folder.join(file.name))
+        self.find(name).map(|file| self.shelf.folder.join(file.name))
     }
 
     /// Takes in a copy of a file the person handed over. The same file handed over again is the one it has.
@@ -177,13 +202,13 @@ impl Workspace {
 
     /// A copy of the file at `from`, beside the others. The same file of the same name is the one it has.
     fn copy(&self, from: &Path, name: &str, origin: Origin, note: &str) -> Result<WorkFile, String> {
-        let name = names::safe(name)?;
+        let name = self.named(name)?;
         let mut files = self.held();
-        if let Some(same) = files.iter().find(|file| names::same(&file.name, &name) && same_bytes(&self.0.folder.join(&file.name), from)) {
+        if let Some(same) = files.iter().find(|file| names::same(&file.name, &name) && same_bytes(&self.shelf.folder.join(&file.name), from)) {
             return Ok(same.clone());
         }
         let name = names::free(&files, &name);
-        let to = self.0.folder.join(&name);
+        let to = self.shelf.folder.join(&name);
         self.make_folder(&to)?;
         std::fs::copy(from, &to).map_err(|error| error.to_string())?;
         self.enter(&mut files, &name, origin, note.to_owned())
@@ -192,20 +217,22 @@ impl Workspace {
     /// Writes a file, over the one of that name when the run or a page made it; a file the person handed over stays, and the
     /// new one is given a name beside it. The file comes back with the name it has.
     pub fn write(&self, name: &str, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
+        let name = self.named(name)?;
         let mut files = self.held();
-        let name = names::to_write(&files, name)?;
+        let name = names::to_write(&files, &name)?;
         self.put(&mut files, name, bytes, origin, note)
     }
 
     /// Writes a file beside the others, over none of them: one that has its name already gives it a number.
     pub fn add(&self, name: &str, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
+        let name = self.named(name)?;
         let mut files = self.held();
-        let name = names::free(&files, &names::safe(name)?);
+        let name = names::free(&files, &name);
         self.put(&mut files, name, bytes, origin, note)
     }
 
     fn put(&self, files: &mut Vec<WorkFile>, name: String, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
-        let to = self.0.folder.join(&name);
+        let to = self.shelf.folder.join(&name);
         self.make_folder(&to)?;
         let beside = to.with_file_name(format!(".{}.tmp", to.file_name().unwrap_or_default().to_string_lossy()));
         let written = std::fs::write(&beside, bytes).and_then(|()| std::fs::rename(&beside, &to));
@@ -219,8 +246,8 @@ impl Workspace {
     /// Where a program of the platform is to write a file of this name, which `wrote` then takes in: the name it gets, and
     /// its place on the disk.
     pub fn place(&self, name: &str) -> Result<(String, PathBuf), String> {
-        let name = names::to_write(&self.held(), name)?;
-        let to = self.0.folder.join(&name);
+        let name = names::to_write(&self.held(), &self.named(name)?)?;
+        let to = self.shelf.folder.join(&name);
         self.make_folder(&to)?;
         Ok((name, to))
     }
@@ -235,13 +262,15 @@ impl Workspace {
     pub fn changes(&self) -> Vec<WorkFile> {
         let mut files = self.held();
         let mut on_disk = Vec::new();
-        names::walk(&self.0.folder, "", &mut on_disk);
+        // A part looks for its own: what another one's program is writing is that one's to find.
+        let own = self.part.as_ref().map_or("", |part| part.own());
+        names::walk(&self.shelf.folder.join(own), own, &mut on_disk);
         let before = files.len();
-        files.retain(|file| on_disk.contains(&file.name));
+        files.retain(|file| !file.name.starts_with(own) || on_disk.contains(&file.name));
         let gone = files.len() < before;
         let mut changed = Vec::new();
         for name in on_disk {
-            let stamp = stamp(&self.0.folder.join(&name));
+            let stamp = stamp(&self.shelf.folder.join(&name));
             let known = files.iter().find(|file| file.name == name);
             if known.is_some_and(|file| stamp == Some((file.bytes, file.changed))) {
                 continue;
@@ -260,7 +289,7 @@ impl Workspace {
     /// What the run is told of the files at each look: a line each, the latest of them when there are many; empty when
     /// there are none.
     pub fn table(&self) -> String {
-        let files = self.held();
+        let files = self.files();
         let more = files.len().saturating_sub(SHOWN);
         let lines: Vec<String> = files.iter().skip(more).map(|file| format!("- {}", file.line())).collect();
         match more {
@@ -270,17 +299,17 @@ impl Workspace {
     }
 
     fn held(&self) -> MutexGuard<'_, Vec<WorkFile>> {
-        self.0.files.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shelf.files.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn make_folder(&self, file: &Path) -> Result<(), String> {
-        let folder = file.parent().unwrap_or(&self.0.folder);
+        let folder = file.parent().unwrap_or(&self.shelf.folder);
         std::fs::create_dir_all(folder).map_err(|error| format!("The folder for the files could not be made: {error}"))
     }
 
     /// Puts the file on the list, or its new state in the place of the old one, and keeps the list.
     fn enter(&self, files: &mut Vec<WorkFile>, name: &str, origin: Origin, note: String) -> Result<WorkFile, String> {
-        let path = self.0.folder.join(name);
+        let path = self.shelf.folder.join(name);
         let kind = kind::of(&path)?;
         let (bytes, changed) = stamp(&path).ok_or_else(|| format!("{name} is not there."))?;
         let old = files.iter().position(|file| names::same(&file.name, name)).map(|at| files.remove(at));
@@ -294,7 +323,7 @@ impl Workspace {
     /// Keeps the list. It is made again from the folder when it cannot be read, so a list that could not be kept costs the
     /// notes of the files and nothing else.
     fn keep(&self, files: &[WorkFile]) {
-        let path = self.0.folder.join(LIST);
+        let path = self.shelf.folder.join(LIST);
         let kept = serde_json::to_vec_pretty(files).map_err(std::io::Error::other).and_then(|list| {
             std::fs::write(crate::kept::temporary(&path), list)?;
             std::fs::rename(crate::kept::temporary(&path), &path)

@@ -41,3 +41,19 @@ fn step_by_step_asks_each_time_and_keeps_no_yes_from_an_earlier_run() {
     // It pushes no harder than ask mode: a decision may still stop the run for the person.
     assert!(task.may_stop_for(StopReason::Decision));
 }
+
+#[test]
+fn one_part_of_a_task_is_checked_against_its_own_words_and_what_shows_any_part_done() {
+    let mut task = Task::new("Book the Tuesday slot at the north branch");
+    task.done_when = "the site shows the booking's number".into();
+    assert_eq!(task.requirements_or_goal(), ["Book the Tuesday slot at the north branch"], "a task of its own is read against its request");
+    assert_eq!(task.as_asked(), "The person's request, in their own words: \"Book the Tuesday slot at the north branch\"");
+    task.whole = Some(Whole { request: "Book a slot at each branch, and pay for nothing".into(), shared: "Two people, in the morning".into(), tell: vec!["number".into()] });
+    assert_eq!(task.requirements_or_goal(), ["Book the Tuesday slot at the north branch", "the site shows the booking's number"]);
+    let asked = task.as_asked();
+    for words in ["Book the Tuesday slot at the north branch", "Two people, in the morning", "pay for nothing", "its own part alone"] {
+        assert!(asked.contains(words), "{words} in {asked}");
+    }
+    task.done_when.clear();
+    assert_eq!(task.requirements_or_goal().len(), 1);
+}

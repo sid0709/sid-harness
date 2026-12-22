@@ -111,6 +111,9 @@ pub struct Task {
     /// The IDs of the connected tools the request is to write with, when it asks to write something where they reach (set by `intake`,
     /// from the sheet): the one question asked at the start for their calls to be made without asking each time (`Agent::offer_tool_grant`).
     pub writes_with: Vec<String>,
+    /// Set when the task is one part of a larger one, worked on beside the others: `goal` is then the part, in the words it was
+    /// given out in, and this is what it is told of the whole.
+    pub whole: Option<Whole>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -236,6 +239,7 @@ impl Task {
             skills: Vec::new(),
             tools: Vec::new(),
             writes_with: Vec::new(),
+            whole: None,
         }
     }
 
@@ -251,10 +255,15 @@ impl Task {
         self.mode == Mode::Hybrid
     }
 
-    /// What the end of the run is read against: the requirements written for the task, else the request itself.
+    /// What the end of the run is read against: the requirements written for the task, else the request itself; for one part of a
+    /// larger task, what was said to show any part done as well.
     pub fn requirements_or_goal(&self) -> Vec<String> {
-        let written: Vec<String> = self.requirements.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).map(str::to_string).collect();
-        if written.is_empty() { vec![self.goal.trim().to_string()] } else { written }
+        let mut written: Vec<String> = self.requirements.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).map(str::to_string).collect();
+        if written.is_empty() {
+            written.push(self.goal.trim().to_string());
+            written.extend(self.whole.is_some().then(|| self.done_when.trim().to_string()).filter(|shown| !shown.is_empty()));
+        }
+        written
     }
 
     /// Sets what the run may do on its own for one kind of irreversible action.
@@ -399,8 +408,10 @@ impl Default for Persistence {
 }
 
 mod stop;
+mod whole;
 
 pub use stop::{Allowance, Irreversible, StopReason};
+pub use whole::Whole;
 
 #[cfg(test)]
 mod tests;

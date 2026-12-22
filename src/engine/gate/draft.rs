@@ -45,7 +45,7 @@ impl Agent {
         let read = !s.read_pages.is_empty();
         let rows: String = table.iter().map(|row| format!("\n| {} |", row.join(" | "))).collect();
         let state = vec![
-            Part::Text(format!("The person's request, in their own words: {:?}", s.task.goal.trim())),
+            Part::Text(s.task.as_asked()),
             Part::Text(format!("The run is about to write this into the page, as Markdown, as the written result:\n{text}{rows}")),
         ];
         let mut questions = draft_questions(&requirements);

@@ -37,7 +37,8 @@ pub fn answer_style(language: &str) -> String {
 /// whether a decision model checks the screen between batches of a plan, for the whole run.
 pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bool) -> String {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
-    values.insert("goal", task.goal.trim().to_string());
+    // One part of a larger task has the whole at the head, the same for every part, and its own after all else (`own_part`).
+    values.insert("goal", task.whole.as_ref().map_or_else(|| task.goal.trim().to_string(), |whole| whole.about()));
     values.insert("done_when", task.done_when.trim().to_string());
     values.insert("requirements", bulleted(&task.requirements));
     values.insert("approach", numbered(&task.approach));
@@ -79,6 +80,7 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("hybrid", if task.hybrid() { "yes".to_string() } else { String::new() });
     // A run that may have tabs is told of the tab actions and the list of tabs, for the whole run.
     values.insert("tabs", if task.tabs { "yes".to_string() } else { String::new() });
+    values.insert("side_by_side", if task.tools.iter().any(|tool| tool.id == crate::work::WORKERS) { "yes".into() } else { String::new() });
     values.insert("read_pages", if task.browser.read_pages { "yes".into() } else { String::new() });
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });
@@ -126,6 +128,12 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("vault_answers", if profile.vault.has_answers() { "yes".to_string() } else { String::new() });
     values.insert("today", today().unwrap_or_default());
     render(if task.dom_mode() { SYSTEM_DOM_TEMPLATE } else { SYSTEM_TEMPLATE }, &values)
+}
+
+/// The last of the instructions, after the list of tools: the run's own part of a task that is worked on in parts. All that comes
+/// before it is the same for every part, so a provider that has read it for one has it for the others too.
+pub fn own_part(task: &Task) -> String {
+    task.whole.as_ref().map(|whole| format!("\n# Your part\n\n{}\n", whole.part(&task.goal))).unwrap_or_default()
 }
 
 /// The saved sign-ins of the person that fit the page in view (`Login::fits`), for that look only: the user name, and the

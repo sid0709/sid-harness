@@ -31,7 +31,7 @@ impl Agent {
         }
         let requirements = s.task.requirements_or_goal();
         // The person's own words: a requirement written from them can lose what they allow, and they are what is judged.
-        let mut state = vec![Part::Text(format!("The person's request, in their own words: {:?}", s.task.goal.trim()))];
+        let mut state = vec![Part::Text(s.task.as_asked())];
         let before = s.last_look.as_ref().filter(|look| without_fragment(&look.url) != without_fragment(&obs.url));
         if let Some(before) = before {
             state.push(Part::Text(format!("The look before this one was on another page, {}; what it showed counts too:", before.url)));

@@ -259,6 +259,30 @@ fn a_run_that_may_have_tabs_is_told_of_them_for_the_whole_run_and_a_run_in_one_t
 }
 
 #[test]
+fn the_parts_of_one_task_are_told_the_same_words_up_to_their_own_part() {
+    for dom in [false, true] {
+        let part = |goal: &str| {
+            let mut task = golden_task(dom);
+            task.goal = goal.into();
+            task.whole = Some(crate::task::Whole { request: "Ask three shops for a price.".into(), shared: "The kettle is 1.7 l.".into(), tell: vec!["price".into(), "open until".into()] });
+            (system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true), own_part(&task))
+        };
+        let ((one, own), (other, others)) = (part("Ask the first shop."), part("Ask the second shop."));
+        assert_eq!(one, other);
+        assert!(one.contains("Ask three shops for a price.") && one.contains("The kettle is 1.7 l.") && !one.contains("first shop"));
+        assert!(own.contains("# Your part\n\nAsk the first shop.") && own.ends_with("\nprice: ...\nopen until: ...\n") && others.contains("second"));
+        // A task of its own has none, and says nothing of helpers.
+        assert_eq!(own_part(&golden_task(dom)), "");
+        // Told of the way to have parts worked on side by side only when the run has it.
+        let mut task = golden_task(dom);
+        let without = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
+        task.tools = vec![crate::tools::Tool { id: crate::work::WORKERS.into(), title: "Side by side".into(), description: String::new(), kind: crate::resource::ResourceKind::Skill, reaches: Vec::new() }];
+        let with = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
+        assert!(with.contains("the workers tool") && !without.contains("workers"));
+    }
+}
+
+#[test]
 fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
     let say = |mode: crate::task::Mode| {
         let mut task = golden_task(true);

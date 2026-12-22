@@ -134,7 +134,7 @@ impl Agent {
         let shown_now = format!("{}{}{}", s.milestones.text(false), crate::ledger::table(&s.ledger), s.refusal_line(obs));
         let text = prompt::observation_text(s.step + 1, s.step_limit, obs, &obs.results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         let images = if !obs.screenshot.is_empty() && (!dom || hybrid) { vec![obs.screenshot.clone()] } else { Vec::new() };
-        let system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks);
+        let system = prompt::system_prompt(&s.task, &s.profile, &self.config, checks) + &prompt::own_part(&s.task);
         let mut messages = vec![Message { role: Role::System, text: system.clone(), cache: true, ..Default::default() }];
         messages.extend(s.memory.history(self.config.keep_images));
         let end = messages.len() - 1;
