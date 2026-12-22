@@ -3,6 +3,7 @@
 use super::{Script, choice, decision, detail, plain};
 use crate::learn::Proposal;
 use crate::run::Choice;
+use crate::work::{Handed, Unfit, WorkFile, Workspace, named};
 use crate::mission::{
     AskId, AskKind, AskState, Change, Crew, DraftNote, DraftState, Ending, How, Line, MadeFile, MissionEvent, MissionSnapshot,
     OfferId, OfferState, Piece, PieceId, PieceState, RunState, Source,
@@ -240,6 +241,48 @@ fn a_file_made_anew_in_the_same_run_stands_where_it_stood() {
     script.change(Change::Finished { answered: true, text: "Written.".into(), sources: Vec::new() });
     script.begun("Make it shorter").change(Change::File { file: file(3) });
     assert_eq!(shown(&script), [2, 3], "a later run shows the file it made in its own place");
+}
+
+#[test]
+fn what_the_person_handed_over_stands_before_their_words_wherever_they_say_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let chat = Workspace::open(folder.path().join("chat"));
+    let given = |name: &str| -> Vec<WorkFile> {
+        let what = Handed::Bytes { name: name.into(), bytes: b"%PDF-1.7".as_slice().into() };
+        chat.take(&[what]).unwrap().into_iter().map(|one| one.file).collect()
+    };
+    let (cv, letter, id) = (given("cv.pdf"), given("letter.pdf"), given("id.pdf"));
+    assert_eq!(Change::given(&[], &chat, "Apply"), None, "nothing is told of a message without files");
+    let mut script = Script::new();
+    script.change(Change::given(&cv, &chat, "Apply for the post").unwrap()).begun("Apply for the post");
+    script.change(Change::given(&letter, &chat, &named(&letter)).unwrap()).change(Change::Said { text: named(&letter) });
+    script.asked(plain("q1", "Which one is yours?"));
+    script.change(Change::given(&id, &chat, "This").unwrap()).change(Change::Answered { ask: ask(1, "q1"), said: "This".into(), card: "This".into() });
+    let lines: Vec<String> = script.mission.lines.iter().map(|line| match line {
+        Line::Given { files, alone } => {
+            assert!(files.iter().all(|file| file.path == chat.folder().join(&file.name) && file.called == "PDF" && file.bytes == 8));
+            format!("{}{}", files[0].name, if *alone { " alone" } else { "" })
+        }
+        Line::Person { text } => format!("person: {text}"),
+        Line::Ask { .. } => "ask".into(),
+        other => panic!("{other:?}"),
+    }).collect();
+    assert_eq!(lines, ["cv.pdf", "person: Apply for the post", "letter.pdf alone", "person: letter.pdf", "ask", "id.pdf", "person: This"]);
+    assert_eq!(script.mission.title, "Apply for the post");
+    let json = serde_json::to_string(&script.mission).unwrap();
+    assert_eq!(serde_json::from_str::<MissionSnapshot>(&json).unwrap(), script.mission);
+}
+
+#[test]
+fn a_file_is_seen_as_it_is_before_it_is_the_chats() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Costs.csv");
+    std::fs::write(&path, "item,price\nLamp,64\n").unwrap();
+    let seen = MadeFile::seen(&Handed::File(path.clone())).unwrap();
+    assert_eq!((seen.name.as_str(), seen.called.as_str(), seen.bytes, &seen.path), ("Costs.csv", "CSV table", 19, &path));
+    let picture = MadeFile::seen(&Handed::Bytes { name: "Picture.png".into(), bytes: b"\x89PNG\r\n\x1a\n".as_slice().into() }).unwrap();
+    assert_eq!((picture.media.as_str(), picture.path.as_os_str().len()), ("image/png", 0));
+    assert_eq!(MadeFile::seen(&Handed::File(folder.path().join("none"))), Err(Unfit::Gone));
 }
 
 #[test]

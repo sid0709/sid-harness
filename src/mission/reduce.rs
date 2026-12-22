@@ -28,6 +28,7 @@ impl MissionSnapshot {
                 self.lines.push(Line::Person { text: text.clone() });
                 self.told();
             }
+            Change::Given { files, alone } => self.lines.push(Line::Given { files: files.clone(), alone: *alone }),
             Change::Step { text } => self.step(text),
             Change::Note { text, detail } => self.lines.push(Line::Note { text: text.clone(), detail: detail.clone() }),
             Change::Status { status } => self.status.clone_from(status),

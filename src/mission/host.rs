@@ -124,11 +124,12 @@ impl MissionHost {
 }
 
 /// Whether a change holds something a resume needs at once: a run's beginning and end, a question and its answer,
-/// a wait, an offer, the plan. Lines of work only go into the log.
+/// a wait, an offer, the plan. Lines of work only go into the log, and so do files, whose words come right after.
 fn rewrites_snapshot(change: &Change) -> bool {
     !matches!(
         change,
-        Change::Step { .. }
+        Change::Given { .. }
+            | Change::Step { .. }
             | Change::Note { .. }
             | Change::Status { .. }
             | Change::Resources { .. }

@@ -28,6 +28,9 @@ pub enum Change {
     Begun { goal: String },
     /// The person said something to the run going on.
     Said { text: String },
+    /// Files the person handed over with what they say in the change after this one (`Change::given`): a request, words to the
+    /// run, or an answer. `alone`: they said nothing else, and the words of that change are the names of the files.
+    Given { files: Vec<MadeFile>, alone: bool },
     /// A line of what the run is doing.
     Step { text: String },
     /// A line of what the run is doing, with more under it.
@@ -210,6 +213,9 @@ impl RunState {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Line {
     Person { text: String },
+    /// Files the person handed over with their words, which are the line after this one; `alone` when those are only the names
+    /// of the files, and there is nothing more to show.
+    Given { files: Vec<MadeFile>, alone: bool },
     Step { text: String },
     Note { text: String, detail: String },
     /// What Sid said: an answer, why it stopped, what it needs from the person.
