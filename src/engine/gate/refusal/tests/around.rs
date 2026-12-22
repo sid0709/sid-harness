@@ -221,3 +221,25 @@ fn a_page_seen_as_a_picture_is_judged_by_the_picture() {
     assert!(judged[0].state.iter().any(|part| matches!(part, Part::Image(_))), "{:?}", judged[0].state);
     assert!(run.told().contains("The page did not accept the click on \"Open account\". It still shows the form."), "{}", run.told());
 }
+
+/// A fill of the answers the page refused gives each anew, whatever its control shows, and the click that sends the page goes after it
+/// with no look of the model's between: the browser itself sees that they are set. A first fill leaves alone what holds already.
+#[test]
+fn a_fill_after_a_refusal_gives_its_answers_anew_and_the_page_is_sent_after_it() {
+    const FILL: &str = r#"{"status":"working","message":"Filling in.","actions":[{"kind":"fill","entries":[{"target":3,"value":"k7f2"}]},{"kind":"click","target":4,"label":"Open account","commit":"create_account"}]}"#;
+    let viewport = || Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
+    let proved = |run: &mut Run, page: PageMap| run.sees_after(ActionResult { ok: true, proved: true, ..Default::default() }, Observation { url: FORM.into(), page: Some(page), viewport: viewport(), ..Default::default() });
+    let anew = |step: &Step| step.actions.iter().map(|action| action.entry.as_ref().map(|entry| entry.anew)).collect::<Vec<_>>();
+    let mut run = Run::new(&[FILL, FILL, WAIT], &[("outcome", &["answers"]), ("line", &[CODE_WRONG])]);
+    let step = run.sees(form("", &[]));
+    assert_eq!(anew(&step), [Some(false)]);
+    let step = proved(&mut run, form("k7f2", &[]));
+    assert_eq!((anew(&step), run.looks()), (vec![None], 1), "the click goes out: {step:?}");
+    let step = run.sees(form("", &[("alert", CODE_WRONG, "", &[])]));
+    let told = run.told();
+    assert!(told.contains("with one fill, which enters each anew") && told.contains("and after the fill the click that sends the page"), "{told}");
+    assert_eq!(anew(&step), [Some(true)]);
+    assert!(step.dropped.is_empty(), "{:?}", step.dropped);
+    let step = proved(&mut run, form("k7f2", &[("alert", CODE_WRONG, "", &[])]));
+    assert_eq!((anew(&step), run.looks()), (vec![None], 2), "the click goes out again: {step:?}");
+}

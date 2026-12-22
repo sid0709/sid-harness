@@ -218,7 +218,7 @@ impl Vault {
             }
         }
         if !held.is_empty() {
-            out.push_str("\nDetails held back from you, whose values you never see. To enter one, use a type action with \"vault\" set to its key and \"text\" empty: the harness types the value itself, or asks the person first where it says so, and tells you when they answer.\n");
+            out.push_str("\nDetails held back from you, whose values you never see. To enter one, give its key as \"vault\" in place of the value, in a fill or a type action: the harness types the value itself, or asks the person first where it says so, and tells you when they answer.\n");
             for field in held {
                 let how = if field.policy == Policy::Ask { "the person is asked first, each run" } else { "typed at once" };
                 out.push_str(&format!("- {} [{}]: {how}\n", field.label, field.key));

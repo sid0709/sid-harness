@@ -80,13 +80,20 @@ pub(super) fn hold_for_list(s: &mut Session, obs: &Observation, planned: &mut Ve
 
 /// Takes the click that commits something beyond the page out of the first plan after the page
 /// refused one, so the fields the page named are set and seen set before the page is sent again.
-/// A box a fill ticks is one of those fields.
+/// What a fill sets is entered anew, whatever stands there, and the browser itself sees that it is set
+/// before the click after it goes: such a click waits for no look.
 pub(super) fn hold_refused_send(s: &mut Session, planned: &mut Vec<Action>, dropped: &mut Vec<String>) {
     if !s.send_refused {
         return;
     }
     s.send_refused = false;
+    for entry in planned.iter_mut().filter_map(|action| action.entry.as_mut()) {
+        entry.anew = true;
+    }
     let Some(at) = planned.iter().position(|a| a.entry.is_none() && a.commit.irreversible().is_some()) else { return };
+    if planned[..at].iter().any(|action| action.entry.is_some()) {
+        return;
+    }
     let held = planned.split_off(at);
     dropped.push(format!(
         "{} was held back ({} with it): the page refused the last send, and the fields it named are set first",

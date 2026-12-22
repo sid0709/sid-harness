@@ -30,7 +30,7 @@ pub(super) fn still_working(click: &str) -> String {
 }
 
 /// The note at the look a refusal is told.
-pub(super) fn refused(refusal: &Refusal, now: &PageWords, fresh: &[String], empty: &[String]) -> String {
+pub(super) fn refused(refusal: &Refusal, now: &PageWords, fresh: &[String], empty: &[String], fills: bool) -> String {
     let mut note = format!("The page did not accept {}{}. ", refusal.click, in_a_row(refusal.times));
     note.push_str(&if refusal.said.is_empty() { "It still shows the form. ".to_string() } else { format!("It says: {}. ", quote(&refusal.said)) });
     let others: Vec<String> = fresh.iter().filter(|line| **line != refusal.said).cloned().collect();
@@ -40,11 +40,11 @@ pub(super) fn refused(refusal: &Refusal, now: &PageWords, fresh: &[String], empt
     if !refusal.gone.is_empty() {
         note.push_str(&format!("What it said when it refused before is gone from it: {}. So it no longer finds that wrong. ", listed(&refusal.gone, MAX_TOLD)));
     }
-    note.push_str(&if refusal.other { for_another_reason(refusal) } else { for_an_answer(refusal, now, empty) });
+    note.push_str(&if refusal.other { for_another_reason(refusal) } else { for_an_answer(refusal, now, empty, fills) });
     note
 }
 
-fn for_an_answer(refusal: &Refusal, now: &PageWords, empty: &[String]) -> String {
+fn for_an_answer(refusal: &Refusal, now: &PageWords, empty: &[String], fills: bool) -> String {
     let mut text = String::new();
     if !now.marked.is_empty() {
         text.push_str(&format!("It marks these fields as wrong: {}. ", listed(&now.marked, MAX_TOLD)));
@@ -55,7 +55,14 @@ fn for_an_answer(refusal: &Refusal, now: &PageWords, empty: &[String]) -> String
     if refusal.times > 1 {
         text.push_str("Work out what is wrong with the answer it names before you set it again: the same value is refused the same way. ");
     }
-    text.push_str("Go by its words for which answers are missing or wrong, and take no other answer for the cause. An answer that looks chosen on the screen may not be registered by the page. Set each field it names again: for a choice, open its list and click the option you want; for a box, click it, clear it and enter the value again. A message that is not new, beside a field that already shows the right answer, may be left from the last send: do not change that field, it clears when the page is sent again. Plan only those fields on this look. The click that sends the page is held until your next look, when you have seen the fields set.");
+    text.push_str("Go by its words for which answers are missing or wrong, and take no other answer for the cause. An answer that looks chosen on the screen may not be registered by the page. ");
+    text.push_str(if fills {
+        "Set each field it names again with one fill, which enters each anew also where it shows the answer already. "
+    } else {
+        "Set each field it names again: for a choice, open its list and click the option you want; for a box, click it, clear it and enter the value again. "
+    });
+    text.push_str("A message that is not new, beside a field that already shows the right answer, may be left from the last send: do not change that field, it clears when the page is sent again. Plan only those fields on this look");
+    text.push_str(if fills { ", and after the fill the click that sends the page." } else { ". The click that sends the page is held until your next look, when you have seen the fields set." });
     text
 }
 

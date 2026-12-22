@@ -329,7 +329,7 @@ impl Session {
         }
         let label = self.profile.vault.field(key).map(|field| field.label.clone()).unwrap_or_else(|| key.to_string());
         self.inbox.push(if allowed {
-            format!("The person allows you to enter their {label} (vault key \"{key}\"): plan that typing again, as a type action with \"vault\".")
+            format!("The person allows you to enter their {label} (vault key \"{key}\"): plan that entry again, with \"vault\" in place of the value.")
         } else {
             format!("The person does not allow the run to enter their {label}: leave that field empty, say so in your notes and at the end, and do everything else.")
         });

@@ -248,7 +248,7 @@ impl Agent {
             s.escalate_next = self.escalation.is_some();
         }
         let empty: Vec<String> = s.empty_fields_on(&obs.url).iter().map(|name| name.to_string()).collect();
-        s.notes.push(told::refused(&refusal, now, fresh, &empty));
+        s.notes.push(told::refused(&refusal, now, fresh, &empty, s.task.dom_mode()));
         if !refusal.other {
             s.send_refused = true;
             s.survey_again = true;
