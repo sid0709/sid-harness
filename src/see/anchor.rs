@@ -89,6 +89,16 @@ pub fn bind_exact(actions: &mut [Action], page: &PageMap, viewport: &Viewport) -
 fn bind_on(actions: &mut [Action], page: &PageMap, viewport: &Viewport, exact: bool) -> Result<(), Unbound> {
     let identities = page.identities();
     for (at, action) in actions.iter_mut().enumerate() {
+        // The browser finds the control of a fill's entry when its turn comes, on the page as the entries before it left it, and
+        // says of each that it cannot find: here it is pointed at where its control is now, and refuses nothing.
+        if action.entry.is_some() {
+            if let Some(target) = &action.target
+                && let Found::At(found) = refind(page, &identities, target, exact)
+            {
+                aim(action, &page.nodes[found], &identities[found], viewport);
+            }
+            continue;
+        }
         if action.deferred {
             // A click named by words is bound on the look right before it runs, never ahead of the
             // actions before it in the batch: what they do may bring the control (a list the click
@@ -133,7 +143,8 @@ pub fn drop_flips(actions: &mut Vec<Action>, page: &PageMap) -> Vec<String> {
     let mut dropped = Vec::new();
     actions.retain(|action| {
         let (Some(target), Kind::Click { .. }) = (&action.target, &action.kind) else { return true };
-        if !TOGGLES.contains(&target.role.as_str()) {
+        // An entry of a fill sets a box to a state, and leaves one that has it.
+        if action.entry.is_some() || !TOGGLES.contains(&target.role.as_str()) {
             return true;
         }
         // The check names the box the click is on: another is not this one's word.

@@ -22,10 +22,11 @@ impl Agent {
     pub(super) fn apply_model_reply(&self, s: &mut Session, obs: &Observation, step: AnsweredLook) -> Step {
         let AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map,
+            person, replay_origin, replay_origin_used, answer, mut calls, observed_map,
         } = step;
-        let content = answer.content.clone();
+        let mut content = answer.content;
         let mut reply = answer.reply;
+        super::filled::hide_secrets(&mut reply.actions, obs.page.as_ref(), &mut content, &mut calls);
         super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
         // A key's tool types its value on the page: its call is the click and the typing it comes to.
         let mut key_notes = Vec::new();
@@ -348,7 +349,7 @@ impl Agent {
         }
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
-        let remembered = crate::history::kept::without_repeated_data(answer.content, &s.memo, &actions);
+        let remembered = crate::history::kept::without_repeated_data(content, &s.memo, &actions);
         s.memory.record(Turn { number, text: kept_view, images, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 

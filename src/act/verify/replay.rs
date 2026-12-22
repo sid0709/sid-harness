@@ -191,7 +191,7 @@ impl Agent {
             return;
         }
         let ids: std::collections::BTreeSet<&str> = actions.iter().map(|action| action.id.as_str()).collect();
-        s.sent = s.sent.saturating_sub(actions.len());
+        s.sent = s.sent.saturating_sub(crate::act::fill::count(&actions));
         s.parts = s.parts.saturating_sub(1);
         s.sent_actions.retain(|sent| !ids.contains(sent.id.as_str()));
         // The batch was cut before a click that waits for a control, or it was not: the plan goes on
@@ -214,7 +214,7 @@ impl Agent {
             return None;
         }
         s.continuation = false;
-        let failed = failed_results(&obs.results);
+        let failed = failed_results(s, &obs.results);
         if !failed.is_empty() {
             self.abandon(s, &format!("The last actions failed: {failed}."));
             return None;

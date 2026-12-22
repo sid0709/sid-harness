@@ -64,6 +64,10 @@ pub fn fills_of(planned: &[Action], step: u32) -> Vec<Fill> {
     let mut out = Vec::new();
     let mut label = String::new();
     for action in planned {
+        // An entry of a fill names the control it is for itself: one of its own, not the one before it.
+        if action.entry.is_some() {
+            label = action.label.trim().to_string();
+        }
         if action.point().is_some() {
             label = if !action.label.trim().is_empty() {
                 action.label.trim().to_string()

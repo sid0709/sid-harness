@@ -1,4 +1,5 @@
 use super::*;
+use crate::act::fill::hold_back;
 
 impl Agent {
     /// Judges, for each list the page draws that the browser could not read an answer from,
@@ -72,8 +73,8 @@ impl Agent {
 /// Keeps the typing of the person's vault details to what they allow. A detail the model names
 /// by key is typed by the runner, which holds the value; here the key is checked: one the vault
 /// does not have, or the person keeps to themselves, is taken out of the plan; one that is
-/// asked about each run holds the plan from there on until the person answers, as a click to
-/// ask about does; a detail the model may read is simply typed. In auto mode the person takes no
+/// asked about each run holds the plan from there on until the person answers (of a fill, that
+/// one entry), as a click to ask about does; a detail the model may read is simply typed. In auto mode the person takes no
 /// part: a detail they would be asked about is typed as the others are (the model still never
 /// sees its value), and one they keep to themselves stays out.
 pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) {
@@ -165,7 +166,7 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                     continue;
                 }
                 None => {
-                    let held = planned.split_off(at);
+                    let held = hold_back(planned, at);
                     dropped.push(format!("typing {} was held back ({} with it): the person is asked first", field.label, prompt::count(held.len() - 1, "later action")));
                     if s.vault_asked.insert(key.clone()) {
                         let text = if crate::keys::parse_reference(&key).is_some() {
@@ -181,7 +182,7 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                         "The harness did not enter {} (vault key {key:?}): the person is asked first. Go on with everything else meanwhile; when they have answered you are told, and then plan that typing again.",
                         field.label
                     ));
-                    return;
+                    continue;
                 }
             }
         }
@@ -250,7 +251,7 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
                     continue;
                 }
                 None => {
-                    let held = planned.split_off(at);
+                    let held = hold_back(planned, at);
                     dropped.push(format!("attaching {} was held back ({} with it): the person is asked first", file.description, prompt::count(held.len() - 1, "later action")));
                     if s.vault_asked.insert(key.clone()) {
                         let question = Asked {
@@ -266,7 +267,7 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
                         "The harness did not attach {} (file {:?}): the person is asked first. Go on with everything else meanwhile; when they have answered you are told, and then plan that upload again.",
                         file.description, file.id
                     ));
-                    return;
+                    continue;
                 }
             }
         }

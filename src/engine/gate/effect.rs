@@ -69,10 +69,11 @@ impl Agent {
 }
 
 /// Whether the click could be one that commits: a button, a menu's item, a part of the page with no role of its own, or a
-/// control only its words name. One that the next action of the plan types or chooses in is a field.
+/// control only its words name. One that the next action of the plan types or chooses in is a field, but for an entry of a
+/// fill, which works in a control of its own.
 fn may_commit(action: &Action, next: Option<&Action>) -> bool {
     matches!(action.kind, Kind::Click { .. })
-        && !next.is_some_and(|next| matches!(next.kind, Kind::Type { .. } | Kind::Choose { .. }))
+        && !next.is_some_and(|next| next.entry.is_none() && matches!(next.kind, Kind::Type { .. } | Kind::Choose { .. }))
         && match &action.target {
             Some(target) => !QUIET_ROLES.contains(&target.role.as_str()),
             None => !action.label.trim().is_empty(),

@@ -161,6 +161,17 @@ impl Action {
     pub fn point(&self) -> Option<Point> {
         self.kind.point()
     }
+
+    /// Whether the browser itself shows that the action did what it was for (`Kind::proves_itself`). What a fill put into
+    /// a control is read back from it, whatever kind of action brought it there.
+    pub fn proves_itself(&self) -> bool {
+        self.entry.is_some() || self.kind.proves_itself()
+    }
+
+    /// Whether that proof is one the browser reads back and can fail to bring (`Kind::needs_proof`).
+    pub fn needs_proof(&self) -> bool {
+        self.entry.is_some() || self.kind.needs_proof()
+    }
 }
 
 /// A point of the page, in screenshot pixels.
@@ -172,13 +183,15 @@ pub struct Point {
 
 
 /// Whether a batch needs no check of the model's to be followed by the rest of the plan: each of its actions is
-/// proved by the browser (`Kind::proves_itself`), or is the click that opens the list the choose after it picks in
-/// (a list that did not open fails the choose).
+/// proved by the browser (`Action::proves_itself`), or is the click that opens the list the choose after it picks in
+/// (a list that did not open fails the choose), or that brings what the fill after it fills in.
 pub fn batch_proves_itself(actions: &[Action]) -> bool {
     !actions.is_empty()
         && actions.iter().enumerate().all(|(at, action)| {
-            action.kind.proves_itself()
-                || (matches!(action.kind, Kind::Click { .. }) && action.commit == Commit::None && actions.get(at + 1).is_some_and(|next| matches!(next.kind, Kind::Choose { .. })))
+            action.proves_itself()
+                || (matches!(action.kind, Kind::Click { .. })
+                    && action.commit == Commit::None
+                    && actions.get(at + 1).is_some_and(|next| next.entry.is_some() || matches!(next.kind, Kind::Choose { .. })))
         })
 }
 

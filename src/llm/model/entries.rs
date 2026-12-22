@@ -14,11 +14,12 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Kind, Point, RawAction, clip_text};
+use super::{Kind, Point, RawAction, Target, clip_text};
 use crate::act::fill::{ends_at, on_of};
 use crate::action::{Action, label_words};
 use crate::anchor;
-use crate::check::{Check, Test};
+use crate::check::{Check, Node, Test};
+use crate::ledger::PRIVATE;
 use crate::observe::Viewport;
 use crate::page::{PageMap, PageNode, SEEN};
 
@@ -200,6 +201,13 @@ impl RawAction {
     }
 }
 
+/// What the fills of an answer type as secret, in their words: what an entry says is one, and what goes into a password box.
+pub(crate) fn secrets(actions: &mut [RawAction], page: Option<&PageMap>) -> Vec<String> {
+    let password = |id: u32| page.is_some_and(|page| page.nodes.iter().any(|node| node.id == id && node.kind == "password"));
+    let of_a_fill = actions.iter_mut().filter(|action| action.kind == "fill").flat_map(|action| action.fill_entries().iter());
+    of_a_fill.filter(|entry| entry.secret == Some(true) || entry.target.is_some_and(password)).filter_map(|entry| words(&entry.value)).filter(|text| !text.is_empty()).collect()
+}
+
 fn alone(input: &RawAction) -> RawEntry {
     let words = [&input.text, &input.option, &input.resource].into_iter().flatten().next().map(|words| Value::String(words.clone()));
     RawEntry {
@@ -255,6 +263,9 @@ fn singles(entry: &RawEntry, page: Option<&PageMap>, first: bool) -> Result<Vec<
         (None, Some(_)) => None,
         (None, None) => return Err("it names no control".into()),
     };
+    if entry.value.as_str() == Some(PRIVATE) {
+        return Err(format!("{PRIVATE} only stands for a value your history does not keep: give the value itself"));
+    }
     let vault = entry.vault.as_deref().filter(|key| !key.trim().is_empty());
     if entry.value.is_null() && vault.is_none() {
         return Err(format!("{}no value was given for it (\"\" empties a field)", at.map(|at| format!("[{}]: ", page.nodes[at].id)).unwrap_or_default()));
@@ -368,8 +379,9 @@ pub(super) fn kind_of(input: &RawAction, vp: &Viewport, aimed: Option<Point>) ->
     super::kind_of(input, vp, aimed)
 }
 
-/// Leaves the check of a fill on the last of its entries that goes out, and on none when it would hold a secret the fill types:
-/// a check is sent to the checker and kept in the trace.
+/// Leaves the check of a fill on the last of its entries that goes out, and on none when it would hold a secret the fill types
+/// (a check is sent to the checker and kept in the trace), or only says of one of its controls what that one is to hold: the
+/// browser reads that back from each, and asking the checker too would cost a call for nothing.
 pub(super) fn settle_checks(actions: &mut [Action]) {
     for at in 0..actions.len() {
         let Some(of) = actions[at].entry.as_ref().map(|entry| entry.of.clone()) else { continue };
@@ -377,12 +389,16 @@ pub(super) fn settle_checks(actions: &mut [Action]) {
             actions[at].check.clear();
             continue;
         }
-        let claims_a_value = Check::parse(&actions[at].check).is_some_and(|check| matches!(check.test, Test::Value(_) | Test::Typed(_)));
-        let held = actions.iter().filter(|action| action.entry.as_ref().is_some_and(|entry| entry.of == of)).any(|action| match &action.kind {
-            Kind::Type { text, secret, vault } => (*secret || vault.is_some()) && (claims_a_value || (!text.is_empty() && actions[at].check.contains(text.as_str()))),
-            _ => false,
+        let named = match Check::parse(&actions[at].check) {
+            Some(Check { node: Some(Node::Ref(named)), test: Test::Value(_) | Test::Typed(_) | Test::Checked(_) }) => Some(named),
+            _ => None,
+        };
+        let needless = actions.iter().filter(|action| action.entry.as_ref().is_some_and(|entry| entry.of == of)).any(|action| {
+            let secret = matches!(&action.kind, Kind::Type { text, secret: true, .. } if !text.is_empty() && actions[at].check.contains(text.as_str()));
+            let own = |target: &Target| named.as_ref().is_some_and(|named| (&named.role, &named.name, &named.section) == (&target.role, &target.name, &target.section));
+            secret || action.target.as_ref().is_some_and(own)
         });
-        if held {
+        if needless {
             actions[at].check.clear();
         }
     }

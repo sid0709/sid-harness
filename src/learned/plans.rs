@@ -18,6 +18,8 @@
 //! is a plan not made. A plan is data in a file the person can read and delete, a hint tried first and never a
 //! rule: one that fails more than it worked is dropped.
 
+mod filled;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -251,6 +253,7 @@ pub fn replay_of(plan: &Plan, page: &PageMap, profile: &Profile, resources: &[Re
         if !safe_action(action, &ground, resources) {
             return None;
         }
+        filled::renumber(action, &numbers)?;
         let object = action.as_object_mut()?;
         if let Some(old) = object.get("target").and_then(Value::as_u64) {
             let new = numbers.get(&u32::try_from(old).ok()?)?;
@@ -277,6 +280,7 @@ fn collect_ids(action: &Value, ids: &mut BTreeSet<u32>) {
     if let Some(target) = action.get("target").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) {
         ids.insert(target);
     }
+    filled::ids(action, ids);
     if let Some(check) = action.get("check").and_then(Value::as_str) {
         for number in refs_in(check) {
             ids.insert(number);
@@ -361,6 +365,7 @@ fn safe_action(action: &Value, ground: &str, resources: &[Resource]) -> bool {
             let named = text("resource");
             !named.is_empty() && resources.iter().any(|resource| resource.id == named)
         }
+        "fill" => filled::safe(action, ground, resources),
         _ => false,
     }
 }

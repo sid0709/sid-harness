@@ -100,7 +100,9 @@ impl Agent {
         s.notes.extend(pasted);
         // What happened to every action sent since the model last looked, which may be several
         // batches of one plan. A click that sent the page is kept with what the page said before it.
-        let results: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
+        let ran: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
+        // Told of from here on in one line for a fill, however many controls it filled in.
+        let results = crate::act::fill::told(&ran, &s.by_id);
         s.record_action_resources(&obs.results);
         s.note_pressed(&obs.results, before.as_ref());
         s.ask_session_writes(&obs.results);
@@ -413,7 +415,7 @@ impl Agent {
             // The next step is planned by the stronger model, when there is one.
             s.escalate_next = self.escalation.is_some();
         }
-        let failure = failed_attempt(s, obs, &results);
+        let failure = failed_attempt(s, obs, &ran);
         let streak = if failure.is_none() {
             0
         } else if failure == s.last_failure {

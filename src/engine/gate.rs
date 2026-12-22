@@ -402,14 +402,25 @@ impl Agent {
 
     /// Holds the first click that commits something beyond the page, and what follows it, when
     /// the person's settings say to ask first or never: the rest of the plan goes out, and the
-    /// model is told. Says which allowance held it. A kind the run would ask about goes out when the
+    /// model is told. Of a fill each box that agrees to something is held by itself, and the rest of
+    /// it goes on. Says which allowance held them, asking before never: what is asked about is not
+    /// the end of the run.
+    fn hold_irreversible(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
+        let mut held = None;
+        while let Some(allowance) = self.hold_one(s, url, planned, dropped) {
+            held = if held == Some(Allowance::Ask) { held } else { Some(allowance) };
+        }
+        held
+    }
+
+    /// Holds one such click, if the plan has one left. A kind the run would ask about goes out when the
     /// person said yes to it on this site before (`grants.rs`); where it is asked, the page's
     /// address is kept with the question, so that a yes can be kept for the site.
-    fn hold_irreversible(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
+    fn hold_one(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
         let at = planned.iter().position(|a| a.commit.irreversible().is_some_and(|kind| s.task.allowance_on(url, &s.home, kind) != Allowance::Auto))?;
         let kind = planned[at].commit.irreversible()?;
         let allowance = s.task.allowance_on(url, &s.home, kind);
-        let held = planned.split_off(at);
+        let held = crate::act::fill::hold_back(planned, at);
         let label = held[0].label.trim();
         let what = if label.is_empty() { format!("the click that would {}", kind.verb()) } else { format!("{label:?}") };
         let with = prompt::count(held.len() - 1, "later action");

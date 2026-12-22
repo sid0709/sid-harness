@@ -175,5 +175,8 @@ fn a_box_that_agrees_in_the_persons_name_says_so_and_a_secret_is_in_no_check() {
     // What the model expects of the whole is judged once all of it is in.
     let (actions, _) = checked(r#"[{"kind":"fill","entries":[{"target":3,"value":"River"},{"target":5,"value":"2"}],"check":"the price shows"}]"#);
     assert_eq!(actions.iter().map(|action| action.check.as_str()).collect::<Vec<_>>(), ["", "the price shows"]);
+    // That one of its controls holds what it is given is what the browser reads back anyway: nobody is asked.
+    let (actions, _) = checked(r#"[{"kind":"fill","entries":[{"target":3,"value":"River"},{"target":5,"value":"2"}],"check":"[3] value=\"River\""}]"#);
+    assert_eq!(actions.iter().map(|action| action.check.as_str()).collect::<Vec<_>>(), ["", ""]);
     assert_eq!(actions[1].entry, Some(Entry { of: "s3a1".into(), on: None }));
 }

@@ -401,7 +401,8 @@ pub struct ActionResult {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     /// The action was not sent: an action before it in the batch failed, a tab opened, or the page changed under the batch. Not a failure of
-    /// its own, and set by the browser, so that no word of its message says it.
+    /// its own, and set by the browser, so that no word of its message says it. With `ok`, there was nothing to do: a fill found the
+    /// control holding what it was to hold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
     /// For a choose: how the option was picked (`native`, `list`, `type`, `enter`; `screen` when the

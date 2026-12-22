@@ -32,6 +32,11 @@ pub fn unreached_notes(results: &[ActionResult], by_id: &HashMap<String, Action>
     let mut reached: Option<&Action> = None;
     for result in results {
         let Some(action) = by_id.get(&result.id) else { continue };
+        // A fill finds its controls itself: no click before one of its entries pointed at that entry's control.
+        if action.entry.is_some() {
+            reached = None;
+            continue;
+        }
         if action.point().is_some() {
             reached = result.ok.then_some(action);
             continue;
@@ -85,6 +90,10 @@ impl Session {
         let mut reached: Option<Action> = None;
         for result in results {
             let Some(action) = self.by_id.get(&result.id) else { continue };
+            if action.entry.is_some() {
+                reached = None;
+                continue;
+            }
             if action.point().is_some() {
                 reached = result.ok.then(|| action.clone());
                 continue;

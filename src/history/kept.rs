@@ -108,6 +108,34 @@ fn cut(text: &str, max: usize) -> String {
     format!("{}\n(the rest of the document did not fit)", &text[..end])
 }
 
+/// An answer without the words a fill typed as secret, for the history the model reads and the trace: each stands there as
+/// `ledger::PRIVATE`.
+pub(crate) fn without_secrets(answer: &str, secrets: &[String]) -> String {
+    use serde_json::Value;
+    fn hide(value: &mut Value, secrets: &[String]) {
+        let held = match value {
+            Value::String(text) => secrets.contains(text),
+            Value::Number(number) => secrets.contains(&number.to_string()),
+            _ => false,
+        };
+        match value {
+            _ if held => *value = Value::from(crate::ledger::PRIVATE),
+            Value::Array(items) => items.iter_mut().for_each(|item| hide(item, secrets)),
+            Value::Object(fields) => fields.iter_mut().filter(|(name, _)| *name != "target").for_each(|(_, field)| hide(field, secrets)),
+            _ => {}
+        }
+    }
+    let read = serde_json::from_str::<Value>(answer).ok().filter(|read| read["actions"].is_array());
+    let Some(mut read) = read else {
+        // Not the plain JSON it should have been: the words go wherever they stand in quotes.
+        return secrets.iter().fold(answer.to_string(), |answer, secret| answer.replace(&Value::from(secret.as_str()).to_string(), &Value::from(crate::ledger::PRIVATE).to_string()));
+    };
+    for action in read["actions"].as_array_mut().into_iter().flatten().filter(|action| action["kind"] == "fill") {
+        hide(action, secrets);
+    }
+    read.to_string()
+}
+
 #[cfg(test)]
 mod tests;
 

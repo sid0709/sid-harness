@@ -241,10 +241,14 @@ pub(super) fn bring_into_view(node: &crate::page::PageNode, viewport: &observe::
     Some((node.y - viewport.height as f64 / 3.0).max(0.0))
 }
 
-/// The first failure in a step with no successful actions.
+/// The first failure in a step with no successful actions. A control a fill found as it should be, and left so, is none:
+/// the same fill again would never be told that nothing comes of it.
 pub(super) fn first_failure(results: &[ActionResult]) -> Option<&ActionResult> {
     let mut first = None;
     for result in results {
+        if result.ok && result.skipped {
+            continue;
+        }
         if result.ok {
             return None;
         }
