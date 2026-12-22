@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
-use sid_harness::browse::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
+use sid_harness::browse::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
 use sid_harness::page::SCRIPT;
 
 /// The helper's pipes: one request a line, one answer a line.
@@ -35,9 +35,16 @@ pub struct Chromium {
 }
 
 impl Chromium {
+    #[allow(dead_code)]
     pub fn launch(script: &Path) -> Result<Self, String> {
+        Self::launch_with(script, &[])
+    }
+
+    /// The browser with the helper's own arguments (`--web`, `--size=1376x910`, `--window`).
+    pub fn launch_with(script: &Path, arguments: &[String]) -> Result<Self, String> {
         let mut child = Command::new("node")
             .arg(script)
+            .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -118,13 +125,18 @@ impl Chromium {
 
     /// The page script's `operation` in the page's world, as CEF runs it (`automation.rs` in the app).
     fn evaluate(&self, page: PageId, operation: &str, args: &Value, by_value: bool) -> Result<Value, PageError> {
-        let expression = format!("({SCRIPT})({operation:?}, {args})");
+        let expression = expression(operation, args);
         let mut params = json!({"contextId": self.world(page)?, "expression": expression, "returnByValue": by_value, "silent": true});
         if operation == "paste" {
             params["awaitPromise"] = json!(true);
         }
         self.cdp(page, "Runtime.evaluate", params)
     }
+}
+
+/// The page script called for `operation`.
+fn expression(operation: &str, args: &Value) -> String {
+    format!("({SCRIPT})({operation:?}, {args})")
 }
 
 fn which(page: PageId) -> Value {
@@ -159,7 +171,18 @@ impl Page for Chromium {
         if let Ok(mut worlds) = self.worlds.lock() {
             worlds.insert(page, world);
         }
-        Ok(())
+        self.call(json!({"cmd": "look", "page": which(page)})).map(|_| ())
+    }
+
+    fn frames(&self, page: PageId) -> Result<Vec<ChildFrame>, PageError> {
+        let reply = self.call(json!({"cmd": "frames", "page": which(page)}))?;
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        Ok(reply["frames"].as_array().into_iter().flatten().map(|frame| ChildFrame { id: text(&frame["id"]), url: text(&frame["url"]) }).collect())
+    }
+
+    fn frame_script(&self, page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
+        let request = json!({"cmd": "frameScript", "page": which(page), "frame": frame, "expression": expression(operation, &args), "awaitPromise": operation == "paste"});
+        Ok(self.call(request)?["value"].clone())
     }
 
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
@@ -225,11 +248,12 @@ impl Page for Chromium {
     }
 
     fn tabs(&self) -> Result<Value, PageError> {
-        Ok(json!([]))
+        Ok(self.call(json!({"cmd": "tabs"}))?["tabs"].clone())
     }
 
-    fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
-        Err(PageError::new("The test browser has one tab."))
+    fn tab(&self, action: &Kind) -> Result<Value, PageError> {
+        let reply = self.call(json!({"cmd": "tab", "action": action}))?;
+        Ok(json!({"switched": reply["switched"]}))
     }
 
     fn open_research(&self, urls: Vec<String>) -> Result<Value, PageError> {
