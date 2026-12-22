@@ -305,8 +305,6 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
             .unattended
             .as_ref()
             .map(|unattended| Duration::from_secs(unattended.limits.minutes * 60)),
-        cost_limit: options.cost_limit(),
-        token_limit: options.unattended.as_ref().map(|unattended| unattended.limits.tokens),
         ..Config::default()
     };
     // The models that plan a step are the ones the run waits on: the panel says how long they take, and a Stop is heard
@@ -317,9 +315,6 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
     let mut agent = Agent::new(config, watched(options.driver(model)))
         .with_trace_dir(folder)
         .with_decider(options.decider());
-    if let Some(meter) = options.clients.meter() {
-        agent = agent.with_meter(meter);
-    }
     if let Some(captcha) = options.captcha().filter(|captcha| *captcha != model) {
         agent = agent.with_captcha_model(watched(options.client(captcha)));
     }

@@ -28,10 +28,8 @@ pub(super) fn message(step: &Step) -> String {
 /// answer read as the whole of what they asked for. `None` for a run that ended for anything else.
 fn limit(step: &Step) -> Option<&'static str> {
     Some(match step.stop.as_ref().filter(|_| step.status != Status::Done)?.reason {
-        StopReason::CostLimit => t("This task reached the most one task may cost, so Sid stopped here. Ask Sid to go on for the rest."),
         StopReason::TimeLimit => t("The time for this task is up, so Sid stopped here. Ask Sid to go on for the rest."),
         StopReason::StepLimit => t("This task took too many steps, so Sid stopped here. Ask Sid to go on for the rest."),
-        StopReason::TokenLimit => t("The task used up the tokens a scheduled task may use."),
         _ => return None,
     })
 }
@@ -127,12 +125,11 @@ mod tests {
             let stop = StopInfo { reason, problem: "The run stopped with the best answer it had.".into(), action: "Let it go on.".into() };
             message(&Step { status: Status::Stuck, message: "Used up.".into(), answer: answer.map(str::to_owned), stop: Some(stop), ..Default::default() })
         };
-        let spent = "This task reached the most one task may cost, so Sid stopped here. Ask Sid to go on for the rest.";
-        assert_eq!(ended(StopReason::CostLimit, Some("Two of three are booked.")), format!("Two of three are booked.\n\n{spent}"));
-        assert_eq!(ended(StopReason::CostLimit, None), spent);
-        let found = format!("{spent}\n\nFound so far: two.");
-        assert_eq!(ended(StopReason::CostLimit, Some(&found)), found, "said once");
-        assert_eq!(ended(StopReason::TokenLimit, Some("Read four.")), "Read four.\n\nThe task used up the tokens a scheduled task may use.");
-        assert!(ended(StopReason::StepLimit, Some("Read four.")).contains("too many steps") && ended(StopReason::TimeLimit, None).contains("time for this task is up"));
+        let up = "The time for this task is up, so Sid stopped here. Ask Sid to go on for the rest.";
+        assert_eq!(ended(StopReason::TimeLimit, Some("Two of three are booked.")), format!("Two of three are booked.\n\n{up}"));
+        assert_eq!(ended(StopReason::TimeLimit, None), up);
+        let found = format!("{up}\n\nFound so far: two.");
+        assert_eq!(ended(StopReason::TimeLimit, Some(&found)), found, "said once");
+        assert!(ended(StopReason::StepLimit, Some("Read four.")).starts_with("Read four.\n\nThis task took too many steps"));
     }
 }

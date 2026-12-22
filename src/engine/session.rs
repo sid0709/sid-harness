@@ -171,13 +171,6 @@ pub struct Session {
     /// Whether the model was told that half, and that little, of the time given for the task is left.
     pub time_told_half: bool,
     pub time_told_last: bool,
-    /// And that little is left of what it may spend.
-    pub spend_told: bool,
-    /// What the run had spent, in dollars and in tokens, when the person last let it go on: its limits count from there.
-    pub spent_before: (f64, u64),
-    /// How many steps the driving model planned, and what they cost, in dollars.
-    pub driven_steps: u32,
-    pub driven_cost: f64,
     /// Whether the last actions sent only read the page (`read`), which leaves it as it was:
     /// the look after them is not a page that failed to change.
     pub last_plan_read_only: bool,

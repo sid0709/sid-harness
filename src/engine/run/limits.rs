@@ -1,9 +1,7 @@
-//! What a run may use, and how it ends when it has used it up: its time, its money, its tokens and its steps.
+//! What a run may use, and how it ends when it has used it up: its time and its steps. What it costs and how much it reads have no
+//! limit: a long task would end for having been long.
 
 use super::*;
-
-/// What the model is told to do as a limit comes near.
-const FINISH_NOW: &str = "Finish now: read the answer from what you already have, report \"done\" with it, and say in the answer what you could not confirm. An answer given in time is worth more than a better one that comes too late.";
 
 impl Agent {
     /// The step that ends a run which has used up what it was given, with the best answer it has; `None` while there is some left,
@@ -32,7 +30,7 @@ impl Agent {
                 s.time_told_last = true;
                 self.log_event(s, "deadline", serde_json::json!({"used": used, "told": "last"}));
                 s.notes.push(format!(
-                    "Little time is left for this task (about {:.0} s of {} s). {FINISH_NOW}",
+                    "Little time is left for this task (about {:.0} s of {} s). Finish now: read the answer from what you already have, report \"done\" with it, and say in the answer what you could not confirm. An answer given in time is worth more than a better one that comes too late.",
                     (budget.as_secs_f64() * (1.0 - used)).max(0.0),
                     budget.as_secs()
                 ));
@@ -59,49 +57,6 @@ impl Agent {
                 },
             ));
         }
-        if let Some((used, reason)) = self.spending(s) {
-            if used >= 1.0 {
-                self.log_event(s, "spending", serde_json::json!({"limit": reason, "used": used, "ended": true}));
-                let (what, problem) = match reason {
-                    StopReason::CostLimit => ("money", format!("This task cost ${:.2}, the most it may cost", self.spent(s).0 - s.spent_before.0)),
-                    _ => ("tokens", format!("This task used {} tokens, the most it may use", self.spent(s).1 - s.spent_before.1)),
-                };
-                return Some(self.end_run(
-                    s,
-                    obs,
-                    0,
-                    Status::Stuck,
-                    format!("The {what} this task may use was used up."),
-                    StopInfo {
-                        reason,
-                        problem: format!("{problem}, so the run stopped with the best answer it had."),
-                        action: "Let the run go on, or finish the rest yourself.".to_string(),
-                    },
-                ));
-            }
-            if used >= self.config.spend_last_at && !s.spend_told {
-                s.spend_told = true;
-                self.log_event(s, "spending", serde_json::json!({"limit": reason, "used": used, "told": true}));
-                s.notes.push(format!("Little is left of what this task may use of model calls ({:.0} % of it is used). {FINISH_NOW}", used * 100.0));
-            }
-        }
         None
-    }
-
-    /// What the run has spent so far, in dollars and in tokens: every call of it, as its meter counts them, else those of its steps.
-    pub(super) fn spent(&self, s: &Session) -> (f64, u64) {
-        let cost = self.meter.as_ref().map_or(s.usage.cost, |meter| meter.total().cost);
-        (cost, s.usage.input_tokens + s.usage.output_tokens)
-    }
-
-    /// The share it has used of what it may spend, and the limit that is: of its money and its tokens, the one it is nearer to the
-    /// end of. `None` for a run with no such limit.
-    fn spending(&self, s: &Session) -> Option<(f64, StopReason)> {
-        let (cost, tokens) = self.spent(s);
-        let step = if s.driven_steps > 0 { s.driven_cost / f64::from(s.driven_steps) } else { 0.0 };
-        let steps = step * f64::from(s.task.persistence.max_steps);
-        let money = self.config.cost_limit.map(|most| ((cost - s.spent_before.0) / most.max(steps), StopReason::CostLimit));
-        let read = self.config.token_limit.map(|most| ((tokens - s.spent_before.1) as f64 / most as f64, StopReason::TokenLimit));
-        money.into_iter().chain(read).filter(|(used, _)| used.is_finite()).max_by(|a, b| a.0.total_cmp(&b.0))
     }
 }
