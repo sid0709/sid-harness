@@ -5,7 +5,7 @@
 // found is kept by a number (`handle`) for the script that found it (`gen`), so an action needs no second search. A
 // form the page would send while a script works is held (`eval_guard`): what sends goes out as its own click.
 // `page.js` calls this as `evalPage(operation, args, kit)` for its operations that begin with `eval_`.
-(operation, args, {tag, role, label, value, box, clean, active}) => {
+(operation, args, {tag, role, label, value, box, clean, active, standsIn}) => {
     const state = globalThis.sidEval || (globalThis.sidEval = {gen: null, handles: [], guard: null});
     const norm = text => clean(text).toLowerCase();
     const fits = (have, want, exact) => exact ? norm(have) === norm(want) : norm(have).includes(norm(want));
@@ -104,7 +104,7 @@
     }
     if (operation === "eval_point") {
         // Where to click it, in the viewport's pixels, once it is scrolled into view; and whether something else is
-        // drawn there over it (a label of its own is not).
+        // drawn there over it (a label of its own is not, nor what stands in for it, `page_press.js`).
         const el = kept();
         if (!el) return gone;
         el.scrollIntoView?.({block: "center", inline: "nearest", behavior: "instant"});
@@ -119,7 +119,7 @@
         }
         const own = node => node === el || el.contains?.(node) || Array.from(el.labels || []).some(item => item.contains(node));
         const inFrame = el.ownerDocument !== document;
-        return {x, y, covered: !inFrame && !!hit && !own(hit)};
+        return {x, y, covered: !inFrame && !!hit && !own(hit) && !standsIn(hit, el)};
     }
     if (operation === "eval_focus") {
         // The keyboard to it, with what it holds selected, so typing replaces it.

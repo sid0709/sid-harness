@@ -22,10 +22,11 @@
 /// the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
 /// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
-/// `page_fill.js`, the choosing in a list of `page_choose.js` and the page's rest of `page_rest.js` it calls, put together here as
+/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js` and where a control is pressed of
+/// `page_press.js` it calls, put together here as
 /// `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -43,6 +44,8 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_choose.js"),
     ", ",
     include_str!("page_rest.js"),
+    ", ",
+    include_str!("page_press.js"),
     ")"
 );
 

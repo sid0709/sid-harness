@@ -198,3 +198,51 @@ fn a_control_the_page_hides_to_draw_its_own_is_on_the_map_and_takes_a_click() {
     assert!(node(&seen, "button", "Bold").states.iter().any(|state| state == "pressed"));
     assert!(!seen.page.unwrap().nodes.iter().any(|node| node.name == "Kept out of sight"));
 }
+
+/// A button of a page's own drawing with the one that works laid over it, clear: how a site gives another's sign-in button its own
+/// look. `over` is what is laid over it, `after` what else the page has.
+fn drawn_button(over: &str, after: &str) -> Tab {
+    browser(&format!(
+        r#"<style>
+            .drawn {{ position: relative; width: 424px; height: 48px; border: 1px solid; }}
+            .drawn h3 {{ position: absolute; inset: 12px 0; margin: 0; pointer-events: none; }}
+            .over {{ position: absolute; inset: 0; }} .over > * {{ display: block; width: 100%; height: 100%; }} .clear {{ opacity: 0; }}
+        </style>
+        <a href="{FORM}companies">Companies</a>
+        <div class="drawn">{over}<h3><img alt="mark" width="16" height="16"> Sign in with Harbour</h3></div>{after} <p></p>
+        <script>
+            const say = text => {{ document.querySelector("p").textContent = text; }};
+            document.querySelector(".works")?.addEventListener("click", () => say("Harbour asks who you are."));
+            addEventListener("message", event => say(event.data));
+        </script>"#
+    ))
+}
+
+const CLEAR: &str = r#"<div class="over clear"><div class="works" role="button" tabindex="0"><span>Continue with Harbour</span></div></div>"#;
+
+#[test]
+fn a_clear_control_laid_over_a_drawn_button_takes_the_click_at_it() {
+    let clear_frame = r#"<div class="over clear"><iframe srcdoc="<body style='margin:0;height:100vh' onclick='parent.postMessage(`The frame was pressed.`, `*`)'>Continue</body>"></iframe></div>"#;
+    let other_site = r#"<div class="over clear"><iframe sandbox="allow-scripts" srcdoc="<body style='margin:0;height:100vh' onclick='parent.postMessage(`The frame was pressed.`, `*`)'>Continue</body>"></iframe></div>"#;
+    for (over, came) in [(CLEAR, "Harbour asks who you are."), (clear_frame, "The frame was pressed."), (other_site, "The frame was pressed.")] {
+        let mut browser = drawn_button(over, "");
+        let seen = look(&mut browser);
+        let results = browser.act(&[click(node(&seen, "heading", "Sign in with Harbour"))]).unwrap();
+        assert!(results[0].ok, "{over}: {results:?}");
+        node(&look(&mut browser), "text", came);
+    }
+}
+
+#[test]
+fn what_hides_a_button_or_lies_over_more_than_it_still_covers_it() {
+    let seen_over = CLEAR.replace("over clear", "over");
+    let disabled = CLEAR.replace("tabindex=\"0\"", "aria-disabled=\"true\"");
+    let no_control = r#"<div class="over clear"></div>"#;
+    let sheet = r#"<button class="works clear" style="position:fixed;inset:0"></button><button>Read the timetable</button>"#;
+    for (over, after) in [(seen_over.as_str(), ""), (disabled.as_str(), ""), (no_control, ""), ("", sheet)] {
+        let mut browser = drawn_button(over, after);
+        let seen = look(&mut browser);
+        let results = browser.act(&[click(node(&seen, "heading", "Sign in with Harbour"))]).unwrap();
+        assert!(!results[0].ok && results[0].error.contains("covered"), "{over}{after}: {results:?}");
+    }
+}
