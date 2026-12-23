@@ -68,6 +68,14 @@ impl Chromium {
         })
     }
 
+    /// Pages of another run in the same browser, which was launched with `--shared`: as the tabs of one window.
+    #[allow(dead_code)]
+    pub fn beside(&self, script: &Path) -> Result<Self, String> {
+        let shared = self.call(json!({"cmd": "shared"}))?;
+        let shared = shared["shared"].as_str().ok_or("the browser is not shared")?;
+        Self::launch_with(script, &[format!("--in={shared}")])
+    }
+
     /// The calls this browser is asked, as they come.
     #[allow(dead_code)]
     pub fn calls(&self) -> Arc<Mutex<Vec<String>>> {
@@ -100,6 +108,13 @@ impl Chromium {
     pub fn serve(&self, dir: &Path) -> Result<String, String> {
         let reply = self.call(json!({"cmd": "serve", "dir": dir}))?;
         reply["base"].as_str().map(str::to_owned).ok_or_else(|| "the test pages are not served".into())
+    }
+
+    /// What pages sent to the server of the test pages, in order.
+    #[allow(dead_code)]
+    pub fn sent(&self) -> Vec<Value> {
+        let reply = self.call(json!({"cmd": "sent"})).unwrap_or_default();
+        reply["sent"].as_array().into_iter().flatten().filter_map(|sent| serde_json::from_str(sent.as_str()?).ok()).collect()
     }
 
     /// Answers `method` requests to addresses that start with `url` from the fixture: a skill's page and its requests reach

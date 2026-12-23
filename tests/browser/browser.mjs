@@ -5,7 +5,9 @@
 // of it is the harness's (`browse::Tab`, with the harness's own page script).
 //
 // A test reaches no site: every request to one is answered from its fixtures. With `--web` the pages are the web's own,
-// for a benchmark (`examples/benchmark`). `--size=1376x910` is the page's size, and `--window` shows the browser.
+// for a benchmark (`examples/benchmark`). `--size=1376x910` is the page's size, and `--window` shows the browser. One
+// Chromium can have the pages of several helpers, as an app's window has the tabs of several runs: the first is started
+// with `--shared` and says where it is (`shared`), and the others with `--in=` and that address.
 
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -22,10 +24,12 @@ const ANSWER_WAIT = 45_000;
 const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); });
 
 const web = process.argv.includes('--web');
-const size = process.argv.find((argument) => argument.startsWith('--size='))?.slice('--size='.length) ?? '800x600';
-const [width, height] = size.split('x').map(Number);
+const said = (name) => process.argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(`--${name}=`.length);
+const [width, height] = (said('size') ?? '800x600').split('x').map(Number);
 
-const browser = await chromium.launch({ channel: 'chrome', headless: !process.argv.includes('--window'), chromiumSandbox: true });
+const launch = { channel: 'chrome', headless: !process.argv.includes('--window'), chromiumSandbox: true };
+const shared = process.argv.includes('--shared') ? (await chromium.launchServer(launch)).wsEndpoint() : said('in');
+const browser = shared ? await chromium.connect(shared) : await chromium.launch(launch);
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
 
 // A page with its DevTools session, and what the window knows of it.
@@ -49,6 +53,9 @@ const open = async () => attach(await context.newPage());
 const tabs = new RunTabs({ open, attach, go });
 await tabs.start();
 let research = [];
+// What pages sent to the server of the test pages, which takes a while to answer.
+const sent = [];
+const SENDING = 400;
 
 // The sites a skill's page and requests reach in a test: answered from the fixtures the test gives, never from the network.
 // A page of such a site is fulfilled as if it came from there (its origin, its cookies, its storage), and each request it
@@ -116,6 +123,16 @@ const commands = {
     const server = http.createServer(async (request, response) => {
       const name = decodeURIComponent(new URL(request.url, 'http://test').pathname).replace(/^\/+/, '');
       const file = path.resolve(root, name);
+      if (request.method === 'POST') {
+        const parts = [];
+        for await (const part of request) parts.push(part);
+        sent.push(Buffer.concat(parts).toString('utf8'));
+        const number = sent.length;
+        await after(SENDING);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ number }));
+        return;
+      }
       try {
         if (!file.startsWith(root + path.sep)) throw new Error('outside the test pages');
         const body = await readFile(file);
@@ -128,6 +145,12 @@ const commands = {
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     return { base: `http://127.0.0.1:${server.address().port}/` };
+  },
+  async sent() {
+    return { sent };
+  },
+  async shared() {
+    return { shared };
   },
   async frame({ page }) {
     const tab = tabOf(page);
