@@ -1,3 +1,7 @@
+mod fill;
+mod join;
+mod place;
+
 use std::{
     sync::{
         Arc, Mutex,
@@ -26,13 +30,41 @@ struct Embedding {
     page_rest: (Value, Duration),
     /// Set once the frame is on the page no more.
     gone: Arc<AtomicBool>,
+    /// Where the frame's document is on the screen; the page moves it when it is scrolled.
+    place: Mutex<(f64, f64)>,
+    /// The document ("page" or "F1") that has a dropdown under the point asked, the keyboard, or a field that takes more than one call.
+    dropdown: &'static str,
+    keyboard: &'static str,
+    busy: &'static str,
 }
 
 impl Embedding {
     fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let page_rest = (json!({"still": true, "restless": false, "loading": false, "quiet": 400}), Duration::ZERO);
-        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true, frame_rest: Value::Null, page_rest, gone: Arc::default() }, asked)
+        let page = Self {
+            asked: asked.clone(),
+            reads_frames: true,
+            frame_size: (496, 394),
+            focus_in_frame: true,
+            frame_rest: Value::Null,
+            page_rest,
+            gone: Arc::default(),
+            place: Mutex::new((102.0, 203.0)),
+            dropdown: "F1",
+            keyboard: "F1",
+            busy: "",
+        };
+        (page, asked)
+    }
+
+    /// What `document` answers when it is to fill: whether it has the keyboard, or what became of each entry.
+    fn filled(&self, document: &str, args: &Value) -> Value {
+        if args["back"] == true {
+            return json!(self.keyboard == document);
+        }
+        let done = |entry: &Value| if self.busy == document { json!({"more": true, "waited": 40}) } else { json!({"holds": true, "was": format!("{document} {}", entry["id"])}) };
+        args["entries"].as_array().unwrap().iter().map(done).collect()
     }
 
     fn note(&self, what: String) {
@@ -70,7 +102,16 @@ impl Page for Embedding {
             "snapshot" => page_map(),
             "measure" => json!({"url": "https://account.example/create", "editable": true, "secretField": false,
                 "focusBox": {"x": 100, "y": 200, "w": 500, "h": 400}, "sealedFocus": self.focus_in_frame}),
-            "frame_box" => json!({"x": 102, "y": 203, "w": 496, "h": 394, "vw": 1200, "vh": 800}),
+            "frame_box" => {
+                let (x, y) = *self.place.lock().unwrap();
+                json!({"x": x, "y": y, "w": 496, "h": 394, "vw": 1200, "vh": 800})
+            }
+            "scroll" => {
+                self.place.lock().unwrap().1 -= args[1].as_f64().unwrap_or(0.0);
+                json!(true)
+            }
+            "input" if args["type"] == "dropdown" => json!({"dropdown": self.dropdown == "page"}),
+            "fill" => self.filled("page", &args),
             "choose" => Value::Null,
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
             "rest" => {
@@ -115,6 +156,8 @@ impl Page for Embedding {
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
             "read" => json!("Month"),
+            "input" if args["type"] == "dropdown" => json!({"dropdown": self.dropdown == "F1"}),
+            "fill" => self.filled("F1", &args),
             "rest" => self.frame_rest.clone(),
             "box" => json!({"x": 20, "y": 100, "w": 120, "h": 40}),
             _ => json!(true),
