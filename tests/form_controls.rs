@@ -246,3 +246,46 @@ fn what_hides_a_button_or_lies_over_more_than_it_still_covers_it() {
         assert!(!results[0].ok && results[0].error.contains("covered"), "{over}{after}: {results:?}");
     }
 }
+
+/// A thing keeps its number while the page holds it, whatever comes before it on the page, so that a run is told by number what has changed.
+/// What takes the place of a thing that went is a new one.
+#[test]
+fn a_thing_keeps_its_number_and_a_run_is_told_only_what_has_changed() {
+    let rows: String = (1..=30).map(|n| format!("<li><a href=\"/part/{n}\">Part number {n} of the list, with a name of its own</a> <button>Add part {n}</button></li>")).collect();
+    let mut browser = browser(&format!(
+        r#"<h1>Parts</h1> <label>Name <input id="name"></label> <button id="go">Show the offer</button> <p id="count">No offer</p> <ul>{rows}</ul>
+        <script>
+            document.getElementById("go").onclick = () => {{
+                document.querySelector("h1").insertAdjacentHTML("afterend", "<section aria-label='Offer'><h2>Two for one</h2><button>Take it</button></section>");
+                document.getElementById("count").textContent = "1 offer";
+                document.querySelectorAll("li")[4].remove();
+                const sixth = document.querySelectorAll("li")[4];
+                sixth.replaceWith(sixth.cloneNode(true));
+            }};
+        </script>"#
+    ));
+    let before = look(&mut browser);
+    let results = browser.act(&[click(node(&before, "textbox", "Name")), typed("Ada"), click(node(&before, "button", "Show the offer"))]).unwrap();
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
+    let after = look(&mut browser);
+    for (role, name) in [("textbox", "Name"), ("button", "Show the offer"), ("button", "Add part 4"), ("link", "Part number 30 of the list, with a name of its own")] {
+        assert_eq!(node(&before, role, name).id, node(&after, role, name).id, "{name}");
+    }
+    let highest = before.page.as_ref().unwrap().nodes.iter().map(|node| node.id).max().unwrap();
+    for (role, name) in [("button", "Take it"), ("button", "Add part 6")] {
+        assert!(node(&after, role, name).id > highest, "{name}");
+    }
+    let written = |look: &Observation| look.page.as_ref().unwrap().written(&look.viewport);
+    let told = written(&after).since(&written(&before)).expect("most of the page is as it was");
+    for (mark, words) in [("~ ", "value=\"Ada\""), ("+ ", "button[") , ("+ ", "\"Two for one\""), ("gone: ", "\"No offer\"")] {
+        assert!(told.lines().any(|line| line.starts_with(mark) && line.contains(words)), "{mark}{words}\n{told}");
+    }
+    assert!(!told.lines().any(|line| line.contains("Part number 2") && !line.starts_with("after ")) && told.len() * 3 < written(&after).text.len(), "{told}");
+    // Its number is what an action finds it by.
+    let results = browser.act(&[click(node(&after, "button", "Take it"))]).unwrap();
+    assert!(results[0].ok, "{results:?}");
+    // Loaded again, the page is numbered anew.
+    browser.open(FORM).unwrap();
+    let anew = look(&mut browser);
+    assert_eq!(node(&anew, "heading", "Parts").id, node(&before, "heading", "Parts").id);
+}

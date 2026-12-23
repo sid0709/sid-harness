@@ -356,6 +356,9 @@
     const focused = active();
     const result = measure();
     const nodes = [];
+    // A thing keeps its number for as long as the page holds it, so that what a run was told of it by number stays so and only what
+    // differs has to be told again. What is new gets a number no other had; a page loaded again begins anew.
+    const numbers = globalThis.sidNumbers ||= {of: new WeakMap(), last: 0};
     globalThis.sidNodes = [null];
     globalThis.sidMap = nodes;
     const required = [];
@@ -363,9 +366,10 @@
     let frameCount = 0;
     function add(node, name, semantic, b, depth, frame, extra = {}) {
         const {x, y, w, h} = b;
-        const id = nodes.length + 1;
+        let id = numbers.of.get(node);
+        if (!id) numbers.of.set(node, id = ++numbers.last);
         nodes.push({id, role: semantic, name, x: x + scrollX, y: y + scrollY, w, h, depth, frame, ...extra});
-        globalThis.sidNodes.push(node);
+        globalThis.sidNodes[id] = node;
     }
     function walk(node, depth, frame, inControl = false) {
         if (nodes.length >= 1600 || visited.size >= 18000 || depth > 80 || visited.has(node)) return;

@@ -195,3 +195,44 @@ fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
         assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 6, "call {n}: {} of {before_the_task}", same[n - 2]);
     }
 }
+
+/// A run that fills in a page is sent the page once, and then what its work has changed on it: each look tells all that differs from that
+/// one map, whatever the looks between them told. A plan that names what the page does not have has the page sent whole again.
+#[test]
+fn a_page_the_run_works_on_is_sent_once_and_then_by_what_has_changed() {
+    let form = |n: u32| {
+        let mut look = page(1);
+        let nodes = &mut look.page.as_mut().unwrap().nodes;
+        // Every step fills in one more field; the fifth brings a new one.
+        for id in 3..2 + n {
+            nodes[id as usize - 1].value = format!("answer {id}");
+        }
+        if n >= 5 {
+            nodes.push(PageNode { id: 77, role: "textbox".into(), name: "What else is there to say".into(), x: 10.0, y: 90.0, w: 60.0, h: 2.0, ..Default::default() });
+        }
+        Observation { results: page(n).results, ..look }
+    };
+    let calls = calls_of(config(), task(), 7, |_, _, _| {}, form);
+    let whole = "Question 30 of page 1, answered in a word or two";
+    for (at, call) in calls.iter().enumerate().skip(1) {
+        let (look, before) = call.0.split_last().unwrap();
+        let n = at as u32 + 1;
+        assert_eq!(before.iter().filter(|(text, _)| text.contains(whole)).count(), 1, "call {n}");
+        assert!(look.0.contains("The page is as the map given whole at step 1 tells it") && !look.0.contains(whole), "call {n}: {}", look.0);
+        for id in 3..2 + n {
+            assert!(look.0.contains(&format!("~ textbox[{id}] \"Question {id} of page 1, answered in a word or two\" value=\"answer {id}\"")), "call {n}: {}", look.0);
+        }
+        assert_eq!(look.0.contains("+ textbox[77] \"What else is there to say\""), n >= 5, "call {n}");
+        assert!(before.iter().all(|(text, _)| !text.contains("\n~ ")), "call {n}: what changed is told by the newest look alone");
+    }
+    // The button named at every step is on the page. One that is not has the page sent whole.
+    let missing = calls_of(config(), task(), 4, |_, _, _| {}, |n| {
+        let mut look = form(n);
+        if n == 2 {
+            look.page.as_mut().unwrap().nodes.retain(|node| node.id != 2);
+        }
+        look
+    });
+    let sent: Vec<bool> = missing.iter().map(|call| call.0.last().unwrap().0.contains(whole)).collect();
+    assert_eq!(sent, [true, false, true, false]);
+}

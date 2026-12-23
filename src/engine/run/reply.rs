@@ -17,7 +17,7 @@ pub(super) struct AnsweredLook {
     pub(super) calls: Vec<ModelCall>,
     pub(super) observed_map: Option<String>,
     /// The map of the page this step was sent, whole: none when it stood in the history.
-    pub(super) map: Option<String>,
+    pub(super) map: Option<crate::page::Written>,
     /// The parts of the instruction this step was given (`guides`).
     pub(super) guides: Vec<crate::history::kept::KeptSkill>,
 }
@@ -26,7 +26,7 @@ impl Agent {
     pub(super) fn apply_model_reply(&self, s: &mut Session, obs: &Observation, step: AnsweredLook) -> Step {
         let AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map, map, guides,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map, mut map, guides,
         } = step;
         let content = answer.content;
         let mut reply = answer.reply;
@@ -168,6 +168,11 @@ impl Agent {
         };
         s.name_files(&mut reply.actions);
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
+        // A plan that named a control wrongly read the page wrongly: the next look has it whole.
+        if !dropped.is_empty() {
+            map = None;
+            s.memory.let_go();
+        }
         // What of the plan cannot go out as written is told to the model at its next look, with why. Only the trace was told before,
         // and a run went on counting on a key action of thirteen keys that never went out (2026-12-10). A step held back for a
         // connected tool has a note of its own.

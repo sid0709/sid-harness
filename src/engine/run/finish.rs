@@ -126,8 +126,8 @@ impl Agent {
         let hybrid = s.task.hybrid();
         let read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
         let view_map = if dom { obs.page.as_ref().map(|page| super::forms::view(page, obs)) } else { None };
-        let stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
-        let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+        let stands = view_map.as_ref().and_then(|view| s.memory.stands(view));
+        let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
         let mut notes = s.notes.clone();
         notes.push(format!(
             "The run is ending now: {why} No action you plan will be carried out. This is your last reply: give the person your answer to their request from what the run has found (this page, the pages read out of sight, your notes). When it answers the request, write it in \"answer\" with the lines it was read from in \"source\". When nothing settles it, write in \"answer\" the best-supported answer you have, and say what is not confirmed. Plan no actions and call no tool."

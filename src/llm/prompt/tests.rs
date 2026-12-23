@@ -119,7 +119,7 @@ fn the_prompt_follows_the_task_and_the_template_blocks_follow_their_keys() {
     assert!(prompt.contains("# The map") && prompt.contains("\"target\"") && prompt.contains("[12] checked"), "{prompt}");
     assert!(!prompt.contains("# Seeing the whole page") && !prompt.contains("{{"), "{prompt}");
     let text = observation_text(1, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "VIEW y=0..600 of 600\nbutton[1] \"Go\"", read: "", stands: None }), "");
-    let again = observation_text(3, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "button[1] \"Go\"", read: "PAGES READ", stands: Some(1) }), "");
+    let again = observation_text(3, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "button[1] \"Go\"", read: "PAGES READ", stands: Some(&crate::memory::Stands { step: 1, changed: None }) }), "");
     assert!(again.contains("has not changed since step 1") && again.contains("PAGES READ") && !again.contains("button[1]"), "{again}");
     assert!(text.contains("The map of the page") && text.contains("button[1] \"Go\"") && !text.contains("Screenshot:"), "{text}");
 }

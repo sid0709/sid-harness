@@ -251,11 +251,11 @@ fn a_form_in_another_sites_frame_is_on_the_map_under_its_frame_numbered_after_th
     let framed = Framed::new(Box::new(page));
     let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     // Under the frame element, in the page's order; the text below the frame's box is cut.
-    assert_eq!(ids(&map), [1, 2, 4, 5, 6, 3]);
-    let first = node(&map, 4);
+    assert_eq!(ids(&map), [1, 2, 10_001, 10_002, 10_003, 3]);
+    let first = node(&map, 10_001);
     assert_eq!((first["name"].as_str(), first["x"].as_f64(), first["y"].as_f64()), (Some("First Name"), Some(122.0), Some(233.0)));
     assert_eq!((first["depth"].as_u64(), first["frame"].as_u64()), (Some(1), Some(1)));
-    assert_eq!(node(&map, 6)["depth"].as_u64(), Some(2));
+    assert_eq!(node(&map, 10_003)["depth"].as_u64(), Some(2));
     assert_eq!(map["required"][0]["y"].as_f64(), Some(233.0));
     assert_eq!((map["focus"]["tag"].as_str(), map["focus"]["y"].as_f64()), (Some("select"), Some(303.0)));
 }
@@ -265,7 +265,7 @@ fn a_node_of_the_frame_is_found_by_its_own_script_and_pointed_at_where_the_frame
     let (page, asked) = Embedding::new();
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-    let point = framed.script(PageId::Run, "target", json!([5, true])).unwrap();
+    let point = framed.script(PageId::Run, "target", json!([10_002, true])).unwrap();
     assert_eq!((point["x"].as_f64(), point["y"].as_f64()), (Some(182.0), Some(323.0)));
     assert!(asked.lock().unwrap().contains(&"F1 target [2,true]".to_owned()));
     // The page's own nodes are still the page's.
@@ -292,7 +292,7 @@ fn a_field_of_the_frame_typed_into_again_is_asked_in_the_frame_for_what_it_holds
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     asked.lock().unwrap().clear();
-    let selected = framed.script(PageId::Run, "input", json!({"type": "retype", "id": 4, "select": true})).unwrap();
+    let selected = framed.script(PageId::Run, "input", json!({"type": "retype", "id": 10_001, "select": true})).unwrap();
     assert_eq!(selected, json!(true));
     assert_eq!(*asked.lock().unwrap(), [r#"F1 input {"type":"retype","id":1,"select":true}"#]);
 }
@@ -313,7 +313,7 @@ fn what_the_page_measures_names_the_control_that_has_the_keyboard_in_the_frame()
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     let state = framed.script(PageId::Run, "measure", Value::Null).unwrap();
     assert_eq!(state["editable"], json!(false));
-    assert_eq!(state["focusId"], 5);
+    assert_eq!(state["focusId"], 10_002);
     assert_eq!(state["focusBox"], json!({"x": 122.0, "y": 303.0, "w": 120, "h": 40}));
     assert_eq!(state["url"], json!("https://account.example/create"));
 }
@@ -323,8 +323,8 @@ fn read_and_scroll_go_to_the_frame_with_the_nodes_own_number() {
     let (page, asked) = Embedding::new();
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-    assert_eq!(framed.script(PageId::Run, "read", json!(5)).unwrap(), json!("Month"));
-    framed.script(PageId::Run, "scroll", json!([0, 0, true, 4])).unwrap();
+    assert_eq!(framed.script(PageId::Run, "read", json!(10_002)).unwrap(), json!("Month"));
+    framed.script(PageId::Run, "scroll", json!([0, 0, true, 10_001])).unwrap();
     let asked = asked.lock().unwrap();
     assert!(asked.contains(&"F1 read 2".to_owned()), "{asked:?}");
     assert!(asked.contains(&"F1 scroll [0,0,true,1]".to_owned()), "{asked:?}");
@@ -335,7 +335,7 @@ fn the_box_of_a_node_of_the_frame_is_where_the_frame_is_on_the_screen() {
     let (page, asked) = Embedding::new();
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-    let found = framed.script(PageId::Run, "box", json!(5)).unwrap();
+    let found = framed.script(PageId::Run, "box", json!(10_002)).unwrap();
     assert_eq!(found, json!({"x": 122.0, "y": 303.0, "w": 120, "h": 40}));
     framed.script(PageId::Run, "box", json!(1)).unwrap();
     let asked = asked.lock().unwrap();
@@ -351,7 +351,7 @@ fn a_page_with_no_frame_of_another_site_is_asked_as_it_came() {
     let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     assert_eq!(map["page"], page_map()["page"]);
     assert_eq!(map["frame"]["otherFrames"], json!({"sealed": 1, "listed": 0, "measured": 0, "joined": 0}));
-    framed.script(PageId::Run, "read", json!(5)).unwrap();
+    framed.script(PageId::Run, "read", json!(10_002)).unwrap();
     assert_eq!(framed.script(PageId::Run, "choose", json!("January")).unwrap(), Value::Null);
     assert!(asked.lock().unwrap().iter().all(|asked| asked.starts_with("page ")));
 }
@@ -363,7 +363,7 @@ fn a_frame_that_fits_no_frame_element_of_the_page_is_left_out() {
     let framed = Framed::new(Box::new(page));
     let map = framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     assert_eq!(ids(&map), [1, 2, 3]);
-    assert!(framed.holder(PageId::Run, 5).is_none());
+    assert!(framed.holder(PageId::Run, 10_002).is_none());
 }
 
 #[test]
@@ -371,7 +371,7 @@ fn a_file_control_in_the_frame_is_not_handed_to_the_page() {
     let (page, _) = Embedding::new();
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-    let ask = FileAsk::Control { node: 4, role: "button".into(), name: "Upload".into() };
+    let ask = FileAsk::Control { node: 10_001, role: "button".into(), name: "Upload".into() };
     assert!(framed.files(ask).is_err());
     let own = FileAsk::Control { node: 1, role: "button".into(), name: "Upload".into() };
     assert_eq!(framed.files(own).unwrap(), Value::Null, "the page is asked for its own");
@@ -455,7 +455,7 @@ fn the_platform_is_not_heard_of_the_requests_of_a_page_the_run_works_in_a_frame_
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     let told = || framed.asked(PageId::Run).is_some();
     assert!(told());
-    framed.script(PageId::Run, "target", json!([5, true])).unwrap();
+    framed.script(PageId::Run, "target", json!([10_002, true])).unwrap();
     assert!(!told(), "the click goes to the frame, whose requests the platform does not tell of");
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     framed.script(PageId::Run, "read", json!(1)).unwrap();
@@ -463,10 +463,10 @@ fn the_platform_is_not_heard_of_the_requests_of_a_page_the_run_works_in_a_frame_
     framed.script(PageId::Run, "target", json!([1, true])).unwrap();
     assert!(told(), "now the run works in the page itself");
     for (operation, there, here) in [
-        ("scroll", json!([0, 0, true, 4]), json!([0, 0, true, 1])),
-        ("paste", json!({"target": {"id": 4}}), json!({"target": {"id": 1}})),
-        ("input", json!({"type": "retype", "id": 4}), json!({"type": "retype", "id": 1})),
-        ("fill", json!({"entries": [{"id": 1}, {"id": 4}, {"id": 3}]}), json!({"entries": [{"id": 1}, {"id": 3}]})),
+        ("scroll", json!([0, 0, true, 10_001]), json!([0, 0, true, 1])),
+        ("paste", json!({"target": {"id": 10_001}}), json!({"target": {"id": 1}})),
+        ("input", json!({"type": "retype", "id": 10_001}), json!({"type": "retype", "id": 1})),
+        ("fill", json!({"entries": [{"id": 1}, {"id": 10_001}, {"id": 3}]}), json!({"entries": [{"id": 1}, {"id": 3}]})),
     ] {
         framed.script(PageId::Run, operation, there).unwrap();
         assert!(!told(), "{operation}");

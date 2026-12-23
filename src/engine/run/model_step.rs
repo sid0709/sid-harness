@@ -212,9 +212,10 @@ impl Agent {
         let Standing { system, schema } = self.standing(s);
         // Fold the oldest turns before building the prompt when the history passes budget.
         self.compact(s);
-        // A page that is as it was is not sent again: its map stands in the history, unless its turn was folded away.
-        let mut stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
-        let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+        // A page that is as it was, but for some of its lines, is not sent again: its map stands in the history, unless its turn was
+        // folded away, and the look says what has changed.
+        let mut stands = view_map.as_ref().and_then(|view| s.memory.stands(view));
+        let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
         let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
         // What the history keeps of this step once it is answered: the same, without its map.
         let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
@@ -273,8 +274,8 @@ impl Agent {
                     calls.extend(driving(&made));
                     compacted_for_overflow = true;
                     s.folded_now += s.memory.fold_to(1);
-                    stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
-                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+                    stands = view_map.as_ref().and_then(|view| s.memory.stands(view));
+                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
@@ -285,7 +286,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
-                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
@@ -296,7 +297,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
                     read_less += 1;
-                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
@@ -336,7 +337,7 @@ impl Agent {
             let sent = standing + s.memory.estimate() + text.len() / 4 + images.len() * memory::APPROX_IMAGE_TOKENS;
             s.memory.calibrate(sent, reported);
         }
-        let observed_map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands: None }).map(|map| map.joined());
+        let observed_map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: None }).map(|map| map.joined());
         let map = view_map.filter(|_| stands.is_none());
         Ok(self.apply_model_reply(s, &obs, AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,

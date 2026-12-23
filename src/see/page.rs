@@ -56,6 +56,8 @@ pub fn answers_later(operation: &str) -> bool {
 
 mod panes;
 mod presentation;
+mod written;
+pub use written::Written;
 
 use serde::{Deserialize, Serialize};
 
@@ -115,7 +117,8 @@ const SEEN_HEADER: &str = "SEEN ON THE SCREEN (read off the picture, where the m
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageMap {
-    /// Depth first, numbered from 1 in this order.
+    /// Depth first. A node has its number for as long as the page holds it (`page.js`): on a page just loaded they count up from 1 in this
+    /// order, and what comes later has a higher one, wherever it stands.
     #[serde(default)]
     pub nodes: Vec<PageNode>,
 }
@@ -331,8 +334,14 @@ impl PageNode {
 
     /// The line the model reads. Text has no number, since it is not acted on.
     fn line(&self) -> String {
+        let place = if self.is_text() || self.boxless() { String::new() } else { format!(" @{:.0},{:.0} {:.0}x{:.0}", self.x, self.y, self.w, self.h) };
+        format!("{}{}{place}", indent(self.depth), self.said(&self.states))
+    }
+
+    /// What the line says of the node, with these of its states: all but where it stands.
+    fn said(&self, states: &[String]) -> String {
         if self.is_text() {
-            return format!("{}\"{}\"", indent(self.depth), self.name);
+            return format!("\"{}\"", self.name);
         }
         let mut parts = vec![format!("{}[{}]", self.role, self.id)];
         if !self.name.is_empty() {
@@ -356,8 +365,8 @@ impl PageNode {
         if !self.value.is_empty() {
             parts.push(format!("value=\"{}\"", self.value));
         }
-        if !self.states.is_empty() {
-            parts.push(self.states.join(" "));
+        if !states.is_empty() {
+            parts.push(states.join(" "));
         }
         if !self.hint.is_empty() {
             parts.push(format!("class={}", self.hint));
@@ -369,10 +378,7 @@ impl PageNode {
             }
             parts.push(text);
         }
-        if !self.boxless() {
-            parts.push(format!("@{:.0},{:.0} {:.0}x{:.0}", self.x, self.y, self.w, self.h));
-        }
-        format!("{}{}", indent(self.depth), parts.join(" "))
+        parts.join(" ")
     }
 }
 

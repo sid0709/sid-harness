@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::kept::{self, KeptPage, KeptSkill};
 use crate::action::{Action, Kind};
+use crate::page::Written;
 use crate::ports::{Message, Role};
 
 /// What a screenshot is taken to cost against the token budget.
@@ -43,10 +44,10 @@ pub struct Turn {
     /// never written to disk.
     #[serde(skip)]
     pub images: Vec<String>,
-    /// The page map the step was asked with, for as long as the page stays as it was (`Memory::stands`): it stands where it was
+    /// The page map the step was asked with, for as long as the page is told by it (`Memory::stands`): it stands where it was
     /// sent, and the steps after it point to it. Never written to disk: a run taken up again is given the map anew.
     #[serde(skip)]
-    pub map: Option<String>,
+    pub map: Option<Written>,
     /// What the connected tools returned at this step, kept once it is folded away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub returned: Vec<String>,
@@ -66,6 +67,15 @@ pub struct Turn {
     /// The parts of the instruction that came with the step (`prompt::Guide`), by name and in their words, kept whole the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<KeptSkill>,
+}
+
+/// A map of the history that still tells the page in view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stands {
+    /// The step it was sent with.
+    pub step: u32,
+    /// What has changed on the page since (`Written::since`); none when nothing has.
+    pub changed: Option<String>,
 }
 
 /// The run's history: recent turns in full, older ones folded.
@@ -116,7 +126,7 @@ impl Memory {
         let keep_from = self.turns.len().saturating_sub(keep_images);
         for (i, turn) in self.turns.iter().enumerate() {
             let text = match &turn.map {
-                Some(map) => turn.text.replacen(crate::prompt::MAP_NOT_KEPT, map, 1),
+                Some(map) => turn.text.replacen(crate::prompt::MAP_NOT_KEPT, &map.text, 1),
                 None => turn.text.clone(),
             };
             let mut message = Message { role: Role::User, text, ..Default::default() };
@@ -162,14 +172,26 @@ impl Memory {
         Some(text)
     }
 
-    /// The step whose turn still holds this map of the page, if one does. A map that is not the page's any more is let go.
-    pub fn stands(&mut self, map: &str) -> Option<u32> {
-        let held = self.turns.iter_mut().rev().find(|turn| turn.map.is_some())?;
-        if held.map.as_deref() == Some(map) {
-            return Some(held.number);
+    /// The step whose turn holds a map that still tells the page `map` is of, and what has changed since, if one does. One that is of
+    /// another page, or of which too little is left, is let go.
+    pub fn stands(&mut self, map: &Written) -> Option<Stands> {
+        let held = self.turns.iter().rev().find(|turn| turn.map.is_some())?;
+        let before = held.map.as_ref()?;
+        if before.text == map.text {
+            return Some(Stands { step: held.number, changed: None });
         }
-        held.map = None;
-        None
+        let stands = map.since(before).map(|changed| Stands { step: held.number, changed: Some(changed) });
+        if stands.is_none() {
+            self.let_go();
+        }
+        stands
+    }
+
+    /// Lets the map the history holds go, so that the next look is given the page whole.
+    pub fn let_go(&mut self) {
+        if let Some(held) = self.turns.iter_mut().rev().find(|turn| turn.map.is_some()) {
+            held.map = None;
+        }
     }
 
     /// Drops the screenshots of every turn but the newest `keep_images`, which `history` would
@@ -311,7 +333,7 @@ impl Memory {
     }
 
     fn kept_bytes(&self) -> usize {
-        let map: usize = self.turns.iter().filter_map(|turn| turn.map.as_ref()).map(String::len).sum();
+        let map: usize = self.turns.iter().filter_map(|turn| turn.map.as_ref()).map(|map| map.text.len()).sum();
         let returned: usize = self.returned.iter().map(String::len).sum();
         map + returned + kept::bytes(&self.pages) + kept::skill_bytes(&self.skills) + kept::skill_bytes(&self.guides)
     }

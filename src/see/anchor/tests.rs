@@ -134,7 +134,7 @@ fn a_row_read_off_the_screen_is_named_by_its_words_and_aimed_at_their_middle() {
     bind(&mut front, &page, &viewport).unwrap();
     assert_eq!(front[0].target.as_ref().map(|t| (t.id, t.role.as_str())), Some((4, "seen")));
     assert_eq!(front[0].kind, Kind::Click { x: 120.0, y: 450.0, modifiers: String::new() });
-    // The next look numbers the page afresh: the plan finds the words again.
+    // The page drew its things anew, with other numbers: the plan finds the words again.
     let later = PageMap { nodes: vec![node(1, "textbox", "How Did You Hear About Us?", 0, 425.0), node(2, crate::page::SEEN, "Referral", 0, 470.0)] };
     let mut again = vec![click("b")];
     again[0].target = front[0].target.clone();
