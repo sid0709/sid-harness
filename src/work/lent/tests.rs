@@ -331,6 +331,21 @@ fn of_many_files_that_stay_the_first_are_named_and_the_others_counted() {
     assert_eq!(chat.files.files().len(), 33);
 }
 
+/// The list is written when a file only went, and not at all when nothing came of the program.
+#[test]
+fn the_list_of_the_files_is_written_when_something_came_of_a_program() {
+    let chat = Chat::new();
+    let lent = chat.lent();
+    fs::remove_file(lent.folder().join("made.csv")).unwrap();
+    let left = lent.back(&chat.files);
+    assert_eq!((left.gone.as_slice(), left.files.len()), (["made.csv".to_owned()].as_slice(), 0));
+    assert!(!Workspace::open(chat.files.folder()).files().iter().any(|file| file.name == "made.csv"));
+    let folder = tempfile::tempdir().unwrap();
+    let empty = Workspace::open(folder.path().join("files"));
+    Lent::of(&empty).unwrap().back(&empty);
+    assert!(!empty.folder().exists(), "a chat without files has no folder for them");
+}
+
 #[test]
 fn a_chat_with_no_files_gets_those_a_program_makes() {
     let folder = tempfile::tempdir().unwrap();

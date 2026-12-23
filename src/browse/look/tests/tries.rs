@@ -171,3 +171,40 @@ fn a_survey_is_in_order_and_of_one_page() {
     assert_eq!(one_try(&mut look, &page, true, 0), ("again", "The page navigated during the survey.".to_owned(), "capture"));
     assert_eq!(*page.scroll_y.lock().unwrap(), 480., "it is left where it stood");
 }
+
+/// The browser's own buttons and the run's tabs are told with a look, and the cursor stands on what is to be seen.
+#[test]
+fn a_look_has_the_browsers_buttons_and_the_tabs_that_are_asked_for() {
+    let mut page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    let seen = look_at(&mut look, &page, false).0.unwrap();
+    let shell = seen.shell.unwrap();
+    assert_eq!((shell.can_go_back, shell.can_go_forward, shell.loading, seen.tabs.len()), (true, false, false, 0));
+    page.page_height = 900.;
+    let seen = look.observe(&page, &Pace::default(), false, true, &|_| {}).unwrap();
+    let shell = seen.shell.unwrap();
+    assert_eq!((shell.can_go_back, shell.can_go_forward, seen.tabs.len()), (false, true, 1));
+    for (x, y, stands) in [(900., 700., "[799.0,599.0,false]"), (-5., -1., "[0.0,0.0,false]")] {
+        look.move_cursor(&page, x, y, false);
+        page.asked();
+        look_at(&mut look, &page, false).0.unwrap();
+        assert_eq!(page.asked().pop().unwrap(), format!("cursor {stands}"));
+    }
+}
+
+/// A page that is long in coming is told once, and seen as it is by then. Its buttons say that it still loads.
+#[test]
+fn a_page_that_takes_long_is_told_to_the_person_once() {
+    let page = Scripted::at_rest("d1");
+    *page.shows.lock().unwrap() = json!({"load": {"drawn": true, "idle": false}});
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let kept = lines.clone();
+    let mut look = Look::new();
+    look.diagnostics = Some(Arc::new(move |line: Value| kept.lock().unwrap().push(line)));
+    let (seen, told) = look_at(&mut look, &page, false);
+    assert!(seen.unwrap().shell.unwrap().loading);
+    assert!(matches!(&told[..], [Told::Progress(words)] if words == "Waiting for the page to load"), "{told:?}");
+    let tries: Vec<Value> = lines.lock().unwrap().iter().filter(|line| line["phase"] == "observe.attempt").map(|line| line["attempt"].clone()).collect();
+    assert_eq!(tries, (1..=tries.len()).map(|at| json!(at)).collect::<Vec<_>>());
+    assert!(tries.len() > 3);
+}

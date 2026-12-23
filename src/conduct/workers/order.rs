@@ -111,7 +111,7 @@ fn address(words: &str) -> Option<String> {
     if words.is_empty() || words.contains(char::is_whitespace) || words == crate::browse::BLANK {
         return None;
     }
-    let bare = !words.contains("://") && words.split(['/', '?', '#']).next().is_some_and(|host| host.contains('.') && !host.contains('@'));
+    let bare = !words.contains("://") && words.split(['/', '?', '#']).next().is_some_and(|host| host.contains('.'));
     web_address(words).or_else(|| bare.then(|| web_address(&format!("https://{words}"))).flatten())
 }
 
@@ -222,6 +222,35 @@ mod tests {
             ],
             "every part has a title of its own, a task, and a page only when that is one"
         );
+    }
+
+    /// Words with a page's name in them are what to do; a page is one word, and one that can be opened.
+    #[test]
+    fn only_an_address_is_a_page_to_begin_at() {
+        for (words, page) in [
+            ("https://north.example/a?b=c", Some("https://north.example/a?b=c")),
+            (" north.example ", Some("https://north.example/")),
+            ("north.example/rooms and book the first one", None),
+            ("https://north.example/rooms and book the first one", None),
+            ("ask@north.example", None),
+            ("about:blank", None),
+            ("ftp://north.example/file", None),
+            ("Rooms", None),
+            ("", None),
+            (" ", None),
+        ] {
+            assert_eq!(address(words).as_deref(), page, "{words:?}");
+        }
+    }
+
+    /// A title that is made here is short; one that was given stays as it is. A field that says nothing leaves the next name of it.
+    #[test]
+    fn a_part_is_called_what_it_was_called_and_else_what_it_begins_with() {
+        let long = "Ask the shop at the corner of the long street whether it has the kettle, and what it costs there today";
+        let read = order(json!({"parts": [{"title": long, "task": "Ask"}, {"title": " ", "name": "Corner", "task": long}, {"task": long}]})).unwrap();
+        assert_eq!((read.parts[0].title.as_str(), read.parts[1].title.as_str()), (long, "Corner"));
+        assert!(long.starts_with(read.parts[2].title.trim_end_matches('…')) && read.parts[2].title.chars().count() <= 61, "{:?}", read.parts[2].title);
+        assert_eq!(read.parts[2].task, long);
     }
 
     #[test]

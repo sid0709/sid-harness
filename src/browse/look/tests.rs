@@ -131,6 +131,7 @@ impl Page for Scripted {
                     None => said,
                 }
             }
+            "scroll" if args[3] == 404 => json!(false),
             "scroll" => {
                 *self.scroll_y.lock().unwrap() = args[1].as_f64().unwrap();
                 json!(true)
@@ -157,11 +158,12 @@ impl Page for Scripted {
     }
     fn tab_state(&self) -> Result<Value, PageError> {
         self.note("tab state".into());
-        Ok(json!({"canGoBack": true, "canGoForward": false}))
+        let forward = self.page_height > 600.;
+        Ok(json!({"canGoBack": !forward, "canGoForward": forward}))
     }
     fn tabs(&self) -> Result<Value, PageError> {
         self.note("tabs".into());
-        Ok(json!([]))
+        Ok(json!([{"number": 2, "title": "Another", "url": "https://example.org/other", "state": "ready"}]))
     }
     fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
         Err(PageError::new("No tabs here."))
@@ -379,6 +381,13 @@ fn the_page_measured_after_a_look_must_still_be_the_one_seen() {
     let mut look = Look::new();
     look_at(&mut look, &page, false).0.unwrap();
     assert!(look.measured(&page).is_ok());
+    let measured = |size: Value| {
+        *page.measures.lock().unwrap() = Some((0, json!({"viewport": size})));
+        let state = look.measured(&page);
+        *page.measures.lock().unwrap() = None;
+        state.is_ok()
+    };
+    assert_eq!([(800, 600), (801, 600), (800, 601)].map(|(width, height)| measured(json!({"width": width, "height": height}))), [true, false, false]);
     *page.url.lock().unwrap() = "https://example.org/b".into();
     assert_eq!(look.measured(&page).unwrap_err(), "The tab changed after Sid looked. A fresh observation is needed.");
     look.reset_page();
@@ -390,8 +399,10 @@ fn a_scroll_is_refused_when_it_cannot_be_made() {
     let page = Scripted::new("d1");
     assert_eq!(scroll(&page, f64::NAN, 0., true, None).unwrap_err(), "The requested scroll position is invalid.");
     assert!(page.asked().is_empty());
+    assert!(scroll(&page, 0., f64::INFINITY, true, None).is_err() && page.asked().is_empty());
     scroll(&page, 0., 100., true, Some(4)).unwrap();
     assert_eq!(page.asked(), ["scroll [0.0,100.0,true,4]"]);
+    assert_eq!(scroll(&page, 0., 0., true, Some(404)).unwrap_err(), "The scroll target is no longer on the page.");
 }
 
 #[test]
