@@ -135,7 +135,11 @@ impl Files<'_> {
             }
         };
         let whole = document.words.chars().count();
-        let pages = if document.pages > 0 { format!(", {} pages", document.pages) } else { String::new() };
+        let pages = match document.pages {
+            0 => String::new(),
+            1 => ", 1 page".into(),
+            pages => format!(", {pages} pages"),
+        };
         let head = format!("{} ({}{pages}, {whole} characters)", file.name, what.called);
         if whole == 0 {
             return Ok(format!("{head} holds no words."));

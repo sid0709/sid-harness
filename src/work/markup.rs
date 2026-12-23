@@ -378,10 +378,33 @@ mod tests {
     fn what_is_no_tag_stays_words_and_nothing_makes_it_fail() {
         assert_eq!(decode("AT&T; a &unknown; b & c &#xZZ;"), "AT&T; a &unknown; b & c &#xZZ;");
         assert_eq!(words_of_html("1 < 2 and 3 > 2"), "1 < 2 and 3 > 2");
+        assert_eq!(words_of_html("a<!-- x > <b>no</b> -->b"), "ab");
+        assert_eq!(words_of_html("<p title=\"open>its words</p>"), "its words", "a quote never closed ends with the tag");
+        assert_eq!(decode("3&#160;&lt;&#xA0;4"), "3 < 4");
         for text in ["<", "<p", "</", "<!--", "<![CDATA[", "<p a=\"", "&", "&#;", "<script>never closed", "<é>", "<p é='>'>x"] {
             let _ = words_of_html(text);
             let _ = xml(text).count();
         }
+    }
+
+    #[test]
+    fn a_document_says_where_its_links_lead_out_of_it() {
+        let page = "<p>See <a href=\"https://example.com/a\">her page </a>, <a href=\"#top\">up</a>, <a href=\"javascript:x()\">run</a> or <a href='mailto:ada@example.com'>write to ada@example.com</a>.</p>";
+        assert_eq!(words_of_document(page), "See her page (https://example.com/a) , up, run or write to ada@example.com.");
+        assert_eq!(words_of_html(page), "See her page , up, run or write to ada@example.com.");
+        for (words, address) in [("www.Example.com", "https://example.com/"), ("example.com", "http://www.example.com"), ("555 0142", "tel:5550142")] {
+            assert!(is_same_address(words, address), "{words} {address}");
+        }
+        assert!(!is_same_address("her page", "https://example.com") && !is_same_address("her page", "https://"));
+    }
+
+    #[test]
+    fn lines_end_without_spaces_and_one_empty_line_stands_between_two() {
+        let mut out = String::from("a  ");
+        new_line(&mut out);
+        new_line(&mut out);
+        assert_eq!(out, "a\n");
+        assert_eq!(tidy("\na \n\n \n\nb\n\nc\n"), "a\n\nb\n\nc");
     }
 
     #[test]

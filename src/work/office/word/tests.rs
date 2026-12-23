@@ -60,9 +60,10 @@ fn a_style_says_what_a_paragraph_is_whatever_its_id_is() {
         of("1", "First"), of("a5", "signed"), of("a6", "Second"), of("a7", "Numbered"), of("a8", "plain"), of("Title", "Name"),
         paragraph("<w:pStyle w:val=\"a5\"/><w:numPr><w:numId w:val=\"0\"/></w:numPr>", "no sign"),
         paragraph("<w:outlineLvl w:val=\"9\"/>", "text"),
+        paragraph("<w:outlineLvl w:val=\"2\"/>", "Third"),
         paragraph("<w:pPrChange><w:pPr><w:pStyle w:val=\"1\"/></w:pPr></w:pPrChange>", "was a heading"),
     ];
-    assert_eq!(told(&body.concat(), styles, LISTS, ""), "# First\n- signed\n# Second\n## 1. Numbered\nplain\n# Name\nno sign\ntext\nwas a heading");
+    assert_eq!(told(&body.concat(), styles, LISTS, ""), "# First\n- signed\n# Second\n## 1. Numbered\nplain\n# Name\nno sign\ntext\n### Third\nwas a heading");
 }
 
 #[test]
@@ -89,7 +90,8 @@ fn columns_of_a_page_are_read_one_after_another_and_a_table_row_by_row() {
 fn links_say_where_they_lead_unless_their_words_do() {
     let links = r#"<Relationship Id="r1" Type="x/hyperlink" Target="https://example.com/ada?a=1&amp;b=2" TargetMode="External"/>
         <Relationship Id="r2" Type="x/hyperlink" Target="mailto:ada@example.com" TargetMode="External"/>
-        <Relationship Id="r3" Type="x/image" Target="media/one.png"/>"#;
+        <Relationship Id="r3" Type="x/hyperlink" Target="part"/>
+        <Relationship Id="r4" Type="x/image" Target="https://example.com/one.png" TargetMode="External"/>"#;
     let run = |words: &str| format!("<w:r><w:t xml:space=\"preserve\">{words}</w:t></w:r>");
     let link = |id: &str, words: &str| format!("<w:hyperlink r:id=\"{id}\">{}</w:hyperlink>", run(words));
     let order = |order: &str| format!("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> {order} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>");
@@ -97,12 +99,12 @@ fn links_say_where_they_lead_unless_their_words_do() {
     let body = [
         format!("<w:p>{}{}{}</w:p>", run("See "), link("r1", "her page"), run(", or write")),
         format!("<w:p>{}</w:p>", link("r2", "ada@example.com")),
-        format!("<w:p><w:hyperlink w:anchor=\"part\">{}</w:hyperlink>{}</w:p>", run("below"), link("r9", " gone")),
+        format!("<w:p><w:hyperlink w:anchor=\"part\">{}</w:hyperlink>{}{}{}</w:p>", run("below"), link("r9", " gone"), link("r3", " a part"), link("r4", " a picture")),
         format!("<w:p>{}{}{end}{}</w:p>", order("HYPERLINK \"https://example.org\""), run("The site"), run(".")),
         format!("<w:p>{}{}{end}</w:p>", order("HYPERLINK \\l \"part\""), run("Part")),
         format!("<w:p>{}{}{end}</w:p>", order("PAGE"), run("3")),
     ];
-    assert_eq!(told(&body.concat(), "", "", links), "See her page (https://example.com/ada?a=1&b=2), or write\nada@example.com\nbelow gone\nThe site (https://example.org).\nPart\n3");
+    assert_eq!(told(&body.concat(), "", "", links), "See her page (https://example.com/ada?a=1&b=2), or write\nada@example.com\nbelow gone a part a picture\nThe site (https://example.org).\nPart\n3");
 }
 
 #[test]

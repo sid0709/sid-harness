@@ -1,3 +1,5 @@
+mod kinds;
+
 use std::{path::Path, sync::Mutex};
 
 use serde_json::json;
@@ -8,8 +10,10 @@ use crate::{
     work::{Document, Offers, zip::pack},
 };
 
-/// A platform whose PDFs are the words of the page printed, after the sign of a PDF.
-struct Desk;
+/// A platform whose PDFs are the words of the page printed, after the sign of a PDF. It keeps the name and the source of each
+/// page it printed.
+#[derive(Default)]
+struct Desk(Mutex<Vec<(String, String)>>);
 
 fn drawing() -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
@@ -30,15 +34,19 @@ impl Workshop for Desk {
     }
     fn print(&self, page: &Path, pdf: &Path) -> Result<Vec<String>, String> {
         let source = std::fs::read_to_string(page).unwrap();
+        self.0.lock().unwrap().push((page.file_name().unwrap().to_string_lossy().into_owned(), source.clone()));
         std::fs::write(pdf, format!("%PDF-{}", crate::work::markup::words_of_html(&source))).map_err(|error| error.to_string())?;
         Ok(if source.contains("lost.png") { vec!["lost.png".into()] } else { Vec::new() })
     }
     fn rewrite(&self, from: &Path, to: &Path) -> Result<(), String> {
-        if to.extension().is_some_and(|end| end == "docx") || !from.extension().is_some_and(|end| end == "html") {
-            return Err("a Word document is no work of the platform's".into());
-        }
-        let words = crate::work::markup::words_of_html(&std::fs::read_to_string(from).unwrap());
-        std::fs::write(to, format!("{{\\rtf1 {words}")).map_err(|error| error.to_string())
+        let end = |path: &Path| path.extension().unwrap_or_default().to_string_lossy().into_owned();
+        let read = || std::fs::read_to_string(from).unwrap();
+        let made = match [end(from).as_str(), end(to).as_str()] {
+            ["html", "rtf"] => format!("{{\\rtf1 {}", crate::work::markup::words_of_html(&read())),
+            ["rtf", "html"] => format!("<p class=\"kept\">{}</p>", read().trim_start_matches("{\\rtf1 ")),
+            _ => return Err("a Word document is no work of the platform's".into()),
+        };
+        std::fs::write(to, made).map_err(|error| error.to_string())
     }
 }
 
@@ -53,6 +61,9 @@ impl Model for Eyes {
         if asked.text.contains("silent") {
             return Err(Error::new(ErrorKind::Server, "no answer"));
         }
+        if asked.text.contains("blank") {
+            return Ok(ModelResponse { content: " \n".into(), ..ModelResponse::default() });
+        }
         Ok(ModelResponse { content: "A cat on a chair.".into(), ..ModelResponse::default() })
     }
     fn name(&self) -> &str {
@@ -63,19 +74,25 @@ impl Model for Eyes {
 struct Bench {
     _folder: tempfile::TempDir,
     files: Workspace,
+    desk: Desk,
     eyes: Eyes,
 }
 
 impl Bench {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        Self { files: Workspace::open(folder.path().join("files")), _folder: folder, eyes: Eyes::default() }
+        Self { files: Workspace::open(folder.path().join("files")), _folder: folder, desk: Desk::default(), eyes: Eyes::default() }
     }
     fn call(&self, arguments: Value) -> String {
-        Files { workspace: &self.files, shop: &Desk, eyes: Some(&self.eyes) }.call(&arguments)
+        Files { workspace: &self.files, shop: &self.desk, eyes: Some(&self.eyes) }.call(&arguments)
     }
     fn names(&self) -> Vec<String> {
         self.files.files().into_iter().map(|file| file.name).collect()
+    }
+    /// What the folder holds that is no file of the chat: what a step in the middle left there.
+    fn left(&self) -> Vec<String> {
+        let names = std::fs::read_dir(self.files.folder()).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names.filter(|name| name.starts_with('.') && name.contains(".ThreadId")).collect()
     }
 }
 
@@ -96,7 +113,7 @@ fn a_document_is_written_corrected_converted_and_read_back() {
     let look = |file: &str| bench.call(json!({"do": "ask", "file": file, "question": "Does it look well?"}));
     assert_eq!([look("plan.pdf"), look("for Ada/plan.docx")], ["Of plan.pdf: A cat on a chair.".to_owned(), format!("Of for Ada/plan.docx: A cat on a chair.{ROUGH}")]);
     assert_eq!(bench.names(), ["plan.html", "plan.pdf", "for Ada/plan.docx", "plan.rtf"]);
-    assert!(std::fs::read_dir(bench.files.folder()).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with(".plan")), "no page of a step in the middle is left");
+    assert!(bench.left().is_empty(), "no page of a step in the middle is left: {:?}", bench.left());
 }
 
 #[test]
@@ -138,7 +155,7 @@ fn a_picture_a_recording_and_a_scan_are_asked_about_and_reading_one_writes_down_
     bench.files.write("page.html", b"<html><p>Hello</p></html>", Origin::Made, "").unwrap();
     assert_eq!(bench.call(json!({"do": "ask", "file": "cat.png", "question": "What is it?"})), "Of cat.png: A cat on a chair.");
     assert_eq!(bench.call(json!({"do": "read", "file": "memo.mp3"})), "memo.mp3 (MP3 sound, 17 characters):\nA cat on a chair.");
-    assert_eq!(bench.call(json!({"do": "read", "file": "scan.pdf"})), "scan.pdf (PDF, 1 pages, 17 characters):\nA cat on a chair.");
+    assert_eq!(bench.call(json!({"do": "read", "file": "scan.pdf"})), "scan.pdf (PDF, 1 page, 17 characters):\nA cat on a chair.");
     bench.call(json!({"do": "ask", "file": "page.html", "question": "Is it one page?"}));
     assert!(bench.call(json!({"do": "ask", "file": "page.html", "question": "?", "page": 2})).contains("There is no page 2."));
     assert!(bench.call(json!({"do": "ask", "file": "cat.png", "question": "silent"})).starts_with("Not done: The model that looks at files gave no answer"));
@@ -242,9 +259,11 @@ fn an_archive_is_listed_and_unpacked_and_no_file_of_it_gets_out_of_the_folder() 
 
 #[test]
 fn the_run_is_told_of_what_the_platform_does_and_of_nothing_else() {
-    let full = tool(&Desk, true).description;
+    let full = tool(&Desk::default(), true).description;
     assert!(full.contains("Files are made here as: pdf, docx, rtf, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
     let bare = tool(&crate::work::Nothing, false).description;
     assert!(!bare.contains("pdf, ") && !bare.contains("ask: file") && !bare.contains("ask how it looks"), "{bare}");
-    assert!(changes(&json!({"do": "Write"})) && !changes(&json!({"do": "read"})));
+    assert!(!tool(&Desk::default(), false).description.contains("ask how it looks"), "nobody looks where no model sees");
+    let told = |done: &str| changes(&json!({"do": done}));
+    assert!(["Write", "change", "convert", "unpack"].into_iter().all(told) && !["read", "find", "ask", "list"].into_iter().any(told));
 }

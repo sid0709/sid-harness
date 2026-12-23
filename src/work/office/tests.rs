@@ -26,8 +26,9 @@ fn a_word_document_gives_its_header_headings_lists_and_tables_and_no_deleted_wor
             </w:body></w:document>"#,
         ),
         ("word/footnotes.xml", "<w:footnotes><w:footnote><w:p><w:r><w:t>A note.</w:t></w:r></w:p></w:footnote></w:footnotes>"),
+        ("word/endnotes.xml", "<w:endnotes><w:endnote><w:p><w:r><w:t>A last note.</w:t></w:r></w:p></w:endnote></w:endnotes>"),
     ]);
-    assert_eq!(said, "Ada Example, ada@example.com\n\n# Work\n- Built bridges\n2019\t2024\nTool | Years\nCrane | 5\nIn a box\n\nA note.");
+    assert_eq!(said, "Ada Example, ada@example.com\n\n# Work\n- Built bridges\n2019\t2024\nTool | Years\nCrane | 5\nIn a box\n\nA note.\n\nA last note.");
 }
 
 #[test]
@@ -46,6 +47,44 @@ fn a_workbook_gives_each_sheet_with_its_rows_dates_words_and_what_formulas_came_
         ("xl/worksheets/sheet2.xml", "<worksheet><sheetData/></worksheet>"),
     ]);
     assert_eq!(said, "## Sheet \"Costs\"\n1: Item |  | Bought on\n4: Paper | 3 | 2025-01-01 | TRUE | 東京\n\n## Sheet \"Old\" (hidden)\n(empty)");
+}
+
+#[test]
+fn a_sheet_that_leaves_out_what_goes_without_saying_is_read_as_it_is_shown() {
+    let book = |settings: &str| format!(r#"<workbook>{settings}<sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>"#);
+    let said = |settings: &str, rows: &str| {
+        read(&[
+            ("xl/workbook.xml", &book(settings)),
+            ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            // The formats that every file has are named by their numbers alone: 14 is a date, 46 a time.
+            ("xl/styles.xml", r#"<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="46"/></cellXfs></styleSheet>"#),
+            ("xl/worksheets/sheet1.xml", &format!("<worksheet><sheetData>{rows}</sheetData></worksheet>")),
+        ])
+    };
+    // Rows and cells that do not say where they stand come one after another.
+    let plain = r#"<row><c><v>1</v></c><c><v>2</v></c></row><row r="5"><c r="B5"><v>3</v></c><c><v>4</v></c></row><row><c><v>5</v></c></row>"#;
+    assert_eq!(said("", plain), "## Sheet \"A\"\n1: 1 | 2\n5:  | 3 | 4\n6: 5");
+    // What a formula came to: words, a fault, a day written out.
+    let formulas = r#"<row r="1"><c r="A1" t="str"><f>B1&amp;"x"</f><v>so</v></c><c r="B1" t="e"><v>#DIV/0!</v></c><c r="C1" t="d"><v>2026-01-05</v></c></row>"#;
+    assert_eq!(said("", formulas), "## Sheet \"A\"\n1: so | #DIV/0! | 2026-01-05");
+    let days = r#"<row r="1"><c r="A1" s="1"><v>44196</v></c><c r="B1" s="2"><v>0.5</v></c><c r="C1" s="0"><v>44196</v></c><c r="ZZZ1"><v>9</v></c></row>"#;
+    assert_eq!(said("", days), "## Sheet \"A\"\n1: 2020-12-31 | 12:00 | 44196");
+    // A file made on an old Mac counts its days from 1904.
+    assert_eq!(said("<workbookPr date1904=\"1\"/>", days), "## Sheet \"A\"\n1: 2025-01-01 | 1904-01-01 12:00 | 44196");
+}
+
+#[test]
+fn slides_that_say_no_order_come_by_their_numbers_and_their_tables_row_by_row() {
+    let slide = |words: &str| format!("<p:sld><a:p><a:r><a:t>{words}</a:t></a:r></a:p></p:sld>");
+    let table = "<p:sld><a:tbl><a:tr><a:tc><a:txBody><a:p><a:r><a:t>Tea</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>3</a:t></a:r></a:p></a:txBody></a:tc></a:tr><a:tr><a:tc><a:p><a:r><a:t>Cake</a:t></a:r></a:p></a:tc><a:tc><a:p><a:r><a:t>4</a:t></a:r></a:p></a:tc></a:tr></a:tbl></p:sld>";
+    let said = read(&[
+        ("ppt/presentation.xml", "<p:presentation/>"),
+        ("ppt/slides/slide10.xml", &slide("Tenth")),
+        ("ppt/slides/slide2.xml", table),
+        ("ppt/slides/slide1.xml", &slide("First")),
+        ("ppt/slides/_rels/slide1.xml.rels", "<Relationships/>"),
+    ]);
+    assert_eq!(said, "## Slide 1\nFirst\n\n## Slide 2\nTea | 3\nCake | 4\n\n## Slide 3\nTenth");
 }
 
 #[test]
@@ -73,6 +112,14 @@ fn an_opendocument_and_an_e_book_are_read_too() {
         ),
     ]);
     assert_eq!(text, "## Plan\nOne line\tmore\n- an item\n## T1\na | b");
+    let slides = r#"<office:document-content><office:body><office:presentation><draw:page draw:name="page1"><draw:frame><text:p>Hello<text:line-break/>again</text:p></draw:frame></draw:page>
+        <draw:page draw:name="page2"><text:p>Bye</text:p></draw:page></office:presentation></office:body></office:document-content>"#;
+    assert_eq!(read(&[("mimetype", "application/vnd.oasis.opendocument.presentation"), ("content.xml", slides)]), "## Slide 1\nHello\nagain\n## Slide 2\nBye");
+    // A table in a cell of the table a page is laid out with: the names the program gave them say nothing where they stand.
+    let cell = |words: &str| format!("<table:table-cell>{words}</table:table-cell>");
+    let within = format!("<table:table table:name=\"Table2\"><table:table-row>{}{}</table:table-row></table:table>", cell("<text:p>x</text:p>"), cell("<text:p>1</text:p>"));
+    let laid = format!("<office:document-content><table:table table:name=\"Page\"><table:table-row>{}{}</table:table-row></table:table></office:document-content>", cell(&within), cell("<text:p>beside</text:p>"));
+    assert_eq!(read(&[("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", &laid)]), "## Page\nx | 1\nbeside");
     let book = read(&[
         ("META-INF/container.xml", r#"<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#),
         ("OPS/book.opf", r#"<package><manifest><item id="b" href="two.xhtml"/><item id="a" href="text/one.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>"#),
@@ -139,6 +186,10 @@ fn the_main_part_of_a_document_is_the_one_the_archive_names() {
 #[test]
 fn an_archive_that_is_no_document_is_none() {
     let bytes = pack(&[("a.txt", b"x"), ("content.xml", b"<a/>")]);
+    assert_eq!(kind(&Zip::open(&bytes).unwrap()), None);
+    // Excel's other way of keeping a workbook has no XML in it: it is not taken for one that can be read.
+    let top = r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.bin"/></Relationships>"#;
+    let bytes = pack(&[("_rels/.rels", top.as_bytes()), ("xl/workbook.bin", b"\x83\x01")]);
     assert_eq!(kind(&Zip::open(&bytes).unwrap()), None);
     assert_eq!(inside("ppt/slides", "../notes/n1.xml"), "ppt/notes/n1.xml");
     assert_eq!(inside("xl", "/xl/a.xml"), "xl/a.xml");

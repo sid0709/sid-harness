@@ -140,31 +140,33 @@ mod tests {
         assert_eq!(table, [row(&["name", "said"]), row(&["Kim, Ada", "she said \"no\"\nand left"]), row(&["Bob", ""])]);
         let again: String = table.iter().map(|row| line(row, ',')).collect();
         assert_eq!(rows(&again, ','), table);
-        assert_eq!([mark("a;b;c\n"), mark("a\tb\n"), mark("\"a;b\",c\n"), mark("alone\n")], [';', '\t', ',', ',']);
+        assert_eq!([mark("a;b;c\n"), mark("a\tb\n"), mark("\"a;b;c\",d\n"), mark("alone\n")], [';', '\t', ',', ',']);
         assert!(rows("", ',').is_empty());
     }
 
     #[test]
     fn no_two_sheets_of_a_workbook_have_one_name() {
-        let tables = ["Sheet3", "", "sheet3", "Costs", "costs", ""].map(|name| Table { name: name.into(), rows: vec![row(&["x"])] });
+        let long = "A name that is longer than Excel takes";
+        let tables = ["Sheet3", "", "sheet3", "Costs", "costs", "", long].map(|name| Table { name: name.into(), rows: vec![row(&["x"])] });
         let bytes = workbook(&tables);
         let book = Zip::open(&bytes).unwrap().text("xl/workbook.xml").unwrap();
         let names: Vec<&str> = book.split("<sheet name=\"").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
-        assert_eq!(names, ["Sheet3", "Sheet2", "Sheet4", "Costs", "Sheet5", "Sheet6"]);
+        assert_eq!(names, ["Sheet3", "Sheet2", "Sheet4", "Costs", "Sheet5", "Sheet6", &long[..31]]);
     }
 
     #[test]
     fn a_workbook_that_was_written_is_read_back_with_its_numbers_and_what_only_looks_like_one() {
         let tables = [
-            Table { name: "Costs/2026".into(), rows: vec![row(&["Item", "Price", "Code"]), row(&["Tea & <cake>", "12.50", "007"]), row(&["", "-3", "010-0000-0000"])] },
+            Table { name: "Costs/2026".into(), rows: vec![row(&["Item", "Price", "Code"]), row(&["Tea & <cake>", "12.50", "007"]), row(&["", "-3", "010-0000-0000"]), row(&["", "1234567890123456", ""])] },
             Table { name: "".into(), rows: vec![row(&["가격"])] },
         ];
         let bytes = workbook(&tables);
         let zip = Zip::open(&bytes).unwrap();
         assert_eq!(office::kind(&zip), Some(office::Office::Sheet));
-        assert_eq!(office::words(&zip, office::Office::Sheet).unwrap(), "## Sheet \"Costs 2026\"\n1: Item | Price | Code\n2: Tea & <cake> | 12.5 | 007\n3:  | -3 | 010-0000-0000\n\n## Sheet \"Sheet2\"\n1: 가격");
+        assert_eq!(office::words(&zip, office::Office::Sheet).unwrap(), "## Sheet \"Costs 2026\"\n1: Item | Price | Code\n2: Tea & <cake> | 12.5 | 007\n3:  | -3 | 010-0000-0000\n4:  | 1234567890123456\n\n## Sheet \"Sheet2\"\n1: 가격");
         let sheet = zip.text("xl/worksheets/sheet1.xml").unwrap();
         assert!(sheet.contains("<c r=\"B2\"><v>12.50</v></c>") && sheet.contains("<c r=\"C2\" t=\"inlineStr\">"), "{sheet}");
+        assert!(sheet.contains("<c r=\"B4\" t=\"inlineStr\">"), "a number of more digits than a sheet counts with loses the last of them: {sheet}");
         assert_eq!([letters(0), letters(25), letters(26), letters(701), letters(702)], ["A", "Z", "AA", "ZZ", "AAA"]);
     }
 }

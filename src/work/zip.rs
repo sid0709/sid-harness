@@ -189,6 +189,7 @@ mod tests {
         let long = "the same words again and again. ".repeat(400);
         let bytes = pack(&[("notes/one.txt", b"short"), ("two.txt", long.as_bytes()), ("empty", b"")]);
         assert!(bytes.len() < long.len() / 4, "what repeats is packed smaller");
+        assert!(bytes.windows(5).any(|window| window == b"short"), "what packing would make longer is kept as it is");
         let zip = Zip::open(&bytes).unwrap();
         assert_eq!(zip.names().collect::<Vec<_>>(), ["notes/one.txt", "two.txt", "empty"]);
         assert_eq!(zip.read("notes/one.txt").unwrap(), b"short");
@@ -196,6 +197,21 @@ mod tests {
         assert_eq!(zip.read("empty").unwrap(), b"");
         assert_eq!(zip.text("gone").unwrap(), "", "an entry that is not there has no words");
         assert!(zip.read("gone").is_err());
+    }
+
+    #[test]
+    fn folders_are_no_files_and_why_an_entry_is_not_read_is_said() {
+        let bytes = pack(&[("in/", b""), ("in/a.txt", b"one")]);
+        let zip = Zip::open(&bytes).unwrap();
+        assert_eq!((zip.names().collect::<Vec<_>>(), zip.sizes().collect::<Vec<_>>()), (vec!["in/a.txt"], vec![("in/a.txt", 3)]));
+        // The flag of a lock, another way of packing, and a size that nobody could hold, in the list of the files.
+        for (at, bytes_there, why) in [(8, &[1u8, 8][..], "is locked with a password"), (10, &[99, 0], "(method 99)"), (24, &[0, 0, 0, 0x50], "too much to hold")] {
+            let mut bytes = pack(&[("a.txt", b"one")]);
+            let entry = bytes.windows(4).rposition(|window| window == ENTRY).unwrap();
+            bytes[entry + at..entry + at + bytes_there.len()].copy_from_slice(bytes_there);
+            let said = Zip::open(&bytes).unwrap().read("a.txt").unwrap_err();
+            assert!(said.starts_with("\"a.txt\"") && said.contains(why), "{said}");
+        }
     }
 
     #[test]
