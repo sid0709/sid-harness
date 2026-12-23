@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: Read this when a request is to make, draw or change a picture: Sid's chat draws it with the person's image model, a browser run does not; tell them how to ask.
+description: When a picture is to be made, drawn or changed: Sid's chat does it, a browser run does not.
 keywords: generate an image, draw, create an image, make a picture, illustration, logo
 ---
 Drawing a picture is not something a browser run does. Sid's chat has a route for it that draws with the image model the person chose (Settings > You and the Agent) and saves the picture in Downloads. It is used when the request is only for a picture, with no page to open.

@@ -17,7 +17,7 @@ pub const TOOL_ID: &str = "get-current-time";
 
 /// What the model is told of the tool, which is what makes it call it when it should and leave it
 /// alone when it should not.
-pub const TOOL_DESCRIPTION: &str = "getCurrentTime: reads the computer's clock and returns the current date, the time of day, the weekday, the UTC offset and time zone, the Unix time, and when this task began and how long it has been running. Takes no arguments (use {}). Call it before answering whenever the request depends on the present moment: today's date or the day of the week, what time it is, \"tomorrow\", \"next Friday\", \"in two hours\", a deadline or an age that must be worked out, a form that needs today's date, or how long something has taken. Do not guess the date or the time and do not take them from a page. Do not call it when the request does not depend on the present moment.";
+pub const TOOL_DESCRIPTION: &str = "getCurrentTime: the date, the time, the weekday and the time zone now, and how long this task has been running. No arguments ({}). Call it when the request depends on the present moment (a time of day, \"in two hours\", how long something took). Do not guess the date or the time, nor take them from a page. Do not call it when the request does not depend on them.";
 
 /// One reading of the clock.
 #[derive(Clone, Copy, Debug)]

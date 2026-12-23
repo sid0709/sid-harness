@@ -1,6 +1,6 @@
 ---
 name: google-slides
-description: Read this when a task reads or edits a Google Slides presentation: read its text with no tab (the person's login), and edit it in a tab.
+description: For a Google Slides presentation: read its text with no tab, and change it in one.
 keywords: google slides, slides, presentation, deck, docs.google.com/presentation, 구글 슬라이드, 프레젠테이션, 발표 자료
 ---
 Which account: keep the /u/N/ of the address, or pass `{presentationId, uid}` with the uid googleAccounts.list gives (google-accounts skill).

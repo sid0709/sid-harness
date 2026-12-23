@@ -39,23 +39,19 @@ pub(super) fn catalog() -> Vec<Tool> {
         tool(
             HISTORY,
             "Browser · history",
-            "Search the person's browsing history in this browser (the pages they visited, the newest first, with the day and time \
-             of each visit): {\"words\": \"words the page's title or address holds\"}. Empty words give the latest visits. Answers \
-             with up to 60 visits: the title, the address and when. Use it for \"the page I saw yesterday\", \"what did I read \
-             about…\", or to find a page to open again.",
+            "The pages the person visited in this browser, the newest first, up to 60, each with its title, its address and when: \
+             {\"words\": \"words of the title or the address\"}. Empty words give the latest.",
         ),
         tool(
             BOOKMARKS,
             "Browser · bookmarks",
-            "List or search the person's bookmarks in this browser: {\"words\": \"words the title, the address or the folder \
-             holds\"}. Empty words list them all (up to 200). Each comes with its title, its address and its folder. Open one with \
-             the browser's own actions (go to its address, or a new tab).",
+            "The person's bookmarks, each with its title, its address and its folder: {\"words\": \"words of any of them\"}. Empty words \
+             list them all (up to 200).",
         ),
         tool(
             ADD_BOOKMARK,
             "Browser · add a bookmark",
-            "Bookmark a web page for the person: {\"url\": \"the page's https:// address\", \"title\": \"its name\"}. The person is \
-             asked first. A page already bookmarked is left as it is.",
+            "Bookmark a page for the person, who is asked first: {\"url\": \"its https:// address\", \"title\": \"its name\"}.",
         ),
     ]
 }

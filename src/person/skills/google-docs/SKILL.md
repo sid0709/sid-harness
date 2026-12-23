@@ -1,6 +1,6 @@
 ---
 name: google-docs
-description: Read this when a task reads or edits a Google Doc: read it whole with no tab (the person's login), and edit it in a tab by typing and shortcuts.
+description: For a Google Doc: read it whole with no tab, and change it in one.
 keywords: google docs, docs.google.com, document, edit a doc, write in a doc, 구글 문서
 ---
 Which account: keep the /u/N/ of the address, or pass `{docId, uid}` with the uid googleAccounts.list gives (google-accounts skill).

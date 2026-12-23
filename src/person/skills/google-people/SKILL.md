@@ -1,6 +1,6 @@
 ---
 name: google-people
-description: Read this to find who an email address belongs to (name, photo) with the person's Google account, as Gmail and Contacts know them: no tab.
+description: To find whose an e-mail address is (name, photo), as the person's Google account knows it.
 keywords: google contacts, contact lookup, who is, whose email, name of, 연락처
 ---
 Use the `googlePeople` functions in an eval (no origin needed). They ask Google's people lookup with the person's own Google session in Sid, from a Google page Sid keeps out of sight: no tab, no cookie seen.

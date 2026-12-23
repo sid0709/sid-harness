@@ -1,6 +1,6 @@
 ---
 name: google-calendar
-description: Read this when a task needs the person's Google Calendar: read their events with their own login and no tab, and start a new event for them to save.
+description: For the person's Google Calendar: read events, or start one for them to save, with no tab.
 keywords: google calendar, calendar, schedule, events, meeting, agenda, 캘린더, 일정, 약속
 ---
 Use the `googleCalendar` functions in an eval (no origin needed). They read Calendar with the person's own login: no tab opens, and you see the events, never a cookie.

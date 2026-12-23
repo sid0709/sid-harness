@@ -1,6 +1,6 @@
 ---
 name: notification-activation
-description: Read this when the task is to turn on a site's own notifications or to be told when something happens on a site; Sid cannot wait in the background and wake up yet.
+description: To turn on a site's notifications, or when the person wants to be told of something later.
 keywords: notification, notifications, notify me, alert me when, push notifications, browser notifications
 ---
 What you can do is turn a site's own notification setting on. What you cannot do yet is wait in the background and wake when something arrives: Sid has no routines, and a run ends when its task does. Say that plainly in your answer, and offer to look at the site again when the person asks.

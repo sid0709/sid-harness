@@ -1,24 +1,22 @@
 ---
 name: docx
-description: Read this when a task reads, makes or edits a Word (.docx) document: in the browser that goes through a web word processor, and a file from the vault can be attached to a form.
+description: For a Word (.docx) document to be read, made, changed or attached.
 keywords: word, docx, document, .docx, letter, report, resume, cv
 ---
-You have no file editor. A .docx is read, made or changed in a web word processor in a tab (the person's own, already signed in), or attached to a form with upload.
+Work on the file itself, with the files tool and python, not in a page.
 
 Reading
-- A file in the person's vault: its words are in the notes you were given; ask for what is missing. read_document reads PDFs and pages, not .docx files, and it has no sign-in. To read a .docx that is on a drive or in a mail, open it in the web word processor (open with, or import) and read it from the page, or ask the person for the text. Read the tables, headers and comments too, not only the body.
+- files, "read": its words, with headings, tables and lists. A document behind a link, in a mail or on a drive becomes a file with a download action first.
 
 Making one
-1. Open a new document in the web word processor (the google-docs skill has its keys).
-2. Type the text whole, one type action for each block, new lines as "\n". Then give headings their real style (select the line and choose Heading 1, 2 or 3 in the styles box, or the shortcut) so that navigation and a table of contents work, and keep the levels in order.
-3. Lists are made with the editor's list buttons or shortcut, never with typed bullet characters or typed numbers. Never line things up with spaces, and never make space with empty paragraphs: use indents, tabs, spacing or a table.
-4. Download it: File > Download > Microsoft Word (.docx). It goes to Downloads. Name the document as the task asks before you download.
+1. Write it whole as a web page with its style in it (files, "write", name.html) and convert it to name.docx in the same answer. Headings are h1 to h3, in order; lists are lists; figures stand in tables. Never line things up with spaces, or make room with empty paragraphs.
+2. Read what the answer says it holds, and ask how it looks before it goes to anyone. Put what is wrong right in the page, and convert it again.
 
-Editing an existing document
-- Unless the person asked you to change the original, work in a copy (File > Make a copy). Make targeted changes in place: do not retype the document from what you read. Find with Meta+f; find and replace with Meta+Shift+h. Change only what you were asked to change; for a shared document use suggesting mode so they can review.
+Changing one
+- In a program (python-docx), change only what was asked, so that its styles, pictures, headers and comments stay as they are: do not make it anew from its words. Save it under a new name unless the person asked for the original to be changed, and read it back.
 - A table of contents does not update by itself: say so, and do not type page numbers in its place.
 
 Attaching
-- A form that asks for a Word file takes upload with the vault file the task names. Check the file's name shows in the form, and never attach another one.
+- Give the page the file the task names, with upload, and check that the form shows its name.
 
-Before you say it is done, look at the screen: the change is in the text, or the downloaded file's name is shown.
+With no files tool, or when the person wants it in their online editor: in the web word processor they are signed in to, work in a copy, type the text whole, give headings their own style, and get the file with its File > Download.

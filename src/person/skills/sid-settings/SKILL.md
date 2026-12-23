@@ -1,6 +1,6 @@
 ---
 name: sid-settings
-description: Read this when the person asks to change or find a setting of Sid itself (themes, models, language, connected apps, skills, privacy) or what Sid can do: you point them to it, you do not change it.
+description: For a setting of Sid itself, or what Sid can do: you say where it is, you do not change it.
 keywords: settings, preferences, sid, theme, dark mode, model, language, privacy, where is, how do I
 ---
 Settings is Sid's own screen, not a web page: you cannot open it by address, read it or change it. Tell the person which section to open and what to press. Never go looking for a setting on a website.

@@ -40,17 +40,15 @@ pub(super) fn catalog() -> Vec<Tool> {
         tool(
             REMINDERS,
             "Sid · reminders",
-            "List the person's reminders: what each says, how often it comes and when next, and those that came and wait for \
-             them. Takes no arguments ({}).",
+            "The person's reminders: what each says, how often it comes and when next, and those that wait for them. No arguments ({}).",
         ),
         tool(
             ADD_REMINDER,
             "Sid · add a reminder",
-            "Add a reminder for the person, which Sid tells them at its time (a notification, and on its Today) and which runs \
-             nothing: {\"text\": \"what to remind of\", \"repeat\": \"once\" | \"daily\" | \"weekdays\" | \"weekly\", \"time\": \
-             \"HH:MM\" on their clock, \"date\": \"YYYY-MM-DD\" for once, \"days\": [\"mon\", …] for weekly}. Read the current \
-             time first, and put a day like \"Friday\" as its date. The person is asked first. Use it for \"remind me…\"; to \
-             have the agent do something at a time, the person schedules a task in Settings.",
+            "Add a reminder, which Sid tells the person at its time and which runs nothing; they are asked first: {\"text\": \"what to \
+             remind of\", \"repeat\": \"once\" | \"daily\" | \"weekdays\" | \"weekly\", \"time\": \"HH:MM\" on their clock, \"date\": \
+             \"YYYY-MM-DD\" for once, \"days\": [\"mon\", …] for weekly}. Read the current time first. To have the agent do something at a \
+             time, the person schedules a task in Settings.",
         ),
     ]
 }

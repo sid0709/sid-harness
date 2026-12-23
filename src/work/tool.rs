@@ -25,21 +25,20 @@ const AROUND: usize = 120;
 pub fn tool(shop: &dyn Workshop, eyes: bool) -> Tool {
     let offers = shop.offers();
     let mut does = String::from(
-        "work with the files of this chat, the ones FILES lists: what the person gave, what you made, what a page saved. A file is known by its name. \
-         Arguments: \"do\" with one of these.\n\
-         \x20 read: file. The words of a document, table, page or program; of an archive, what is in it. A long one comes in parts: from (the character to start at), or all: true. source: true gives a web page as it is written.\n\
-         \x20 find: words, and file (none: in every file). Where they stand, to read from there.\n\
-         \x20 write: file, text, note (what it is, one line). add: true puts the text at the end of the file it has.\n\
-         \x20 change: file, old, new. Puts new in the place of old, which must stand there once; every: true for every place.\n",
+        "work with the files of this chat, as FILES lists them: what the person gave, what you made, what a page saved. Arguments: \"do\", and what goes with it.\n\
+         \x20 read: file. Its words; of an archive, what is in it. A long one comes in parts: from (a character), or all: true. source: true gives a web page as it is written.\n\
+         \x20 find: words, and file (none: in every file).\n\
+         \x20 write: file, text, note (what it is). add: true puts the text at its end.\n\
+         \x20 change: file, old, new. old must stand there once; every: true for every place.\n",
     );
     does.push_str(&format!("  convert: file, to (the new name, whose end says the kind). {}\n", convert::ways(shop)));
     if eyes {
-        does.push_str("  ask: file, question. Someone who sees and hears answers from a picture, a scan, a recording, a video, or the look of a document's page (page: which one).\n");
+        does.push_str("  ask: file, question, page. Someone who sees and hears answers from a picture, a scan, a recording, a video, or the look of a page.\n");
     }
     does.push_str("  unpack: file (a zip archive). list: every file.\n");
     does.push_str("  A document for a person: write it as a web page with its style in it (or as Markdown), convert it, and read what the answer says it holds");
     does.push_str(if eyes && offers.draws { "; ask how it looks before it goes to anyone. " } else { ". " });
-    does.push_str("Put in it what you were told and found, and nothing you made up. Give a page a file by its name, with an upload action.");
+    does.push_str("Nothing you made up goes in it. Give a page a file by its name, with an upload action.");
     Tool { id: TOOL_ID.into(), title: "Files".into(), description: does, kind: ResourceKind::Skill, reaches: Vec::new() }
 }
 

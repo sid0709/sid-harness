@@ -1,6 +1,6 @@
 ---
 name: messages
-description: Read this when a task involves texts or chats from the person's phone (a texted code, messaging someone): Sid reaches them only through a messaging page signed in in a tab.
+description: For texts and chats from the person's phone, through a messaging page signed in in a tab.
 keywords: messages, imessage, sms, text message, texted code, chat, whatsapp web
 ---
 Sid cannot read or send from the Messages app on the person's Mac or phone. It can use a messaging page that is already signed in in a tab (the web version of their phone's messaging, or a chat site).

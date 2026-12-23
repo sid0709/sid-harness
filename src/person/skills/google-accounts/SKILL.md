@@ -1,6 +1,6 @@
 ---
 name: google-accounts
-description: Read this before using any Google app (Gmail, Docs, Sheets, Drive, Calendar, contacts) when more than one Google account may be signed in: list them and pick the right uid.
+description: Before any Google app, when more than one Google account may be signed in: which uid is whose.
 keywords: google, account, accounts, gmail, docs, sheets, drive, work, personal, switch account, authuser, uid, 구글
 ---
 List the Google accounts signed in to Sid with an eval that calls this skill. It needs no origin and opens no tab: Sid asks Google with the browser's own login, and you see names and addresses, never a cookie.

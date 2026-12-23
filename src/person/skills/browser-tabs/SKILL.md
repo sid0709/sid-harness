@@ -1,6 +1,6 @@
 ---
 name: browser-tabs
-description: Read this when a task needs several tabs (compare pages, a link that opens a tab), the person's browsing history or bookmarks, or asks about downloads and windows.
+description: For work in several tabs, the browsing history, bookmarks, downloads or windows.
 keywords: tabs, new tab, switch tab, compare pages, windows, bookmarks, history, downloads, chrome, visited, 방문 기록, 북마크
 ---
 Tabs

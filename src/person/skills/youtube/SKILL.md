@@ -1,6 +1,6 @@
 ---
 name: youtube
-description: Read this when a task searches YouTube, needs a video's details or transcript, or reads its comments: functions that need no YouTube tab.
+description: For YouTube: search, a video's details, transcript or comments, with no tab.
 keywords: youtube, video, transcript, captions, comments, channel, 유튜브, 자막
 ---
 Use the `youtube` functions in an eval (no origin needed). They ask YouTube as its own web pages do, with the person's YouTube session in Sid, and give compact JSON: no tab and no page map.

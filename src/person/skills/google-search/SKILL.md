@@ -1,6 +1,6 @@
 ---
 name: google-search
-description: Read this when you need Google's own results page (its filters, news, exact phrases) and the search action is not enough.
+description: When Google's own results page is needed (filters, news, exact phrases), and the search action is not enough.
 keywords: google search, serp, search operators, news search, site:, exact phrase
 ---
 The search action answers most questions in seconds. Use Google's own page only for what it cannot give: its filters, its news tab, an exact-phrase check, the results as a person sees them.

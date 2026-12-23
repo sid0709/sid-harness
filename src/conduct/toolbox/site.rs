@@ -27,28 +27,22 @@ pub(super) fn catalog() -> Vec<Tool> {
         tool(
             REQUESTS,
             "Site · its own requests",
-            "List the requests the page in view has made of its own site while you worked in it (its API, as its scripts call it): the method, \
-             the address, the headers it set, what it sent and the start of what came back, the newest last. Do on the page once what you \
-             need (search, open a list) and read here how the site asked for it; then ask the same way yourself with site-read or \
-             site-call, changing what you need, instead of going on by clicks. {} lists them all; {\"id\": \"...\"} gives one whole.",
+            "The requests the page in view has made of its own site while you worked in it (its API): the method, the address, the headers, \
+             what was sent and the start of what came back, the newest last. Do once on the page what you need, read here how the site asked \
+             for it, then ask the same way with site-read or site-call in place of more clicks. {} lists them; {\"id\": \"...\"} gives one whole.",
         ),
         tool(
             READ,
             "Site · read from it",
-            "Read from the site of the page in view, from that page, with the person's own session in this browser: {\"url\": the address \
-             on the same site, \"method\": \"GET\" or \"HEAD\", \"like\": the id of a request site-requests listed, whose headers go with \
-             this one (their secret values are never shown)}. Answers with the status and what came back, whole. A page of another site \
-             is refused.",
+            "Read from the site of the page in view, with the person's session: {\"url\": an address of the same site, \"method\": \"GET\" or \
+             \"HEAD\", \"like\": the id of a listed request, whose headers go with this one}. Answers with the status and all that came back.",
         ),
         tool(
             CALL,
             "Site · send it a request",
-            "Send the site of the page in view a request of your own, from that page, with the person's own session in this browser, as its \
-             own scripts do: {\"url\": the address on the same site, \"method\": \"POST\", \"PUT\", \"PATCH\", \"DELETE\" or \"GET\", \
-             \"body\": the text to send (JSON as a string), \"headers\": headers of your own, \"like\": the id of a request site-requests \
-             listed, whose headers go with this one}. Use it for what the site reads by POST as well as for a change. Answers with the \
-             status and what came back, whole. A page of another site is refused; a request that fails is no reason to stop, the pages \
-             are still the way.",
+            "Send the site of the page in view a request, with the person's session: {\"url\": an address of the same site, \"method\": \"POST\", \
+             \"PUT\", \"PATCH\", \"DELETE\" or \"GET\", \"body\": the text to send (JSON as a string), \"headers\": your own, \"like\": the id of a listed \
+             request, whose headers go with this one}. For what the site reads by POST as well as for a change. Answers as site-read does.",
         ),
     ]
 }
