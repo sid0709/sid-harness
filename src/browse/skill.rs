@@ -11,7 +11,8 @@ pub enum ResearchWrite {
     Verified {
         url: String,
         rows: Vec<Vec<String>>,
-        company: usize,
+        /// The column that tells the rows from one another.
+        identity: usize,
         gaps: Vec<Value>,
     },
 }

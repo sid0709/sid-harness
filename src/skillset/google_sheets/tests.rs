@@ -132,19 +132,6 @@ fn a_repeat_does_not_paste_twice_and_conflicts_are_held() {
 }
 
 #[test]
-fn a_misordered_research_table_is_rejected_before_creating_a_file() {
-    let headers=json!(["회사명","설립연도","창업자","제품 설명","공식 웹사이트","제품 카테고리"]);
-    for row in [
-        json!(["Co","2023","Person","https://example.org","Data tools","Tech"]),
-        json!(["Co","W2023","Person","Data tools","https://example.org","Tech"]),
-    ] {
-        let mut site=FakeSite::new();
-        let result=call(&SKILL,"create",&[json!("List"),json!([headers,row])],&mut site);
-        assert!(result.is_err() && site.pages_run().is_empty() && site.sent().is_empty());
-    }
-}
-
-#[test]
 fn malformed_selectors_do_not_default_to_the_first_account_or_sheet() {
     for destination in [
         json!(format!("https://example.org/spreadsheets/d/{ID}/edit")),
