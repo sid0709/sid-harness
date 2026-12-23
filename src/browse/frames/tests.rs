@@ -1,4 +1,10 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -16,12 +22,17 @@ struct Embedding {
     focus_in_frame: bool,
     /// What the frame says of its rest; null is a frame that cannot say.
     frame_rest: Value,
+    /// The same of the page, and how long it takes to say it.
+    page_rest: (Value, Duration),
+    /// Set once the frame is on the page no more.
+    gone: Arc<AtomicBool>,
 }
 
 impl Embedding {
     fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true, frame_rest: Value::Null }, asked)
+        let page_rest = (json!({"still": true, "restless": false, "loading": false, "quiet": 400}), Duration::ZERO);
+        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true, frame_rest: Value::Null, page_rest, gone: Arc::default() }, asked)
     }
 
     fn note(&self, what: String) {
@@ -62,7 +73,10 @@ impl Page for Embedding {
             "frame_box" => json!({"x": 102, "y": 203, "w": 496, "h": 394, "vw": 1200, "vh": 800}),
             "choose" => Value::Null,
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
-            "rest" => json!({"still": true, "restless": false, "loading": false, "quiet": 400}),
+            "rest" => {
+                std::thread::sleep(self.page_rest.1);
+                self.page_rest.0.clone()
+            }
             _ => json!(true),
         })
     }
@@ -72,7 +86,7 @@ impl Page for Embedding {
     }
 
     fn frames(&self, _page: PageId) -> Result<Vec<ChildFrame>, PageError> {
-        Ok(if self.reads_frames {
+        Ok(if self.reads_frames && !self.gone.load(Ordering::SeqCst) {
             vec![ChildFrame { id: "F1".into(), url: "https://signin.example/widget?app=1".into() }]
         } else {
             Vec::new()
@@ -340,6 +354,29 @@ fn a_page_is_at_rest_when_the_frames_joined_to_it_are() {
     let moving = json!({"still": false, "restless": true, "loading": true, "quiet": 5});
     assert_eq!(rest(moving), json!({"still": false, "restless": true, "loading": true, "quiet": 5}));
     assert_eq!(rest(Value::Null)["still"], json!(true), "a frame that cannot say how it is keeps nobody waiting");
+}
+
+/// A frame has what is left of the time the page had. One that is gone is not waited for, nor is any where the page cannot say.
+#[test]
+fn the_frames_share_the_time_of_the_page() {
+    let still = json!({"still": true, "restless": false, "loading": false, "quiet": 150});
+    let rested = |of_the_page: &Value, gone: bool| {
+        let (mut page, asked) = Embedding::new();
+        page.page_rest = (of_the_page.clone(), Duration::from_millis(200));
+        page.frame_rest = still.clone();
+        let left = page.gone.clone();
+        let framed = Framed::new(Box::new(page));
+        framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+        left.store(gone, Ordering::SeqCst);
+        let rest = framed.script(PageId::Run, "rest", json!({"still": 100, "least": 150, "most": 800, "load": 3000})).unwrap();
+        let of_the_frame = asked.lock().unwrap().iter().find_map(|line| serde_json::from_str::<Value>(line.strip_prefix("F1 rest ")?).ok());
+        (rest, of_the_frame)
+    };
+    let asked = rested(&still, false).1.expect("the frame is asked");
+    assert_eq!((&asked["still"], &asked["least"], &asked["typed"]), (&json!(100), &json!(0), &Value::Null));
+    assert!((1..=600).contains(&asked["most"].as_u64().unwrap()) && (1..=2_800).contains(&asked["load"].as_u64().unwrap()), "{asked}");
+    assert_eq!(rested(&still, true), (still.clone(), None));
+    assert_eq!(rested(&Value::Null, false), (Value::Null, None));
 }
 
 #[test]

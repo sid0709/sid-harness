@@ -172,3 +172,58 @@ fn named(name: &str, state: &Value) -> (Form, String) {
     let stem = [name, title.trim(), "page"].into_iter().find(|stem| !stem.is_empty()).unwrap_or("page");
     (Form::Jpeg, format!("{stem}.jpg"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(x: f64, y: f64, w: f64, h: f64) -> PageBox {
+        PageBox { x, y, w, h }
+    }
+
+    #[test]
+    fn a_part_shows_when_no_side_of_it_is_out_of_sight() {
+        let shown = at(100., 200., 800., 600.);
+        for (part, shows) in [
+            (at(100., 200., 800., 600.), true),
+            (at(99.6, 199.6, 800.8, 600.8), true),
+            (at(300., 400., 10., 10.), true),
+            (at(99., 300., 50., 50.), false),
+            (at(300., 199., 50., 50.), false),
+            (at(860., 300., 41., 50.), false),
+            (at(300., 760., 50., 41.), false),
+        ] {
+            assert_eq!(within(part, shown), shows, "{part:?}");
+        }
+    }
+
+    /// A page 1,000 wide and 40,000 long that shows 800 by 600 of itself, moved 100 to the side and 200 down.
+    fn page() -> Page {
+        Page::of(&json!({"viewport": {"width": 800, "height": 600, "scrollX": 100, "scrollY": 200, "pageWidth": 1000, "pageHeight": 40_000}})).unwrap()
+    }
+
+    #[test]
+    fn a_part_is_where_it_stands_on_the_page_with_a_little_around_it() {
+        let part = |x: f64, y: f64, w: f64, h: f64| page().part(&json!({"x": x, "y": y, "w": w, "h": h}));
+        assert_eq!(part(50., 60., 300., 40.), Ok(at(142., 252., 316., 56.)));
+        // No further than the page goes, and no longer than a picture can be.
+        assert_eq!(part(-98., -197., 50., 20.), Ok(at(0., 0., 60., 31.)));
+        assert_eq!(part(600., 60., 400., 40.), Ok(at(692., 252., 308., 56.)));
+        assert_eq!(part(50., 60., 300., 30_000.), Ok(at(142., 252., 316., LONGEST)));
+        assert_eq!(part(50., 39_700., 300., 300.), Ok(at(142., 39_892., 316., 108.)));
+        for nothing in [part(50., 60., 0.5, 40.), part(50., 60., 300., 0.)] {
+            assert_eq!(nothing.unwrap_err(), "that part of the page shows nothing to keep a picture of");
+        }
+        for beyond in [part(950., 60., 300., 40.), part(-500., 60., 300., 40.), part(50., 39_900., 300., 40.), part(50., -400., 300., 40.)] {
+            assert_eq!(beyond.unwrap_err(), "that part is not on the page as it is laid out now");
+        }
+        assert_eq!(page().part(&json!({"x": 1, "y": 1, "w": 5})).unwrap_err(), "that part is no longer on the page");
+    }
+
+    #[test]
+    fn a_page_that_says_less_than_it_shows_is_as_large_as_what_shows() {
+        let page = Page::of(&json!({"viewport": {"width": 800, "height": 600, "pageWidth": 10, "pageHeight": 0}})).unwrap();
+        assert_eq!((page.shown, page.width, page.height), (at(0., 0., 800., 600.), 800., 600.));
+        assert!(Page::of(&json!({"viewport": {"width": 800}})).is_err());
+    }
+}

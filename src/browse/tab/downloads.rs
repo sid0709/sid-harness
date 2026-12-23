@@ -16,8 +16,8 @@ use crate::{
 /// How long a look waits for a file that just began to come: most are there at once, and a look that found it saves the run one.
 const SOON: Duration = Duration::from_millis(1_500);
 /// How long the run waits for a file it asked for to begin, and to be whole. One that takes longer goes on beside the run.
-const BEGINS: Duration = Duration::from_secs(10);
-const WHOLE: Duration = Duration::from_secs(30);
+const BEGINS: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 10_000 });
+const WHOLE: Duration = Duration::from_millis(if cfg!(test) { 600 } else { 30_000 });
 const BETWEEN_ASKS: Duration = Duration::from_millis(60);
 
 const NO_FILES: &str = "this run has no folder to keep files in";

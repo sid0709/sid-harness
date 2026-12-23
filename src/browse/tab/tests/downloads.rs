@@ -127,4 +127,59 @@ fn a_run_with_no_folder_downloads_nothing() {
     let results = act(&mut tab, vec![Kind::Download { url: "https://files.example/a.pdf".into() }]);
     assert_eq!(results[0].error, "this run has no folder to keep files in");
     assert!(!asked.lock().unwrap().iter().any(|ask| ask.starts_with("download")));
+
+    // What a click brings is not told of either: it is in the browser's own folder, as before.
+    let folder = Folder::new("nowhere");
+    let (page, _) = Scripted::new(true);
+    *page.downloads.lock().unwrap() = vec![vec![], vec![folder.came("1", "list.txt", "Pier 2")]];
+    assert!(told(&mut tab_on(page)).is_empty());
 }
+
+/// The file at an address, asked for by the run.
+fn fetched(tab: &mut Tab, url: &str) -> ActionResult {
+    act(tab, vec![Kind::Download { url: url.into() }]).remove(0)
+}
+
+#[test]
+fn a_file_asked_for_is_told_from_those_that_are_there() {
+    let folder = Folder::new("other");
+    let (old, new) = (folder.came("1", "old.txt", "from another day"), folder.came("2", "terms.txt", "the terms"));
+    let (mut tab, files, asked) = with_downloads(&folder, vec![old.clone()], vec![vec![old.clone()], vec![old.clone()], vec![old, new]]);
+    tab.observe(false).unwrap();
+    let result = fetched(&mut tab, "https://files.example/terms.txt");
+    assert!(result.ok && result.detail.contains("terms.txt"), "{result:?}");
+    assert_eq!(files.files().len(), 1);
+
+    let result = fetched(&mut tab, "about:blank");
+    assert_eq!(result.error, "a file is downloaded from an HTTP or HTTPS address");
+    assert_eq!(asked.lock().unwrap().iter().filter(|ask| ask.starts_with("download")).count(), 1, "the browser is asked for no such address");
+}
+
+#[test]
+fn one_that_is_long_in_coming_goes_on_beside_the_run_and_one_that_never_begins_is_said_so() {
+    let folder = Folder::new("beside");
+    let coming = vec![entry("4", "film.mp4", Fetched::Coming(Some(60)))];
+    let mut lists = vec![vec![], vec![]];
+    lists.extend(vec![coming; 60]);
+    let (mut tab, files, _) = with_downloads(&folder, Vec::new(), lists);
+    tab.observe(false).unwrap();
+    let began = Instant::now();
+    let result = fetched(&mut tab, "https://files.example/film.mp4");
+    assert!(result.ok && result.detail.starts_with("\"film.mp4\" is still downloading, 60% of it there"), "{result:?}");
+    assert!(began.elapsed() >= WAITED, "it was waited for: {:?}", began.elapsed());
+    // The look after it has no need to wait for it once more.
+    let again = Instant::now();
+    assert_eq!(told(&mut tab).len(), 1);
+    assert!(again.elapsed() < WAITED, "{:?}", again.elapsed());
+    assert!(files.is_empty());
+
+    let (mut tab, _, _) = with_downloads(&folder, Vec::new(), vec![vec![]]);
+    tab.observe(false).unwrap();
+    let began = Instant::now();
+    let result = fetched(&mut tab, "https://files.example/sign-in");
+    assert!(!result.ok && result.error.starts_with("the browser began no download of https://files.example/sign-in: "), "{result:?}");
+    assert!(began.elapsed() >= Duration::from_millis(300), "it had time to begin: {:?}", began.elapsed());
+}
+
+/// The time a file asked for is given to be whole, in the tests.
+const WAITED: Duration = Duration::from_millis(600);
