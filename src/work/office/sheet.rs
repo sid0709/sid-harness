@@ -36,20 +36,21 @@ pub(super) fn tables(zip: &Zip) -> Result<Vec<Table>, String> {
 }
 
 fn sheets(zip: &Zip) -> Result<Vec<Sheet>, String> {
-    let linked = super::links(zip, "xl", "workbook.xml")?;
+    let main = super::main_part(zip).ok_or("The file has no workbook in it.")?;
+    let linked = super::links(zip, &main);
     let shared = shared(&zip.text("xl/sharedStrings.xml")?);
     let dated = dated(&zip.text("xl/styles.xml")?);
-    let book = zip.text("xl/workbook.xml")?;
+    let book = zip.text(&main)?;
     // A file made on an old Mac counts its days from 1904.
     let from_1904 = xml(&book).any(|piece| matches!(piece, Piece::Open { name: "workbookPr", attributes, .. } if attribute(attributes, "date1904").is_some_and(|set| set == "1" || set == "true")));
     let mut found = Vec::new();
     for piece in xml(&book) {
         let Piece::Open { name: "sheet", attributes, .. } = piece else { continue };
-        let Some((_, path)) = linked.iter().find(|(id, _)| attributes.contains(&format!("\"{id}\""))) else { continue };
+        let Some(link) = linked.iter().find(|link| attributes.contains(&format!("\"{}\"", link.id))) else { continue };
         found.push(Sheet {
             name: attribute(attributes, "name").unwrap_or_default().into_owned(),
             hidden: attribute(attributes, "state").is_some_and(|state| state != "visible"),
-            rows: rows(&zip.text(path)?, &shared, &dated, from_1904),
+            rows: rows(&zip.text(&link.path)?, &shared, &dated, from_1904),
         });
     }
     Ok(found)

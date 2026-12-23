@@ -3,6 +3,8 @@
 
 use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec_with_limit};
 
+use super::text;
+
 const END: &[u8] = b"PK\x05\x06";
 const ENTRY: &[u8] = b"PK\x01\x02";
 const LOCAL: &[u8] = b"PK\x03\x04";
@@ -48,13 +50,15 @@ impl<'a> Zip<'a> {
         let count = u16_at(bytes, end + 10)?;
         let mut at = u32_at(bytes, end + 16)?;
         let mut entries = Vec::with_capacity(usize::from(count));
+        let mut names: Vec<&[u8]> = Vec::with_capacity(usize::from(count));
         for _ in 0..count {
             if bytes.get(at..at + 4)? != ENTRY {
                 return None;
             }
             let (name, extra, comment) = (usize::from(u16_at(bytes, at + 28)?), usize::from(u16_at(bytes, at + 30)?), usize::from(u16_at(bytes, at + 32)?));
+            names.push(bytes.get(at + 46..at + 46 + name)?);
             entries.push(Entry {
-                name: String::from_utf8_lossy(bytes.get(at + 46..at + 46 + name)?).into_owned(),
+                name: String::new(),
                 locked: u16_at(bytes, at + 8)? & 1 == 1,
                 method: u16_at(bytes, at + 10)?,
                 packed: u32_at(bytes, at + 20)?,
@@ -62,6 +66,9 @@ impl<'a> Zip<'a> {
                 at: u32_at(bytes, at + 42)?,
             });
             at += 46 + name + extra + comment;
+        }
+        for (entry, name) in entries.iter_mut().zip(read_names(&names)) {
+            entry.name = name;
         }
         Some(Self { bytes, entries })
     }
@@ -107,6 +114,15 @@ impl<'a> Zip<'a> {
         }
         Ok(String::from_utf8_lossy(&self.read(name)?).into_owned())
     }
+}
+
+/// The names as they are read. Most archives keep them in UTF-8; one made on an older computer keeps them in the way its
+/// language is written, and does not say which: the names that are no UTF-8 are read together, for more words tell it better.
+fn read_names(names: &[&[u8]]) -> Vec<String> {
+    let is_plain = |name: &&&[u8]| std::str::from_utf8(name).is_ok();
+    let others = text::decode(&names.iter().filter(|name| !is_plain(name)).copied().collect::<Vec<_>>().join(&b'\n'));
+    let mut others = others.split('\n');
+    names.iter().map(|name| if is_plain(&name) { String::from_utf8_lossy(name).into_owned() } else { others.next().unwrap_or_default().to_owned() }).collect()
 }
 
 /// An archive of these files, in this order.
@@ -180,6 +196,27 @@ mod tests {
         assert_eq!(zip.read("empty").unwrap(), b"");
         assert_eq!(zip.text("gone").unwrap(), "", "an entry that is not there has no words");
         assert!(zip.read("gone").is_err());
+    }
+
+    #[test]
+    fn names_are_read_in_the_way_their_letters_were_written() {
+        // Archives made on a Korean or a Japanese computer keep them in its own way of writing.
+        for (way, names) in [(encoding_rs::EUC_KR, ["이력서/자기소개서.txt", "이력서/경력기술서.txt"]), (encoding_rs::SHIFT_JIS, ["書類/りれきしょ.txt", "書類/おくりじょう.txt"])] {
+            let mut bytes = pack(&[("A".repeat(24).as_str(), b"one"), ("B".repeat(24).as_str(), b"two")]);
+            for (plain, name) in [b'A', b'B'].into_iter().zip(names) {
+                let mut name = way.encode(name).0.into_owned();
+                assert!(name.len() <= 24);
+                name.resize(24, b'_');
+                while let Some(at) = bytes.windows(24).position(|window| window == [plain; 24]) {
+                    bytes[at..at + 24].copy_from_slice(&name);
+                }
+            }
+            let zip = Zip::open(&bytes).unwrap();
+            let read: Vec<&str> = zip.names().map(|name| name.trim_end_matches('_')).collect();
+            assert_eq!(read, names);
+            let all: Vec<Vec<u8>> = zip.names().map(|name| zip.read(name).unwrap()).collect();
+            assert_eq!(all, [b"one", b"two"], "each by its own name");
+        }
     }
 
     #[test]

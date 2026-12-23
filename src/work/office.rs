@@ -1,8 +1,10 @@
 //! The words of an office document, read from the XML it is made of: Word, Excel and PowerPoint, OpenDocument, and an
 //! e-book. A table comes a row a line with its cells apart, a sheet with the numbers of its rows, a slide by its number.
 
+mod open;
 mod sheet;
 mod slides;
+mod told;
 mod word;
 
 use super::{
@@ -22,21 +24,22 @@ pub enum Office {
     Book,
 }
 
+/// The main part of a Word, Excel or PowerPoint file, as the archive names it at its top: `word/document.xml` in most of
+/// them, `document2.xml` and others in some. One that does not say has it where most do.
+fn main_part(zip: &Zip) -> Option<String> {
+    let top = links(zip, "").into_iter().filter(|link| link.kind.ends_with("/officeDocument") && link.path.ends_with(".xml")).map(|link| link.path);
+    top.chain(["word/document.xml", "xl/workbook.xml", "ppt/presentation.xml"].map(str::to_owned)).find(|path| zip.holds(path))
+}
+
 /// Which office document the archive is, if it is one.
 pub(crate) fn kind(zip: &Zip) -> Option<Office> {
-    let main = |name: &str| zip.holds(name);
-    if main("word/document.xml") {
-        Some(Office::Word)
-    } else if main("xl/workbook.xml") {
-        Some(Office::Sheet)
-    } else if main("ppt/presentation.xml") {
-        Some(Office::Slides)
-    } else if main("META-INF/container.xml") {
-        Some(Office::Book)
-    } else if main("content.xml") && main("mimetype") {
-        Some(Office::Open)
-    } else {
-        None
+    match main_part(zip).as_deref().and_then(|path| path.split('/').next()) {
+        Some("word") => Some(Office::Word),
+        Some("xl") => Some(Office::Sheet),
+        Some("ppt") => Some(Office::Slides),
+        _ if zip.holds("META-INF/container.xml") => Some(Office::Book),
+        _ if zip.holds("content.xml") && zip.holds("mimetype") => Some(Office::Open),
+        _ => None,
     }
 }
 
@@ -46,7 +49,7 @@ pub(crate) fn words(zip: &Zip, kind: Office) -> Result<String, String> {
         Office::Word => word::words(zip)?,
         Office::Sheet => sheet::words(zip)?,
         Office::Slides => slides::words(zip)?,
-        Office::Open => open(&zip.text("content.xml")?),
+        Office::Open => open::words(zip)?,
         Office::Book => book(zip)?,
     };
     Ok(tidy(&words))
@@ -60,18 +63,28 @@ pub(super) fn tables(zip: &Zip) -> Result<Vec<Table>, String> {
     sheet::tables(zip)
 }
 
-/// The files a part of the document points to, by the ids it names them with: `(id, path in the archive)`.
-fn links(zip: &Zip, folder: &str, part: &str) -> Result<Vec<(String, String)>, String> {
-    let text = zip.text(&format!("{folder}/_rels/{part}.rels"))?;
-    Ok(xml(&text)
+/// What a part of the document points to.
+struct Link {
+    /// What the part names it with.
+    id: String,
+    kind: String,
+    /// Its path in the archive.
+    path: String,
+}
+
+/// The files that the part at `path` points to; what the archive itself does when it is empty.
+fn links(zip: &Zip, path: &str) -> Vec<Link> {
+    let (folder, name) = path.rsplit_once('/').map_or(("", path), |(folder, name)| (&path[..folder.len() + 1], name));
+    let text = zip.text(&format!("{folder}_rels/{name}.rels")).unwrap_or_default();
+    let of = |attributes: &str, name: &str| attribute(attributes, name).map(|value| value.into_owned());
+    xml(&text)
         .filter_map(|piece| match piece {
             Piece::Open { name: "Relationship", attributes, .. } => {
-                let target = attribute(attributes, "Target")?;
-                Some((attribute(attributes, "Id")?.into_owned(), inside(folder, &target)))
+                Some(Link { id: of(attributes, "Id")?, kind: of(attributes, "Type").unwrap_or_default(), path: inside(folder, &attribute(attributes, "Target")?) })
             }
             _ => None,
         })
-        .collect())
+        .collect()
 }
 
 /// A path in the archive as one of its parts names it: from the part's folder, or from the top with a leading `/`.
@@ -87,77 +100,6 @@ fn inside(folder: &str, target: &str) -> String {
         }
     }
     path.join("/")
-}
-
-/// The words of an OpenDocument's content: its headings, paragraphs, lists, tables and slides.
-fn open(text: &str) -> String {
-    let mut out = String::new();
-    // The cell being read is one of a row: its paragraphs do not begin lines of their own. A cell written once for many
-    // (the empty end of a sheet's row) is told once.
-    let (mut cells, mut slide, mut paragraphs) = (0, 0, 0);
-    for piece in xml(text) {
-        match piece {
-            // What stands between the paragraphs is how the file is laid out, not words.
-            Piece::Words(words) if paragraphs > 0 => out.push_str(&words),
-            Piece::Words(_) => {}
-            Piece::Open { name: "p" | "h", closed: true, .. } => new_line(&mut out),
-            Piece::Open { name, attributes, closed } => match name {
-                "h" => {
-                    paragraphs += 1;
-                    new_line(&mut out);
-                    let level = attribute(attributes, "outline-level").and_then(|level| level.parse().ok()).unwrap_or(1);
-                    out.push_str(&format!("{} ", "#".repeat(usize::clamp(level, 1, 6))));
-                }
-                "p" => {
-                    paragraphs += 1;
-                    if cells == 0 && !out.ends_with("- ") {
-                        new_line(&mut out);
-                    } else if cells > 0 && !out.ends_with(['|', ' ', '\n']) {
-                        out.push(' ');
-                    }
-                }
-                "list-item" => {
-                    new_line(&mut out);
-                    out.push_str("- ");
-                }
-                "table" => {
-                    new_line(&mut out);
-                    if let Some(name) = attribute(attributes, "name") {
-                        out.push_str(&format!("## {name}\n"));
-                    }
-                }
-                "table-row" => new_line(&mut out),
-                "table-cell" => {
-                    if !out.ends_with('\n') && !out.is_empty() {
-                        out.push_str(" | ");
-                    }
-                    if !closed {
-                        cells += 1;
-                    }
-                }
-                "page" => {
-                    new_line(&mut out);
-                    slide += 1;
-                    out.push_str(&format!("## Slide {slide}\n"));
-                }
-                "tab" => out.push('\t'),
-                "line-break" => out.push('\n'),
-                "s" => out.push(' '),
-                _ => {}
-            },
-            Piece::Close("table-cell") => cells -= 1i32.min(cells),
-            Piece::Close("table-row") => new_line(&mut out),
-            Piece::Close(name @ ("h" | "p")) => {
-                paragraphs -= 1i32.min(paragraphs);
-                if name == "h" || cells == 0 {
-                    new_line(&mut out);
-                }
-            }
-            Piece::Close(_) => {}
-        }
-    }
-    // The empty cells at the end of a row say nothing.
-    out.lines().map(|line| line.trim_end_matches([' ', '|'])).collect::<Vec<_>>().join("\n")
 }
 
 /// The words of an e-book: its chapters in the order they are read.

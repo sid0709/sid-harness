@@ -83,6 +83,60 @@ fn an_opendocument_and_an_e_book_are_read_too() {
 }
 
 #[test]
+fn cells_and_rows_written_once_for_many_stand_where_they_stood() {
+    let cell = |repeated: &str, words: &str| {
+        let repeated = if repeated.is_empty() { String::new() } else { format!(" table:number-columns-repeated=\"{repeated}\"") };
+        if words.is_empty() { format!("<table:table-cell{repeated}/>") } else { format!("<table:table-cell{repeated}><text:p>{words}</text:p></table:table-cell>") }
+    };
+    let rows = [
+        format!("<table:table-row>{}{}{}{}</table:table-row>", cell("", "Day"), cell("2", "Shop"), cell("3", ""), cell("", "Sum")),
+        // A cell that is under a wide one has its place too.
+        format!("<table:table-row table:number-rows-repeated=\"2\">{}<table:covered-table-cell/>{}{}</table:table-row>", cell("", "Mon"), cell("", "4"), cell("16380", "")),
+        format!("<table:table-row table:number-rows-repeated=\"3\">{}</table:table-row>", cell("16384", "")),
+        format!("<table:table-row>{}</table:table-row>", cell("", "Tue")),
+        format!("<table:table-row table:number-rows-repeated=\"1048000\">{}</table:table-row>", cell("16384", "")),
+    ];
+    let content = format!("<office:document-content><office:body><office:spreadsheet><table:table table:name=\"Hours\">{}</table:table></office:spreadsheet></office:body></office:document-content>", rows.concat());
+    let said = read(&[("mimetype", "application/vnd.oasis.opendocument.spreadsheet"), ("content.xml", &content)]);
+    assert_eq!(said, "## Hours\nDay | Shop | Shop |  |  |  | Sum\nMon |  | 4\nMon |  | 4\nTue");
+    // One row for a whole sheet is not written out: how often it stands there is said.
+    let many = "<office:document-content><table:table table:name=\"All\"><table:table-row table:number-rows-repeated=\"70000\"><table:table-cell><text:p>0</text:p></table:table-cell></table:table-row></table:table></office:document-content>";
+    assert_eq!(read(&[("mimetype", "application/vnd.oasis.opendocument.spreadsheet"), ("content.xml", many)]), "## All\n0\n(this row stands there 70000 times)");
+}
+
+#[test]
+fn what_was_taken_out_of_an_opendocument_text_is_not_read() {
+    let content = "<office:document-content><office:body><office:text><text:tracked-changes><text:changed-region><text:deletion><text:p>Old price: 9</text:p></text:deletion></text:changed-region></text:tracked-changes><text:p>Price: 7</text:p></office:text></office:body></office:document-content>";
+    assert_eq!(read(&[("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", content)]), "Price: 7");
+}
+
+#[test]
+fn the_main_part_of_a_document_is_the_one_the_archive_names() {
+    // Some programs call it `document2.xml`, and any may.
+    let top = |target: &str| format!(r#"<Relationships><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="{target}"/></Relationships>"#);
+    let word = read(&[
+        ("_rels/.rels", &top("/word/document2.xml")),
+        ("word/document2.xml", r#"<w:document><w:body><w:p><w:hyperlink r:id="rId4"><w:r><w:t>Our shop</w:t></w:r></w:hyperlink></w:p></w:body></w:document>"#),
+        ("word/_rels/document2.xml.rels", r#"<Relationships><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://shop.example/" TargetMode="External"/></Relationships>"#),
+    ]);
+    assert_eq!(word, "Our shop (https://shop.example/)");
+    let book = read(&[
+        ("_rels/.rels", &top("xl/workbook2.xml")),
+        ("xl/workbook2.xml", r#"<workbook><sheets><sheet name="Costs" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook2.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row r="1"><c r="A1"><v>5</v></c></row></sheetData></worksheet>"#),
+    ]);
+    assert_eq!(book, "## Sheet \"Costs\"\n1: 5");
+    let slides = read(&[
+        ("_rels/.rels", &top("ppt/presentation2.xml")),
+        ("ppt/presentation2.xml", r#"<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId9"/></p:sldIdLst></p:presentation>"#),
+        ("ppt/_rels/presentation2.xml.rels", r#"<Relationships><Relationship Id="rId9" Target="slides/slide7.xml"/></Relationships>"#),
+        ("ppt/slides/slide7.xml", "<p:sld><a:p><a:r><a:t>First</a:t></a:r></a:p></p:sld>"),
+    ]);
+    assert_eq!(slides, "## Slide 1\nFirst");
+}
+
+#[test]
 fn an_archive_that_is_no_document_is_none() {
     let bytes = pack(&[("a.txt", b"x"), ("content.xml", b"<a/>")]);
     assert_eq!(kind(&Zip::open(&bytes).unwrap()), None);

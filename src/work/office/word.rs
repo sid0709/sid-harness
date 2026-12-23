@@ -6,16 +6,17 @@ mod numbers;
 
 use std::collections::HashMap;
 
-use super::super::{
-    markup::{Piece, attribute, new_line, tell_address, xml},
-    zip::Zip,
+use super::{
+    super::{
+        markup::{Piece, attribute, new_line, tell_address, xml},
+        zip::Zip,
+    },
+    told::Told,
 };
 use numbers::Numbers;
 
-/// How many lines of a cell are still read as one of a table's row.
-const LINES: usize = 3;
-
 pub(super) fn words(zip: &Zip) -> Result<String, String> {
+    let main = super::main_part(zip).ok_or("The file has no text in it.")?;
     let parts = |start: &str| -> Vec<String> {
         let mut found: Vec<String> = zip.names().filter(|name| name.strip_prefix("word/").is_some_and(|name| name.starts_with(start) && name.ends_with(".xml"))).map(str::to_owned).collect();
         found.sort();
@@ -27,7 +28,7 @@ pub(super) fn words(zip: &Zip) -> Result<String, String> {
     let mut out = String::new();
     // A document with a header for its first page and one for the rest says the same words in both.
     let mut said: Vec<String> = Vec::new();
-    for name in parts("header").into_iter().chain(["word/document.xml".to_owned()]).chain(parts("footnotes")).chain(parts("endnotes")).chain(parts("footer")) {
+    for name in parts("header").into_iter().chain([main]).chain(parts("footnotes")).chain(parts("endnotes")).chain(parts("footer")) {
         let links = addresses(&of(&name.replacen("word/", "word/_rels/", 1).replace(".xml", ".xml.rels")));
         let words = part(&zip.text(&name)?, &styles, &mut numbers, &links);
         let words = words.trim();
@@ -119,70 +120,31 @@ struct Setting {
     list: Option<(String, usize)>,
 }
 
-#[derive(Default)]
-struct Cell {
-    words: String,
-    /// It holds more than words: headings, a list, a table of its own.
-    is_page: bool,
+/// Begins a paragraph as what it is.
+fn begin(told: &mut Told, setting: Setting, numbers: &mut Numbers) {
+    let mark = setting.list.and_then(|(list, level)| numbers.next(&list, level));
+    let heading = setting.heading.map(|level| "#".repeat(level.clamp(1, 6)));
+    let cell = told.cell();
+    if !cell.words.is_empty() && !cell.words.ends_with('\n') {
+        return;
+    }
+    cell.is_page |= mark.is_some() || heading.is_some();
+    for start in heading.into_iter().chain(mark) {
+        cell.words.push_str(&start);
+        cell.words.push(' ');
+    }
 }
 
-/// The words of a part as they are read, and what is open of it.
-struct Told<'a> {
-    styles: &'a Styles,
-    /// The part itself, and the cells that are open in it, one within another.
-    cells: Vec<Cell>,
-    /// The rows that are open, with the cells they have so far.
-    rows: Vec<Vec<Cell>>,
-}
-
-impl Told<'_> {
-    fn out(&mut self) -> &mut String {
-        &mut self.cells.last_mut().expect("the part itself").words
-    }
-
-    /// Begins a paragraph as what it is.
-    fn begin(&mut self, setting: Setting, numbers: &mut Numbers) {
-        let mark = setting.list.and_then(|(list, level)| numbers.next(&list, level));
-        let heading = setting.heading.map(|level| "#".repeat(level.clamp(1, 6)));
-        let cell = self.cells.last_mut().expect("the part itself");
-        if !cell.words.is_empty() && !cell.words.ends_with('\n') {
-            return;
-        }
-        cell.is_page |= mark.is_some() || heading.is_some();
-        for start in heading.into_iter().chain(mark) {
-            cell.words.push_str(&start);
-            cell.words.push(' ');
-        }
-    }
-
-    fn end_cell(&mut self) {
-        if self.cells.len() > 1 {
-            let cell = self.cells.pop().unwrap_or_default();
-            match self.rows.last_mut() {
-                Some(row) => row.push(cell),
-                None => self.out().push_str(&cell.words),
-            }
-        }
-    }
-
-    fn end_row(&mut self) {
-        let mut cells = self.rows.pop().unwrap_or_default();
-        while cells.last().is_some_and(|cell| cell.words.trim().is_empty()) {
-            cells.pop();
-        }
-        // Columns that a page is laid out in are read one after another, and the cells of a table side by side.
-        let is_page = cells.len() == 1 || cells.iter().any(|cell| cell.is_page || cell.words.trim().lines().count() > LINES);
-        let words: Vec<String> = cells.iter().map(|cell| if is_page { cell.words.trim().to_owned() } else { cell.words.split('\n').map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ") }).collect();
-        let holder = self.cells.last_mut().expect("the part itself");
-        new_line(&mut holder.words);
-        holder.words.push_str(&if is_page { words.into_iter().filter(|words| !words.is_empty()).collect::<Vec<_>>().join("\n") } else { words.join(" | ") });
-        new_line(&mut holder.words);
+/// Says where a link leads, after its words.
+fn tell(told: &mut Told, link: Option<(Option<String>, usize)>) {
+    if let Some((Some(address), from)) = link {
+        tell_address(told.out(), from, &address);
     }
 }
 
 /// The words of one part of the document.
 fn part(text: &str, styles: &Styles, numbers: &mut Numbers, links: &HashMap<String, String>) -> String {
-    let mut told = Told { styles, cells: vec![Cell::default()], rows: Vec::new() };
+    let mut told = Told::new();
     let (mut setting, mut is_set, mut words) = (Setting::default(), false, false);
     // What was taken out or stood there before, and a shape's words for old readers of the format, which stand there twice.
     let mut left_out = 0;
@@ -214,8 +176,8 @@ fn part(text: &str, styles: &Styles, numbers: &mut Numbers, links: &HashMap<Stri
                     "pPr" => is_set = !closed,
                     "pStyle" => {
                         let style = value();
-                        setting.heading = told.styles.heading(&style);
-                        setting.list = told.styles.said(&style, |style| style.list.clone());
+                        setting.heading = styles.heading(&style);
+                        setting.list = styles.said(&style, |style| style.list.clone());
                     }
                     "outlineLvl" => setting.heading = level(&value()).or(setting.heading),
                     "ilvl" => setting.list.get_or_insert_default().1 = value().parse().unwrap_or(0),
@@ -231,10 +193,10 @@ fn part(text: &str, styles: &Styles, numbers: &mut Numbers, links: &HashMap<Stri
                             let from = told.out().len();
                             fields.last_mut().into_iter().for_each(|field| field.1 = from);
                         }
-                        _ => told.tell(fields.pop()),
+                        _ => tell(&mut told, fields.pop()),
                     },
-                    "tr" if !closed => told.rows.push(Vec::new()),
-                    "tc" if !closed => told.cells.push(Cell::default()),
+                    "tr" if !closed => told.begin_row(),
+                    "tc" if !closed => told.begin_cell(),
                     _ => {}
                 }
             }
@@ -243,34 +205,18 @@ fn part(text: &str, styles: &Styles, numbers: &mut Numbers, links: &HashMap<Stri
                 "instrText" => is_order = false,
                 "pPr" => {
                     is_set = false;
-                    told.begin(std::mem::take(&mut setting), numbers);
+                    begin(&mut told, std::mem::take(&mut setting), numbers);
                 }
                 "p" => new_line(told.out()),
-                "hyperlink" => told.tell(leads.pop()),
-                "tc" => told.end_cell(),
-                "tr" => told.end_row(),
-                "tbl" => told.cells.last_mut().into_iter().for_each(|cell| cell.is_page = true),
+                "hyperlink" => tell(&mut told, leads.pop()),
+                "tc" => told.end_cell(1),
+                "tr" => told.end_row(1),
+                "tbl" => told.cell().is_page = true,
                 _ => {}
             },
         }
     }
-    // What is open at the end of a file that breaks off is told all the same.
-    let open = told.rows.into_iter().flatten().chain(told.cells.drain(1..)).map(|cell| cell.words).collect::<Vec<_>>();
-    let mut out = std::mem::take(&mut told.cells[0].words);
-    for words in open {
-        new_line(&mut out);
-        out.push_str(&words);
-    }
-    out
-}
-
-impl Told<'_> {
-    /// Says where a link leads, after its words.
-    fn tell(&mut self, link: Option<(Option<String>, usize)>) {
-        if let Some((Some(address), from)) = link {
-            tell_address(self.out(), from, &address);
-        }
-    }
+    told.close()
 }
 
 /// The address in what a field is told to do: `HYPERLINK "https://example.com"`. A place in the document (`\l`) is none.

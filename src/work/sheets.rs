@@ -1,6 +1,6 @@
 //! Tables as rows of cells: read from and written to words with a mark between the cells, and written as a workbook.
 
-use super::zip::pack;
+use super::{names, zip::pack};
 use crate::browse::markdown::escape;
 
 /// A table with the name of its sheet.
@@ -121,8 +121,9 @@ fn letters(mut column: usize) -> String {
 /// A sheet's name as Excel takes it: 31 signs at most, none of those it refuses, and no two alike.
 fn sheet_name(name: &str, number: usize, taken: &[String]) -> String {
     let name: String = name.chars().map(|sign| if "[]:*?/\\".contains(sign) { ' ' } else { sign }).take(31).collect();
-    let name = name.trim().trim_matches('\'').to_owned();
-    if name.is_empty() || taken.iter().any(|other| other.eq_ignore_ascii_case(&name)) { format!("Sheet{number}") } else { name }
+    let is_free = |name: &str| !name.is_empty() && !taken.iter().any(|other| names::same(other, name));
+    let numbered = (number..).map(|number| format!("Sheet{number}"));
+    std::iter::once(name.trim().trim_matches('\'').to_owned()).chain(numbered).find(|name| is_free(name)).expect("a number is always free")
 }
 
 #[cfg(test)]
@@ -143,6 +144,15 @@ mod tests {
         assert_eq!(rows(&again, ','), table);
         assert_eq!([mark("a;b;c\n"), mark("a\tb\n"), mark("\"a;b\",c\n"), mark("alone\n")], [';', '\t', ',', ',']);
         assert!(rows("", ',').is_empty());
+    }
+
+    #[test]
+    fn no_two_sheets_of_a_workbook_have_one_name() {
+        let tables = ["Sheet3", "", "sheet3", "Costs", "costs", ""].map(|name| Table { name: name.into(), rows: vec![row(&["x"])] });
+        let bytes = workbook(&tables);
+        let book = Zip::open(&bytes).unwrap().text("xl/workbook.xml").unwrap();
+        let names: Vec<&str> = book.split("<sheet name=\"").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
+        assert_eq!(names, ["Sheet3", "Sheet2", "Sheet4", "Costs", "Sheet5", "Sheet6"]);
     }
 
     #[test]

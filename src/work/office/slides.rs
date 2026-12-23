@@ -6,11 +6,12 @@ use super::super::{
 };
 
 pub(super) fn words(zip: &Zip) -> Result<String, String> {
-    let linked = super::links(zip, "ppt", "presentation.xml")?;
-    let mut slides: Vec<String> = xml(&zip.text("ppt/presentation.xml")?)
+    let main = super::main_part(zip).unwrap_or_default();
+    let linked = super::links(zip, &main);
+    let mut slides: Vec<String> = xml(&zip.text(&main)?)
         .filter_map(|piece| match piece {
             // Its own id, a number, stands before the id of the slide's file: the one that is linked is meant.
-            Piece::Open { name: "sldId", attributes, .. } => linked.iter().find(|(id, _)| attributes.contains(&format!("\"{id}\""))).map(|(_, path)| path.clone()),
+            Piece::Open { name: "sldId", attributes, .. } => linked.iter().find(|link| attributes.contains(&format!("\"{}\"", link.id))).map(|link| link.path.clone()),
             _ => None,
         })
         .collect();
@@ -22,10 +23,9 @@ pub(super) fn words(zip: &Zip) -> Result<String, String> {
     for (at, path) in slides.iter().enumerate() {
         out.push_str(&format!("\n## Slide {}\n", at + 1));
         out.push_str(&part(&zip.text(path)?));
-        let name = path.rsplit('/').next().unwrap_or_default();
-        let notes = super::links(zip, "ppt/slides", name)?.into_iter().find(|(_, path)| path.contains("notesSlide"));
-        if let Some((_, path)) = notes {
-            let said = part(&zip.text(&path)?);
+        let notes = super::links(zip, path).into_iter().find(|link| link.path.contains("notesSlide"));
+        if let Some(notes) = notes {
+            let said = part(&zip.text(&notes.path)?);
             // The notes page holds the slide's number too, on a line of its own.
             let said: Vec<&str> = said.lines().filter(|line| line.trim().parse::<u32>().is_err() && !line.trim().is_empty()).collect();
             if !said.is_empty() {
