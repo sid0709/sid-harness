@@ -82,7 +82,9 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("hybrid", if task.hybrid() { "yes".to_string() } else { String::new() });
     // A run that may have tabs is told of the tab actions and the list of tabs, for the whole run.
     values.insert("tabs", if task.tabs { "yes".to_string() } else { String::new() });
-    values.insert("side_by_side", if task.tools.iter().any(|tool| tool.id == crate::work::WORKERS) { "yes".into() } else { String::new() });
+    let side_by_side = task.tools.iter().any(|tool| tool.id == crate::work::WORKERS);
+    values.insert("tabs_alone", if task.tabs && !side_by_side { "yes".to_string() } else { String::new() });
+    values.insert("side_by_side", if side_by_side { "yes".into() } else { String::new() });
     values.insert("read_pages", if task.browser.read_pages { "yes".into() } else { String::new() });
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });

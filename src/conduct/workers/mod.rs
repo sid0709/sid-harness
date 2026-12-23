@@ -43,7 +43,7 @@ pub(super) fn tool(carries: usize) -> Tool {
          details and the chat's files, and nothing else of what you saw or did.\n\
          \x20 parts: a list with one of these for each: {{\"title\": a short name no other has, \"task\": what is its own of the work, \"url\": the page to start on, or null}}.\n\
          \x20 table: in place of parts, a file with a table, one row for each part. Its columns title, task and url are read as those; the others are told to the part by their names.\n\
-         \x20 done_when: what shows that a part is done.\n\
+         \x20 done_when: what shows that one part is done, said of that part alone: each helper is held to it, and knows nothing of the others.\n\
          \x20 tell: short names of what each is to report, such as \"price\" or \"reference\".\n\
          \x20 enough: how many done are enough, when you name more parts than are needed; null when all are.\n\
          What each keeps or writes goes into a folder of its own: when the person wants to see something, or proof of it, say in \"together\" what to keep. The answer is a table of \

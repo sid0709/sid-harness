@@ -107,3 +107,22 @@ fn a_run_with_tools_is_told_that_what_they_gave_is_quoted_too() {
     task.tools.push(crate::tools::Tool { id: "files".into(), title: "Files".into(), description: "Reads".into(), kind: crate::resource::ResourceKind::Skill, reaches: Vec::new() });
     assert!(told(&task));
 }
+
+/// A run that can have parts worked on side by side is told to open no tabs for them itself: told both, one opened six tabs and worked
+/// through them one after the other.
+#[test]
+fn a_run_with_helpers_is_told_one_way_to_do_the_same_work_for_several_things() {
+    let told = |helpers: bool| {
+        let mut task = Task::new("ask each garden");
+        task.mode = crate::task::Mode::Dom;
+        task.tabs = true;
+        if helpers {
+            task.tools.push(crate::tools::Tool { id: crate::work::WORKERS.into(), title: "Side by side".into(), description: "gives parts out".into(), kind: crate::resource::ResourceKind::Skill, reaches: Vec::new() });
+        }
+        system_prompt(&task, &Profile::default(), &Config::default(), true)
+    };
+    let (alone, with) = (told(false), told(true));
+    let (tabs, workers) = ("each go in a tab of their own, opened together with new_tab", "in one call of the workers tool");
+    assert!(alone.contains(tabs) && !alone.contains(workers));
+    assert!(with.contains(workers) && !with.contains(tabs));
+}
