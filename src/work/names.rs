@@ -60,11 +60,12 @@ pub(super) fn free(files: &[WorkFile], name: &str) -> String {
     (2..).map(|number| format!("{folder}{slash}{stem} ({number}){end}")).find(|name| !taken(name)).expect("a number is always free")
 }
 
-/// The name a file written now gets: that of the file it is written over, or a free one beside a file the person gave.
+/// The name a file written now gets: that of the file made in this chat that it is written over, or a free one beside what the
+/// person gave, a download or the picture of a page. Those are what was given and what was there: they stay as they came.
 pub(super) fn to_write(files: &[WorkFile], name: &str) -> Result<String, String> {
     let name = safe(name)?;
     Ok(match files.iter().find(|file| same(&file.name, &name)) {
-        Some(file) if file.origin == Origin::Given => free(files, &name),
+        Some(file) if file.origin != Origin::Made => free(files, &name),
         Some(file) => file.name.clone(),
         None => name,
     })

@@ -233,8 +233,8 @@ impl Workspace {
         self.enter_as(&mut files, &name, kind, origin, note.to_owned())
     }
 
-    /// Writes a file, over the one of that name when the run or a page made it; a file the person handed over stays, and the
-    /// new one is given a name beside it. The file comes back with the name it has.
+    /// Writes a file, over the one of that name when it was made in this chat; what the person or a page gave stays as it came,
+    /// and the new one is given a name beside it. The file comes back with the name it has.
     pub fn write(&self, name: &str, bytes: &[u8], origin: Origin, note: &str) -> Result<WorkFile, String> {
         let name = self.named(name)?;
         let mut files = self.held();

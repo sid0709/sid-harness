@@ -185,6 +185,52 @@ fn what_cannot_be_done_is_said_with_what_can_be() {
 }
 
 #[test]
+fn what_a_page_or_the_person_gave_is_never_written_over_and_what_is_added_to_it_is_the_run_s_own() {
+    let bench = Bench::new();
+    bench.files.add("sent.png", &drawing(), Origin::Picture, "what shows of the page \"Sent\"").unwrap();
+    bench.files.write("bill.pdf", b"%PDF-Bill", Origin::Made, "").unwrap();
+    let there = |name: &str| std::fs::read(bench.files.folder().join(name)).unwrap();
+    // Named without its end, a picture or a document is meant: words put at its end would leave neither.
+    for name in ["sent", "bill"] {
+        let said = bench.call(json!({"do": "write", "file": name, "text": "Accepted", "note": "Accepted", "add": true}));
+        assert!(said.starts_with("Not done: ") && said.contains("which words are not put into"), "{said}");
+    }
+    assert!(there("sent.png") == drawing() && there("bill.pdf") == b"%PDF-Bill");
+    assert!(bench.files.find("sent.png").unwrap().line().ends_with("picture of a page: what shows of the page \"Sent\""));
+    // A picture of a page is what shows that something was done: another of its name goes beside it.
+    let made = bench.call(json!({"do": "convert", "file": "bill.pdf", "to": "sent.png"}));
+    assert!(made.starts_with("Made: sent (2).png — PNG picture") && there("sent.png") == drawing(), "{made}");
+    bench.files.write("form.pdf", b"%PDF-Form", Origin::Given, "").unwrap();
+    bench.call(json!({"do": "write", "file": "answers.html", "text": "<p>Yes</p>"}));
+    let made = bench.call(json!({"do": "convert", "file": "answers.html", "to": "form.pdf"}));
+    assert!(made.starts_with("Made: form (2).pdf — PDF") && there("form.pdf") == b"%PDF-Form", "{made}");
+    for (name, origin) in [("told.txt", Origin::Given), ("rows.csv", Origin::Saved)] {
+        bench.files.add(name, b"one\n", origin, "").unwrap();
+        let (stem, end) = name.split_once('.').unwrap();
+        let beside = format!("{stem} (2).{end}");
+        let added = bench.call(json!({"do": "write", "file": name, "text": "two\n", "add": true}));
+        assert!(added.starts_with(&format!("Written: {beside} — ")) && added.ends_with("made in this chat."), "{added}");
+        // It is the run's own from then on, and grows in its place.
+        bench.call(json!({"do": "write", "file": beside, "text": "three\n", "add": true}));
+        let changed = bench.call(json!({"do": "change", "file": beside, "old": "two", "new": "2"}));
+        assert!(changed.starts_with(&format!("Changed in 1 place: {beside} — ")), "{changed}");
+        assert_eq!([there(name), there(&beside)], [b"one\n".to_vec(), b"one\n2\nthree\n".to_vec()]);
+    }
+}
+
+#[test]
+fn a_search_says_which_files_it_could_not_look_into() {
+    let bench = Bench::new();
+    bench.files.write("a.txt", b"the harbour", Origin::Made, "").unwrap();
+    bench.files.write("photo.png", &drawing(), Origin::Given, "").unwrap();
+    bench.files.write("scan.pdf", b"%PDF-", Origin::Given, "").unwrap();
+    let unread = "\nThese hold no words that can be searched: photo.png, scan.pdf. Read them, or ask about them.";
+    assert_eq!(bench.call(json!({"do": "find", "words": "ship"})), format!("\"ship\" stands nowhere in them.{unread}"));
+    assert_eq!(bench.call(json!({"do": "find", "words": "harbour"})), format!("a.txt at character 4: the harbour{unread}"));
+    assert_eq!(bench.call(json!({"do": "find", "words": "ship", "file": "a.txt"})), "\"ship\" stands nowhere in them.");
+}
+
+#[test]
 fn an_archive_is_listed_and_unpacked_and_no_file_of_it_gets_out_of_the_folder() {
     let bench = Bench::new();
     bench.files.write("all.zip", &pack(&[("in/a.txt", b"one"), ("../../out.txt", b"two")]), Origin::Given, "").unwrap();

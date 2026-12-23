@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use super::{Origin, Shape, WorkFile, Workspace, convert, kind, media, read, text, workshop::Workshop, zip::Zip};
+use super::{Origin, Shape, WorkFile, Workspace, convert, kind, lent::few, media, read, text, workshop::Workshop, zip::Zip};
 use crate::{ports::Model, resource::ResourceKind, tools::Tool};
 
 pub const TOOL_ID: &str = "files";
@@ -161,9 +161,12 @@ impl Files<'_> {
             return Err("Say which words to find.".into());
         }
         let files = if said(arguments, &["file", "name"]).is_some_and(|name| !name.trim().is_empty()) { vec![self.file(arguments)?] } else { self.workspace.files() };
-        let (mut told, mut found) = (Vec::new(), 0);
+        let (mut told, mut found, mut wordless) = (Vec::new(), 0, Vec::new());
         for file in files {
-            let Ok(document) = read::words(self.shop, &self.workspace.folder().join(&file.name)) else { continue };
+            let Some(document) = read::words(self.shop, &self.workspace.folder().join(&file.name)).ok().filter(|document| !document.words.trim().is_empty()) else {
+                wordless.push(file.name);
+                continue;
+            };
             for (at, around) in places(&document.words, sought) {
                 found += 1;
                 if told.len() < PLACES {
@@ -172,7 +175,9 @@ impl Files<'_> {
             }
         }
         let more = if found > told.len() { format!("\nThese are the first {} of {found} places.", told.len()) } else { String::new() };
-        Ok(if told.is_empty() { format!("{sought:?} stands nowhere in them.") } else { format!("{}{more}", told.join("\n")) })
+        // What was not looked into may hold them all the same: a picture, a scan, a recording.
+        let unread = if wordless.is_empty() { String::new() } else { format!("\nThese hold no words that can be searched: {}. Read them, or ask about them.", few(&wordless)) };
+        Ok(if told.is_empty() { format!("{sought:?} stands nowhere in them.{unread}") } else { format!("{}{more}{unread}", told.join("\n")) })
     }
 
     fn write(&self, arguments: &Value) -> Result<String, String> {
@@ -185,24 +190,26 @@ impl Files<'_> {
             return Err(format!("Words are no {end} file. Write them as .html, .md or .csv, and convert that to {name}."));
         }
         let file = match old {
-            Some(old) => {
-                let bytes = std::fs::read(self.workspace.folder().join(&old.name)).map_err(|error| error.to_string())?;
-                self.workspace.write(&old.name, format!("{}{words}", text::decode(&bytes)).as_bytes(), old.origin, &note)?
-            }
+            Some(old) => self.workspace.write(&old.name, format!("{}{words}", self.kept_words(&old)?).as_bytes(), Origin::Made, &note)?,
             None => self.workspace.write(&name, words.as_bytes(), Origin::Made, &note)?,
         };
         Ok(format!("Written: {}.", file.line()))
     }
 
-    fn change(&self, arguments: &Value) -> Result<String, String> {
-        let file = self.file(arguments)?;
-        let (old, new) = (said(arguments, &["old"]).unwrap_or_default(), said(arguments, &["new"]).ok_or("Give the words to put there, as new (empty takes the old ones out).")?);
+    /// What a file holds that is kept as words. A document or a picture written over with words would be neither.
+    fn kept_words(&self, file: &WorkFile) -> Result<String, String> {
         let path = self.workspace.folder().join(&file.name);
         let what = kind::of(&path)?;
         if !matches!(what.shape, Shape::Words | Shape::Page) {
-            return Err(format!("{} is a {}, which is not changed in place: change what it was made from, and convert that again.", file.name, what.called));
+            return Err(format!("{} is a {}, which words are not put into: change what it was made from, and convert that again.", file.name, what.called));
         }
-        let words = text::decode(&std::fs::read(&path).map_err(|error| error.to_string())?);
+        std::fs::read(&path).map(|bytes| text::decode(&bytes)).map_err(|error| error.to_string())
+    }
+
+    fn change(&self, arguments: &Value) -> Result<String, String> {
+        let file = self.file(arguments)?;
+        let (old, new) = (said(arguments, &["old"]).unwrap_or_default(), said(arguments, &["new"]).ok_or("Give the words to put there, as new (empty takes the old ones out).")?);
+        let words = self.kept_words(&file)?;
         let places = if old.is_empty() { 0 } else { words.matches(&old).count() };
         if places == 0 {
             return Err(format!("{old:?} does not stand in {} as it is written there: read it, a web page with source: true.", file.name));
