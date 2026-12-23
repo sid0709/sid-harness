@@ -244,6 +244,29 @@ fn a_file_made_anew_in_the_same_run_stands_where_it_stood() {
 }
 
 #[test]
+fn the_files_an_answer_names_stand_right_under_it() {
+    let file = |name: &str| Change::File { file: MadeFile { name: name.into(), path: format!("/c/{name}").into(), ..MadeFile::default() } };
+    let mut script = Script::new();
+    script.begun("Write the plan").change(file("notes/draft.md")).change(file("plan.pdf"));
+    script.change(Change::Step { text: "Reading it back".into() }).change(file("photo.png"));
+    script.change(Change::Finished { answered: true, text: "The plan is in **plan.pdf**, from draft.md.".into(), sources: vec![Source { label: "Site".into(), url: "https://a.example/".into() }] });
+    let kinds = |script: &Script| -> Vec<String> {
+        script.mission.lines.iter().map(|line| match line {
+            Line::File { file } => file.name.clone(),
+            Line::Sid { .. } => "answer".into(),
+            Line::Sources { .. } => "sources".into(),
+            Line::Took { .. } => "took".into(),
+            _ => "-".into(),
+        }).filter(|kind| kind != "-").collect()
+    };
+    let first = ["photo.png", "answer", "sources", "notes/draft.md", "plan.pdf", "took"];
+    assert_eq!(kinds(&script), first);
+    // What a run before it made stays where it is.
+    script.begun("And now?").change(Change::Finished { answered: true, text: "plan.pdf is as it was.".into(), sources: Vec::new() });
+    assert_eq!(kinds(&script), [&first[..], &["answer", "took"]].concat());
+}
+
+#[test]
 fn what_the_person_handed_over_stands_before_their_words_wherever_they_say_them() {
     let folder = tempfile::tempdir().unwrap();
     let chat = Workspace::open(folder.path().join("chat"));
