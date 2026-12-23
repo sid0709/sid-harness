@@ -201,11 +201,14 @@
     const searches = el => el.type === "search" || !!el.closest("[role=search], search");
     const lists = el => tag(el) === "select" || ["combobox", "listbox", "radiogroup"].includes(role(el)) && !editable(el);
     const page = {wait, quiet, typeIn, changed: () => changed, over: () => taken || now() - began > most + 3500};
+    // Whether a file the control was given is there: the control has it, or the page says its name. A page's own words may hold a part
+    // of the name ("Attach your letter", for letter.pdf): how often they do is asked for before the file is given, with no `said`.
     const hasFile = async entry => {
-        const words = entry.text.replace(/\.[^.]*$/, "");
-        const shows = () => Array.from(find(entry)?.files || []).some(file => file.name === entry.text)
-            || Array.from(roots).some(root => clean((root.body || root).innerText ?? root.textContent).includes(words));
-        const el = find(entry), control = el?.matches("input[type=file]") ? el : el?.querySelector("input[type=file]");
+        const told = words => Array.from(roots).reduce((sum, root) => sum + clean((root.body || root).innerText ?? root.textContent).split(words).length - 1, 0);
+        const bare = entry.text.replace(/(?<=.)\.[^.]*$/, "");
+        if (entry.said === undefined) return {holds: true, said: told(bare)};
+        const el = find(entry), control = [el, el?.control, el?.querySelector("input[type=file]")].find(node => node?.matches?.("input[type=file]"));
+        const shows = () => Array.from(control?.files || []).some(file => file.name === entry.text) || told(entry.text) > 0 || told(bare) > entry.said;
         const kinds = (control?.accept || "").toLowerCase().split(",").map(kind => kind.trim()).filter(Boolean);
         const type = control?.files[0]?.type || "";
         const fits = kind => kind.startsWith(".") ? entry.text.toLowerCase().endsWith(kind) : !type || type === kind || type.startsWith(kind.replace("*", ""));

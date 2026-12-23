@@ -220,14 +220,18 @@ impl Tab {
         }
     }
 
-    /// Hands the page a file, and sees whether it says that it has it.
+    /// Hands the page a file, and sees whether it says that it has it, which it may have said in part before.
     fn give_file(&mut self, action: &Action, result: &mut ActionResult) {
         let Kind::Upload { x, y, resource, .. } = &action.kind else { return };
+        let name = self.path_of(resource).and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
+        let mut asked = control(action, "file");
+        asked["text"] = json!(name);
+        let ask = |tab: &Self, entry: &Value| tab.page.script(PageId::Run, "fill", json!({"entries": [entry]})).map(|found| found[0].clone()).unwrap_or_default();
+        let said = ask(self, &asked)["said"].as_u64().unwrap_or_default();
         match self.upload(action, resource, (*x, *y)) {
             Ok(given) => {
-                let mut asked = control(action, "file");
-                asked["text"] = json!(self.path_of(resource).and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned())));
-                let found = self.page.script(PageId::Run, "fill", json!({"entries": [asked]})).map(|found| found[0].clone()).unwrap_or_default();
+                asked["said"] = json!(said);
+                let found = ask(self, &asked);
                 result.ok = true;
                 result.detail = given;
                 if found["holds"] != true || found["unsure"] == true {

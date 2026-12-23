@@ -157,3 +157,33 @@ fn a_control_says_which_files_it_takes() {
     assert_eq!(results.iter().map(|result| result.proved).collect::<Vec<_>>(), [false, true, true]);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+/// A word of the file's name that the page said already is no sign of the file. Its whole name is one, and so is one more place that
+/// says the word.
+#[test]
+fn what_the_page_said_before_is_no_sign_of_a_file() {
+    let folder = std::env::temp_dir().join(format!("sid-signs-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let files: Vec<(String, PathBuf)> = ["letter", "photo", "plan", "note"].map(|name| (name.to_string(), folder.join(format!("{name}.txt")))).into();
+    for (_, path) in &files {
+        std::fs::write(path, "a made-up file").unwrap();
+    }
+    let resources = files.iter().map(|(id, _)| Resource { id: id.clone(), ..Resource::default() }).collect();
+    let page = chromium(
+        r#"<form><label>Attach your letter <input type="file" id="a"></label><label>Attach a photo <input type="file" id="b"></label><p id="b-shown"></p>
+        <label>Attach the plan <input type="file" id="c"></label><p id="c-shown"></p><label>Attach a note <input type="file" id="d"></label></form><script>
+        // Each lets go of the file it was given, as a page does that sends it on at once; the last keeps it.
+        a.addEventListener("change", () => { a.value = ""; });
+        b.addEventListener("change", () => { b.value = ""; document.getElementById("b-shown").textContent = "photo: received"; });
+        c.addEventListener("change", () => { c.value = ""; document.getElementById("c-shown").textContent = "plan.txt"; });
+        </script>"#,
+    );
+    let mut browser = tab(page).with_vault(RunVault { files, resources, ..RunVault::default() }, Secrets::default());
+    let seen = look(&mut browser);
+    let given = [("Attach your letter", "letter"), ("Attach a photo", "photo"), ("Attach the plan", "plan"), ("Attach a note", "note")];
+    let given: Vec<Action> = given.iter().enumerate().map(|(at, (name, resource))| upload(at, node(&seen, name), resource)).collect();
+    let results = browser.act(&given).unwrap();
+    let told: Vec<(bool, &str)> = results.iter().map(|result| (result.proved, result.detail.as_str())).collect();
+    assert_eq!(told, [(false, "attached letter.txt, and the page does not show it"), (true, "attached photo.txt"), (true, "attached plan.txt"), (true, "attached note.txt")]);
+    let _ = std::fs::remove_dir_all(folder);
+}
