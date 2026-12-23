@@ -1,7 +1,7 @@
 use super::*;
 use crate::work::zip::pack;
 
-fn read(files: &[(&str, &str)]) -> String {
+pub(super) fn read(files: &[(&str, &str)]) -> String {
     let files: Vec<(&str, &[u8])> = files.iter().map(|(name, text)| (*name, text.as_bytes())).collect();
     let bytes = pack(&files);
     let zip = Zip::open(&bytes).unwrap();
