@@ -26,11 +26,16 @@ use crate::words::phrase;
 
 use super::history::{Outcome, history_budget};
 use super::{
-    Job, Lines, allowed_phrase, check,
-    execution::run,
+    Job, Lines,
+    abilities::{Abilities, Bench, with_files},
+    allowed_phrase, check,
+    execution::run_heard,
+    inbox::Inbox,
     options::RunOptions,
     search::{self, DRAFT_WAIT},
+    told_files::ToldFiles,
     watch::{Watch, Watched},
+    workers::{Crews, WithCrews},
 };
 use crate::{chat::Chat, mission::{DraftNote, Told}};
 
@@ -67,12 +72,12 @@ pub struct Journey {
     keeping: Option<(PathBuf, String)>,
     /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
     pub(super) keeps_memories: bool,
-    /// The tokens a scheduled run may still use, when it is one.
-    pub tokens_left: Option<u64>,
     /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
     /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
     /// (`apply_sheet`).
     pub sheet: Option<Receiver<Result<Sheet, String>>>,
+    /// The files the run makes, told to the person as they come.
+    pub(super) files: Option<ToldFiles>,
 }
 
 impl Journey {
@@ -135,10 +140,27 @@ impl Journey {
         said
     }
 
-    /// The person wrote while the run went on.
-    pub fn said(&self, text: &str) {
-        if let Some((chat, run)) = &self.chat {
-            chat.said(run, Via::Say, text);
+    /// Tells the person of the files that came since the last time.
+    pub(super) fn tell_files(&mut self, tell: impl Fn(Told)) {
+        if let Some(files) = &mut self.files {
+            files.tell(tell);
+        }
+    }
+
+    /// The person wrote while the run went on: the chat keeps it, with the files they handed over with it, and the run is told
+    /// of it as this says it.
+    pub(super) fn heard(&self, text: &str) -> String {
+        let Some((chat, run)) = &self.chat else { return text.to_owned() };
+        let files = chat.take_attached();
+        chat.said_with(run, Via::Say, text, &files);
+        with_files(text, &files)
+    }
+
+    /// The person answered a question of the run, which the run keeps; the chat keeps it when files came with it.
+    pub(super) fn answered(&self, text: String) -> String {
+        match &self.chat {
+            Some((chat, _)) if !chat.handed_over().is_empty() => self.heard(&text),
+            _ => text,
         }
     }
 
@@ -201,6 +223,7 @@ pub(super) struct Leg {
 pub(super) fn browse(
     job: &Job,
     leg: Leg,
+    bench: &Bench,
     folder: &Path,
     outcome: &Outcome<'_>,
     lines: &Lines,
@@ -214,11 +237,7 @@ pub(super) fn browse(
     } = leg;
     let cancelled = &*lines.cancelled;
     let mut browser = lines.host.browser(task.tabs, job.options.read_only);
-    journey.tokens_left = job
-        .options
-        .unattended
-        .as_ref()
-        .map(|unattended| unattended.limits.tokens);
+    browser.work_with(bench.files.clone());
     // A run that goes on with the chat works on the page as it is when it already shows where the
     // run starts: opening it again would lose what was typed on it. So does a run that starts on the
     // page the person has open.
@@ -234,6 +253,7 @@ pub(super) fn browse(
     journey.start_url = task.start_url.clone();
     journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
     journey.keeps_memories = job.options.keeping.is_some();
+    journey.files = Some(ToldFiles::new(bench.files.clone()));
     if !task.milestones.is_empty() {
         lines.teller.tell(Told::Plan(Milestones::with_tools(
                 &task.milestones,
@@ -245,7 +265,7 @@ pub(super) fn browse(
         cancelled: lines.cancelled.clone(),
         on_call: lines.on_call,
     };
-    let agent = agent(&job.options, &model, folder, &watch);
+    let agent = agent(&job.options, &model, folder, &watch).with_files(bench.files.clone());
     let id = agent.start(task, job.options.profile.clone());
     // What the request writes with the connected tools is asked once, now, and not at the first write: the run goes on reading while the
     // card waits, and by the time it writes the person has most likely answered (a run was held 15 minutes at its first write, with nothing
@@ -262,25 +282,15 @@ pub(super) fn browse(
         job.options.key_values.clone(),
         crate::keys::request::https(),
     );
-    let result = run(
-        &agent,
-        &id,
-        browser.as_mut(),
-        &lines.commands,
-        &tools,
-        &mut journey,
-    );
+    let tools = Abilities::new(&tools, bench);
+    // What the person says is heard by the run, and by the parts of its task while it has them worked on side by side.
+    let inbox = Inbox::new(&lines.commands);
+    let tools = WithCrews { tools: &tools, crews: Crews::new(&agent, &id, &model, &job.options, bench, folder, lines, &inbox) };
+    let result = run_heard(&agent, &id, browser.as_mut(), &inbox, &tools, &mut journey);
+    journey.tell_files(|told| lines.teller.tell(told));
     browser.release_pickers();
     browser.hide_cursor();
-    // The keys of the Key Vault the run typed are counted as used.
-    if let Some(folder) = &job.options.keeping {
-        let now = crate::diary::millis(crate::tools::clock::local_now());
-        for name in agent.keys_typed(&id) {
-            if let Err(error) = crate::keys::used(folder, &name, now) {
-                eprintln!("A use of the key {name:?} was not counted: {error}");
-            }
-        }
-    }
+    count_keys(&job.options, &agent, &id);
     agent.end(&id);
     if by == "browser" {
         lines.teller.tell(Told::Draft(DraftNote::Settled {
@@ -302,8 +312,19 @@ pub(super) fn browse(
     result
 }
 
+/// The keys of the Key Vault a run typed are counted as used.
+pub(super) fn count_keys(options: &RunOptions, agent: &Agent, id: &str) {
+    let Some(folder) = &options.keeping else { return };
+    let now = crate::diary::millis(crate::tools::clock::local_now());
+    for name in agent.keys_typed(id) {
+        if let Err(error) = crate::keys::used(folder, &name, now) {
+            eprintln!("A use of the key {name:?} was not counted: {error}");
+        }
+    }
+}
+
 /// The harness as the reference runner sets it up, with the models chosen in Settings.
-fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
+pub(super) fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
     let config = Config {
         history_tokens: history_budget(model),
         // Nobody is there to answer a scheduled run's question for a detail; and it has a clock.
@@ -331,8 +352,11 @@ fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Age
     if let Some(planner) = options.planning().filter(|planner| *planner != model) {
         agent = agent.with_planner(options.client(planner));
     }
-    if let Some(stronger) = options.escalation().filter(|stronger| stronger != model) {
-        agent = agent.with_escalation(watched(options.client(&stronger)));
+    if let Some(stronger) = options.stronger(model) {
+        agent = agent.with_escalation(watched(stronger));
+    }
+    if let Some(stand_in) = options.stand_in(model) {
+        agent = agent.with_stand_in(watched(stand_in));
     }
     agent
 }

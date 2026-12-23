@@ -126,7 +126,9 @@ pub fn hint_choices(actions: &mut [Action], page: &PageMap, site: &str, recipes:
             holding = page.nodes.iter().find(|node| node.id == target.id).map(|node| node.sig.clone()).unwrap_or_default();
             continue;
         }
-        if let Kind::Choose { hint, .. } = &mut action.kind {
+        if action.entry.is_none()
+            && let Kind::Choose { hint, .. } = &mut action.kind
+        {
             action.recipe_sig = holding.clone();
             if let Some(rung) = recipes.rung_for(site, &holding) {
                 *hint = rung.to_string();

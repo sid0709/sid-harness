@@ -45,6 +45,19 @@ impl<M: Model + ?Sized> Model for Box<M> {
     }
 }
 
+/// And so is a shared one: the run's driving model, asked in words when the decision model cannot be (`Agent::decide_surely`).
+impl<M: Model + ?Sized> Model for std::sync::Arc<M> {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        (**self).complete(request)
+    }
+    fn complete_streaming(&self, request: ModelRequest, on_text: &mut dyn FnMut(&str)) -> Result<ModelResponse, Error> {
+        (**self).complete_streaming(request, on_text)
+    }
+    fn name(&self) -> &str {
+        (**self).name()
+    }
+}
+
 /// The model that answers typed questions about a state (a screenshot, or text) with
 /// probabilities, and writes no prose. Cheap and quick; it never plans, only says yes or no,
 /// or which.
@@ -266,6 +279,16 @@ pub struct Answer {
     pub probabilities: BTreeMap<String, f64>,
 }
 
+impl Answer {
+    /// How likely an option of a choice is. A provider that gives no probabilities is taken at its pick.
+    pub(crate) fn likely(&self, option: &str) -> Option<f64> {
+        if self.probabilities.is_empty() {
+            return (self.choice.as_deref() == Some(option)).then_some(1.0);
+        }
+        self.probabilities.get(option).copied()
+    }
+}
+
 /// Why a call to a model or a browser failed. The kind says whether trying again can help.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
@@ -311,15 +334,15 @@ impl Error {
             .any(|words| message.contains(words))
     }
 
-    /// Whether the call failed for want of an answer in the time it was given (a request that timed out, a pair of
-    /// requests of which neither answered), not for a connection that could not be made or was dropped. The words are
+    /// Whether the call failed for want of an answer in the time it was given (a request that timed out here or at the
+    /// provider, a pair of requests of which neither answered), not for a connection that could not be made or was dropped. The words are
     /// those the clients of this crate write, and are read here, beside them, so that no caller reads them for itself.
     pub fn timed_out(&self) -> bool {
         if self.kind != ErrorKind::Transport {
             return false;
         }
         let message = self.message.to_ascii_lowercase();
-        ["timeout", "timed out", "no answer", "neither request answered"].iter().any(|words| message.contains(words))
+        ["timeout", "timed out", "no answer", "neither request answered", "failed (408)"].iter().any(|words| message.contains(words))
     }
 }
 
@@ -356,7 +379,13 @@ mod tests {
     #[test]
     fn an_error_says_whether_no_answer_came_in_time() {
         // What the clients of this crate write when a request is given up at its limit.
-        for said in ["read model response: timeout: global", "call model: timeout: connect", "call model: the request ended with no answer", "call model: neither request answered"] {
+        for said in [
+            "read model response: timeout: global",
+            "call model: timeout: connect",
+            "call model: the request ended with no answer",
+            "call model: neither request answered",
+            "model request failed (408): Upstream gave up",
+        ] {
             assert!(Error::new(ErrorKind::Transport, said).timed_out(), "{said}");
         }
         // A connection that could not be made or was dropped did get an answer, of a kind.

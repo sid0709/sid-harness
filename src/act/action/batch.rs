@@ -1,4 +1,5 @@
 use super::*;
+use crate::act::fill;
 
 /// A run of actions the browser carries out without the model looking in between, and what the
 /// screen should show when it is done.
@@ -23,6 +24,9 @@ pub struct Batch {
 /// came before it, and what follows it is for the page it leaves behind. A recorded run typed a
 /// code into eight boxes and pressed Submit in the same batch, so the click went out with a
 /// code that was not all in.
+///
+/// A fill is one action here, whatever its entries do: it is not cut, and it ends its batch, since the browser says of each
+/// of its controls whether it holds what it was given, and what follows was planned for a page that does.
 pub fn split_plan(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<Batch> {
     let mut out = Vec::new();
     let mut current: Vec<Action> = Vec::new();
@@ -36,13 +40,22 @@ pub fn split_plan(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<B
             ..Default::default()
         });
     };
-    for action in actions {
+    let ends: Vec<bool> = (0..actions.len()).map(|at| fill::ends_at(&actions, at)).collect();
+    for (action, fill_ends) in actions.into_iter().zip(ends) {
         let is_scroll = matches!(action.kind, Kind::Scroll { .. });
         if is_scroll && let Some(last) = current.last() {
             let expect = last.check.clone();
             flush(&mut current, &mut out, &expect);
         }
         let check = action.check.clone();
+        if action.entry.is_some() {
+            current.push(action);
+            if fill_ends {
+                let expect = combined_check(&current);
+                flush(&mut current, &mut out, &expect);
+            }
+            continue;
+        }
         let is_upload = matches!(action.kind, Kind::Upload { .. });
         let is_tab = action.kind.is_tab() || action.kind.is_mail();
         let commits = action.commit != Commit::None;
@@ -88,17 +101,21 @@ pub fn split_plan_for_checks(mut actions: Vec<Action>, limit: usize, at_uploads:
     drop_opening_checks(&mut actions);
     let end = actions
         .iter()
-        .position(|a| matches!(a.kind, Kind::Upload { .. }) || a.kind.is_tab() || a.kind.is_mail() || a.commit != Commit::None)
+        .position(|a| a.entry.is_none() && (matches!(a.kind, Kind::Upload { .. }) || a.kind.is_tab() || a.kind.is_mail() || a.commit != Commit::None))
         .unwrap_or(actions.len());
     let rest = actions.split_off(end);
     let mut out = Vec::new();
     let mut screen = Vec::new();
-    for action in actions {
+    let ends: Vec<bool> = (0..actions.len()).map(|at| fill::ends_at(&actions, at)).collect();
+    for (action, fill_ends) in actions.into_iter().zip(ends) {
         if matches!(action.kind, Kind::Scroll { .. }) {
             out.extend(fills_of_a_screen(std::mem::take(&mut screen), limit, at_uploads));
             out.extend(split_plan(vec![action], limit, at_uploads));
         } else {
             screen.push(action);
+            if fill_ends {
+                out.extend(fills_of_a_screen(std::mem::take(&mut screen), limit, at_uploads));
+            }
         }
     }
     out.extend(fills_of_a_screen(screen, limit, at_uploads));
@@ -133,7 +150,8 @@ fn fills_of_a_screen(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Ve
 /// ended stuck with the number it was to type in hand (`20261029-125153`).
 pub fn drop_opening_checks(actions: &mut [Action]) {
     for at in 0..actions.len().saturating_sub(1) {
-        if !matches!(actions[at].kind, Kind::Click { .. }) || actions[at].commit != Commit::None {
+        // What a fill names is its own to find: no click before it readies a control of its.
+        if !matches!(actions[at].kind, Kind::Click { .. }) || actions[at].commit != Commit::None || actions[at + 1].entry.is_some() {
             continue;
         }
         let opens = matches!(actions[at + 1].kind, Kind::Choose { .. });

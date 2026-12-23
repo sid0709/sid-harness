@@ -40,6 +40,8 @@ pub struct PendingCheck {
     pub expect: String,
     pub started: std::time::SystemTime,
     pub handle: std::thread::JoinHandle<Result<(Verdict, Verdicts, bool), Error>>,
+    /// Whether that batch had the click that sends the page or goes on, which the page took if the answer is "yes" (`gate::refusal`).
+    pub past_click: bool,
 }
 
 /// What the checker made of a screenshot: the probability of each of its questions. "Matches"
@@ -303,27 +305,37 @@ fn changed_little(s: &Session, results: &[ActionResult]) -> bool {
     results.iter().any(|result| matches!(s.by_id.get(&result.id).map(|action| &action.kind), Some(Kind::Type { .. } | Kind::Key { .. })))
 }
 
-/// Names the actions that failed, or is empty. An action that only reached no control is not a
-/// failure of the batch: the batch went on past it.
 /// The actions of a batch whose proof the browser was to bring and did not (an upload whose file control keeps nothing, a pick the
 /// control does not show yet), with what they were.
 fn unproven_results(s: &Session, results: &[ActionResult]) -> String {
-    results
-        .iter()
-        .filter(|result| result.ok && !result.proved)
-        .filter_map(|result| s.by_id.get(&result.id).filter(|action| action.kind.needs_proof()))
-        .map(|action| format!("{} ({})", action.id, memory::describe(action)))
-        .collect::<Vec<_>>()
-        .join("; ")
+    said_once(results.iter().filter(|result| result.ok && !result.proved).filter_map(|result| {
+        let action = s.by_id.get(&result.id).filter(|action| action.needs_proof())?;
+        Some(of_a_fill(action).unwrap_or_else(|| format!("{} ({})", action.id, memory::describe(action))))
+    }))
 }
 
-fn failed_results(results: &[ActionResult]) -> String {
-    results
-        .iter()
-        .filter(|result| !result.ok && !result.unreached)
-        .map(|result| format!("{} {}", result.id, result.error).trim().to_string())
-        .collect::<Vec<_>>()
-        .join("; ")
+/// Names the actions that failed, or is empty. An action that only reached no control is not a
+/// failure of the batch: the batch went on past it.
+fn failed_results(s: &Session, results: &[ActionResult]) -> String {
+    said_once(results.iter().filter(|result| !result.ok && !result.unreached).map(|result| {
+        s.by_id.get(&result.id).and_then(of_a_fill).unwrap_or_else(|| format!("{} {}", result.id, result.error).trim().to_string())
+    }))
+}
+
+/// The fill an entry is of, whose own result says which controls it is about (`act::fill::told`).
+fn of_a_fill(action: &Action) -> Option<String> {
+    action.entry.as_ref().map(|entry| format!("{} (its result names the controls)", entry.of))
+}
+
+/// These in a list, each once.
+fn said_once(said: impl Iterator<Item = String>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for one in said {
+        if !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out.join("; ")
 }
 
 #[cfg(test)]

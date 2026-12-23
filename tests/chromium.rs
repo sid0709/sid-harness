@@ -7,13 +7,14 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
-use sid_harness::browse::{FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage};
-use sid_harness::page::SCRIPT;
+use sid_harness::browse::{Asked, ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
+use sid_harness::page::{SCRIPT, answers_later};
 
 /// The helper's pipes: one request a line, one answer a line.
 struct Pipes {
@@ -32,12 +33,23 @@ pub struct Chromium {
     frames: Mutex<HashMap<PageId, String>>,
     /// Whether the page takes real input; without it, the harness works it by the page script's events, as on a phone.
     real_input: bool,
+    /// How long each answer takes at the least: a browser inside an app answers when the app's own loop comes round to it.
+    pace: Duration,
+    /// The calls the browser was asked, each by the end of its line, for a test that counts them or looks into them.
+    calls: Arc<Mutex<Vec<String>>>,
 }
 
 impl Chromium {
+    #[allow(dead_code)]
     pub fn launch(script: &Path) -> Result<Self, String> {
+        Self::launch_with(script, &[])
+    }
+
+    /// The browser with the helper's own arguments (`--web`, `--size=1376x910`, `--window`).
+    pub fn launch_with(script: &Path, arguments: &[String]) -> Result<Self, String> {
         let mut child = Command::new("node")
             .arg(script)
+            .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -51,13 +63,43 @@ impl Chromium {
             worlds: Mutex::default(),
             frames: Mutex::default(),
             real_input: true,
+            pace: Duration::ZERO,
+            calls: Arc::default(),
         })
+    }
+
+    /// Pages of another run in the same browser, which was launched with `--shared`: as the tabs of one window.
+    #[allow(dead_code)]
+    pub fn beside(&self, script: &Path) -> Result<Self, String> {
+        let shared = self.call(json!({"cmd": "shared"}))?;
+        let shared = shared["shared"].as_str().ok_or("the browser is not shared")?;
+        Self::launch_with(script, &[format!("--in={shared}")])
+    }
+
+    /// The calls this browser is asked, as they come.
+    #[allow(dead_code)]
+    pub fn calls(&self) -> Arc<Mutex<Vec<String>>> {
+        self.calls.clone()
+    }
+
+    /// The page as one that is not in front: the system's keyboard is elsewhere, and the browser tells the page nothing of what
+    /// happens to its focus.
+    #[allow(dead_code)]
+    pub fn behind(&self) -> Result<(), String> {
+        self.call(json!({"cmd": "behind"})).map(|_| ()).map_err(String::from)
     }
 
     /// The page as a phone's web view is: no real input.
     #[allow(dead_code)]
     pub fn without_real_input(mut self) -> Self {
         self.real_input = false;
+        self
+    }
+
+    /// The browser as one whose answers take `pace` each.
+    #[allow(dead_code)]
+    pub fn answering_in(mut self, pace: Duration) -> Self {
+        self.pace = pace;
         self
     }
 
@@ -68,11 +110,24 @@ impl Chromium {
         reply["base"].as_str().map(str::to_owned).ok_or_else(|| "the test pages are not served".into())
     }
 
+    /// What pages sent to the server of the test pages, in order.
+    #[allow(dead_code)]
+    pub fn sent(&self) -> Vec<Value> {
+        let reply = self.call(json!({"cmd": "sent"})).unwrap_or_default();
+        reply["sent"].as_array().into_iter().flatten().filter_map(|sent| serde_json::from_str(sent.as_str()?).ok()).collect()
+    }
+
     /// Answers `method` requests to addresses that start with `url` from the fixture: a skill's page and its requests reach
     /// no site of the network in a test.
     #[allow(dead_code)]
     pub fn fixture(&self, method: &str, url: &str, status: u16, body: &str, content_type: &str) -> Result<(), String> {
         self.call(json!({"cmd": "fixture", "method": method, "url": url, "status": status, "body": body, "contentType": content_type})).map(|_| ()).map_err(String::from)
+    }
+
+    /// The same for `GET`, answered after `delay`.
+    #[allow(dead_code)]
+    pub fn fixture_after(&self, delay: Duration, url: &str, body: &str, content_type: &str) -> Result<(), String> {
+        self.call(json!({"cmd": "fixture", "url": url, "body": body, "contentType": content_type, "delay": delay.as_millis() as u64})).map(|_| ()).map_err(String::from)
     }
 
     /// The requests the fixtures answered, in order: `{method, url, headers, body}`.
@@ -86,6 +141,10 @@ impl Chromium {
         pipes.next_id += 1;
         request["id"] = json!(pipes.next_id);
         let line = serde_json::to_string(&request).map_err(|error| PageError::new(error.to_string()))?;
+        if let Ok(mut calls) = self.calls.lock() {
+            calls.push(line.chars().skip(line.chars().count().saturating_sub(6000)).collect());
+        }
+        std::thread::sleep(self.pace);
         let stdin = pipes.stdin.as_mut().ok_or_else(|| PageError::new("the browser is closing"))?;
         writeln!(stdin, "{line}")
             .and_then(|()| stdin.flush())
@@ -118,13 +177,18 @@ impl Chromium {
 
     /// The page script's `operation` in the page's world, as CEF runs it (`automation.rs` in the app).
     fn evaluate(&self, page: PageId, operation: &str, args: &Value, by_value: bool) -> Result<Value, PageError> {
-        let expression = format!("({SCRIPT})({operation:?}, {args})");
+        let expression = expression(operation, args);
         let mut params = json!({"contextId": self.world(page)?, "expression": expression, "returnByValue": by_value, "silent": true});
-        if operation == "paste" {
+        if answers_later(operation) {
             params["awaitPromise"] = json!(true);
         }
         self.cdp(page, "Runtime.evaluate", params)
     }
+}
+
+/// The page script called for `operation`.
+fn expression(operation: &str, args: &Value) -> String {
+    format!("({SCRIPT})({operation:?}, {args})")
 }
 
 fn which(page: PageId) -> Value {
@@ -159,7 +223,29 @@ impl Page for Chromium {
         if let Ok(mut worlds) = self.worlds.lock() {
             worlds.insert(page, world);
         }
-        Ok(())
+        self.call(json!({"cmd": "look", "page": which(page)})).map(|_| ())
+    }
+
+    /// A phone's web view knows nothing of it.
+    fn asked(&self, page: PageId) -> Option<Vec<Asked>> {
+        if !self.real_input {
+            return None;
+        }
+        let reply = self.call(json!({"cmd": "asked", "page": which(page)})).ok()?;
+        let ago = |value: &Value| value.as_f64().map(|ms| Duration::from_secs_f64(ms.max(0.) / 1000.));
+        let one = |one: &Value| Asked { began: ago(&one["began"]).unwrap_or_default(), ended: ago(&one["ended"]), leaves: one["leaves"] == true, stays: one["stays"] == true };
+        Some(reply["asked"].as_array()?.iter().map(one).collect())
+    }
+
+    fn frames(&self, page: PageId) -> Result<Vec<ChildFrame>, PageError> {
+        let reply = self.call(json!({"cmd": "frames", "page": which(page)}))?;
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        Ok(reply["frames"].as_array().into_iter().flatten().map(|frame| ChildFrame { id: text(&frame["id"]), url: text(&frame["url"]) }).collect())
+    }
+
+    fn frame_script(&self, page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
+        let request = json!({"cmd": "frameScript", "page": which(page), "frame": frame, "expression": expression(operation, &args), "awaitPromise": answers_later(operation)});
+        Ok(self.call(request)?["value"].clone())
     }
 
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
@@ -174,6 +260,23 @@ impl Page for Chromium {
     fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError> {
         let shot = self.cdp(page, "Page.captureScreenshot", json!({"format": "jpeg", "quality": 80, "fromSurface": true, "captureBeyondViewport": false}))?;
         let data = shot["data"].as_str().ok_or_else(|| PageError::new("Chromium returned an empty screenshot."))?;
+        STANDARD.decode(data).map_err(|error| PageError::new(error.to_string()))
+    }
+
+    fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
+        let drawn = match shot {
+            Shot::Part { x, y, w, h } => {
+                // Playwright holds the page's size from a session of its own, which a picture of more than shows would let go of:
+                // this session holds the same one, and it is put back after the picture.
+                let size = self.cdp(PageId::Run, "Page.getLayoutMetrics", json!({}))?["cssLayoutViewport"].clone();
+                let held = json!({"width": size["clientWidth"], "height": size["clientHeight"], "deviceScaleFactor": 0, "mobile": false});
+                self.cdp(PageId::Run, "Emulation.setDeviceMetricsOverride", held)?;
+                let clip = json!({"x": x, "y": y, "width": w, "height": h, "scale": 1});
+                self.cdp(PageId::Run, "Page.captureScreenshot", json!({"format": "jpeg", "quality": 80, "clip": clip, "captureBeyondViewport": true}))?
+            }
+            Shot::Print => self.cdp(PageId::Run, "Page.printToPDF", json!({"printBackground": true}))?,
+        };
+        let data = drawn["data"].as_str().ok_or_else(|| PageError::new("Chromium returned nothing to keep."))?;
         STANDARD.decode(data).map_err(|error| PageError::new(error.to_string()))
     }
 
@@ -225,11 +328,12 @@ impl Page for Chromium {
     }
 
     fn tabs(&self) -> Result<Value, PageError> {
-        Ok(json!([]))
+        Ok(self.call(json!({"cmd": "tabs"}))?["tabs"].clone())
     }
 
-    fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
-        Err(PageError::new("The test browser has one tab."))
+    fn tab(&self, action: &Kind) -> Result<Value, PageError> {
+        let reply = self.call(json!({"cmd": "tab", "action": action}))?;
+        Ok(json!({"switched": reply["switched"]}))
     }
 
     fn open_research(&self, urls: Vec<String>) -> Result<Value, PageError> {

@@ -1,17 +1,17 @@
 use super::*;
 
-/// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
-/// point of the node the action targets, in place of any point the model wrote.
-/// Whether `kind` names an action the harness sends (`fill`): for an action the model asked for as a connected tool
+/// Whether `kind` names an action the harness sends (`kind_of`): for an action the model asked for as a connected tool
 /// (`run::misfiled`).
 pub fn is_action_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "back" | "captcha" | "choose" | "click" | "close_tab" | "double_click" | "drag" | "eval" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
+        "back" | "captcha" | "capture" | "choose" | "click" | "close_tab" | "double_click" | "download" | "drag" | "eval" | "fill" | "find" | "forward" | "hover" | "key" | "mail_code" | "navigate" | "new_tab" | "park_tab" | "paste" | "read" | "read_document" | "read_pages" | "recall" | "reload" | "resume" | "right_click" | "scroll" | "search" | "skill" | "stop" | "survey" | "switch_tab" | "triple_click" | "type" | "upload" | "wait"
     )
 }
 
-pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
+/// The kind an action is, with what it carries, once its fields are checked. `aimed` is the
+/// point of the node the action targets, in place of any point the model wrote.
+pub(super) fn kind_of(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Result<Kind, String> {
     let point = |input: &RawAction| -> Result<(f64, f64), String> {
         match aimed {
             Some(p) => Ok((p.x, p.y)),
@@ -91,6 +91,9 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
             if text.is_empty() {
                 // Typing nothing is how a person empties a box: select what is in it, delete it.
                 return Ok(Kind::Key { keys: "Control+a Backspace".to_string() });
+            }
+            if text == PRIVATE {
+                return Err(NOT_KEPT.to_string());
             }
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(format!("the text is longer than {MAX_TYPE_CHARS} characters"));
@@ -274,6 +277,18 @@ pub(super) fn fill(input: &RawAction, vp: &Viewport, aimed: Option<Point>) -> Re
         "close_tab" => Kind::CloseTab { tab: input.tab },
         "park_tab" => Kind::ParkTab { tab: input.tab.ok_or_else(|| "park_tab needs the number of a tab from the list of tabs".to_string())? },
         "mail_code" => Kind::MailCode { want: if input.want.as_deref().map(str::trim) == Some("link") { crate::action::Want::Link } else { crate::action::Want::Code } },
+        "capture" => Kind::Capture { name: clip_text(input.name.as_deref().unwrap_or("").trim(), MAX_LABEL_CHARS), whole: input.whole.unwrap_or(false) },
+        "download" => {
+            let url = input.url.as_deref().unwrap_or("").trim().to_string();
+            let lower = url.to_ascii_lowercase();
+            if url.is_empty() {
+                return Err("name the file to download by its url or by the link that leads to it. A control that is no link is clicked, and the file it downloads comes among FILES".to_string());
+            }
+            if !(lower.starts_with("http://") || lower.starts_with("https://")) || url.chars().count() > MAX_URL_CHARS {
+                return Err(format!("{url:?} is not a web address to download from: write it whole, starting with https://"));
+            }
+            Kind::Download { url }
+        }
         "survey" => Kind::Survey,
         "resume" => Kind::Resume,
         _ => return Err("that is not an action the harness can send".to_string()),

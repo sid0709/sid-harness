@@ -106,6 +106,10 @@ pub struct PageLoad {
     /// Whether the first burst of the page's requests is over.
     #[serde(default)]
     pub idle: bool,
+    /// The page was at rest when it was looked at, by all that it and the browser know (`browse/rest.rs`): its document has come,
+    /// nothing on it moves, and nothing it asked for is still to come.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_rest: bool,
     /// The browser had nothing left to do for the page when it let the look go, rather than running out of time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stalled: bool,
@@ -401,7 +405,8 @@ pub struct ActionResult {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     /// The action was not sent: an action before it in the batch failed, a tab opened, or the page changed under the batch. Not a failure of
-    /// its own, and set by the browser, so that no word of its message says it.
+    /// its own, and set by the browser, so that no word of its message says it. With `ok`, there was nothing to do: a fill found the
+    /// control holding what it was to hold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
     /// For a choose: how the option was picked (`native`, `list`, `type`, `enter`; `screen` when the

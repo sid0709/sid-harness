@@ -47,7 +47,7 @@ impl Agent {
         if let Some(page) = obs.page.as_mut() {
             page.annotate();
         }
-        s.page = obs.page.clone();
+        let before = std::mem::replace(&mut s.page, obs.page.clone());
         s.see_page(&obs.url);
         let tab = obs.tab_here();
         if s.last_tab != tab {
@@ -99,16 +99,16 @@ impl Agent {
         let pasted = crate::act::pasted::check(&mut obs.results, &s.by_id, obs.page.as_ref());
         s.notes.extend(pasted);
         // What happened to every action sent since the model last looked, which may be several
-        // batches of one plan. Whether the click that sends the page went through, and whether
-        // the page then refused it, is read before anything else is decided.
-        let results: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
+        // batches of one plan. A click that sent the page is kept with what the page said before it.
+        let ran: Vec<ActionResult> = s.carried.iter().cloned().chain(obs.results.iter().cloned()).collect();
+        // Told of from here on in one line for a fill, however many controls it filled in.
+        let results = crate::act::fill::told(&ran, &s.by_id);
         s.record_action_resources(&obs.results);
-        s.note_commit_results(&obs.results);
+        s.note_pressed(&obs.results, before.as_ref());
         s.ask_session_writes(&obs.results);
         s.keep_script_answers(&obs.results);
         s.note_recipes(&obs.results, &crate::recipes::site_of(&obs.url), &trace::rfc3339(SystemTime::now())[..10]);
         s.note_filled(&obs.results, obs);
-        self.note_refused_send(s, obs);
         // A skill that found no login for its site: the person is asked to sign in, and none of the site's pages is opened to
         // check (`sign_in.rs`).
         if let Some(skill) = crate::skillset::sign_in::heard_in(&obs.results)
@@ -173,55 +173,8 @@ impl Agent {
                 return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_ANSWER))));
             }
         }
-        // The time given for the task, when it has one: the model is told as it runs down, and at the end the run gives the best-supported
-        // answer it has, not none.
-        if let Some(budget) = self.config.budget.filter(|budget| !budget.is_zero()) {
-            let used = s.created.elapsed().unwrap_or_default().as_secs_f64() / budget.as_secs_f64();
-            if used >= self.config.budget_end_at {
-                self.log_event(s, "deadline", serde_json::json!({"used": used, "ended": true}));
-                return Ok(LookOutcome::Reply(Box::new(self.end_run(
-                    s,
-                    obs,
-                    0,
-                    Status::Stuck,
-                    format!("The time given for this task ({} s) was used up.", budget.as_secs()),
-                    StopInfo {
-                        reason: StopReason::TimeLimit,
-                        problem: format!("The {} seconds given for this task ran out, so the run stopped with the best answer it had.", budget.as_secs()),
-                        action: "Let the run go on with more time, or finish the rest yourself.".to_string(),
-                    },
-                ))));
-            }
-            if used >= self.config.budget_last_at && !s.time_told_last {
-                s.time_told_last = true;
-                self.log_event(s, "deadline", serde_json::json!({"used": used, "told": "last"}));
-                s.notes.push(format!(
-                    "Little time is left for this task (about {:.0} s of {} s). Finish now: read the answer from what you already have, report \"done\" with it, and say in the answer what you could not confirm. An answer given in time is worth more than a better one that comes too late.",
-                    (budget.as_secs_f64() * (1.0 - used)).max(0.0),
-                    budget.as_secs()
-                ));
-            } else if used >= self.config.budget_converge_at && !s.time_told_half {
-                s.time_told_half = true;
-                self.log_event(s, "deadline", serde_json::json!({"used": used, "told": "half"}));
-                s.notes.push(format!(
-                    "About half of the {} s given for this task is used. Begin to converge: stop widening the search for what is already supported, pick the strongest candidate, and check it.",
-                    budget.as_secs()
-                ));
-            }
-        }
-        if s.at_step_limit() {
-            return Ok(LookOutcome::Reply(Box::new(self.end_run(
-                s,
-                obs,
-                0,
-                Status::Stuck,
-                format!("The run reached its limit of {} steps.", s.step_limit),
-                StopInfo {
-                    reason: StopReason::StepLimit,
-                    problem: format!("This task took more than {} steps, so the run stopped.", s.step_limit),
-                    action: "Finish the rest yourself, or let the run go on with more steps.".to_string(),
-                },
-            ))));
+        if let Some(step) = self.over_limit(s, obs) {
+            return Ok(LookOutcome::Reply(Box::new(step)));
         }
         if let Some(step) = self.verification_step(s, obs) {
             return Ok(LookOutcome::Reply(Box::new(step)));
@@ -269,14 +222,14 @@ impl Agent {
             // waited seventeen times on a settled page asked it seventeen times (2026-12-10).
             let here = (obs.tab_here(), obs.url.clone());
             let left_alone = results.iter().all(|result| {
-                s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
+                s.by_id.get(&result.id).is_some_and(|action| matches!(action.kind, Kind::Wait { .. } | Kind::Read | Kind::Capture { .. } | Kind::Download { .. } | Kind::ReadPages { .. } | Kind::Search { .. } | Kind::ReadDocument { .. } | Kind::Eval { .. }))
             });
             let quiet = left_alone && undrawn.is_none() && s.loaded_look.as_ref() == Some(&here);
             let local = asked && s.task.dom_mode() && undrawn.is_none() && self.checks_on(s);
             let shell = local && s.hollow_waits < 4 && forms::shell(page);
             let loading = if unmapped || shell {
                 Some(true)
-            } else if quiet || (local && forms::ready(obs, page)) {
+            } else if quiet || (local && (forms::ready(obs, page) || forms::at_rest(obs, page))) {
                 Some(false)
             } else if asked {
                 self.page_loading(s, obs, page)
@@ -311,12 +264,8 @@ impl Agent {
                 let ms = (self.config.hollow_wait_ms * s.hollow_waits as u64).min(self.config.hollow_wait_max_ms);
                 let ms = if shell { ms.min(250) } else { ms };
                 self.log_stream(s, crate::ask::STREAM_STALLS, serde_json::json!({"kind": "loading_wait", "local":shell, "ms": ms, "wait": s.hollow_waits}));
-                s.carried = results.clone();
-                s.last_plan_read_only = false;
-                s.last_plan_sent_back = false;
                 let wait = Action::new(format!("s{}h{}", s.step, s.hollow_waits), Kind::Wait { ms });
-                let step = Step { status: Status::Working, message: s.message.clone(), actions: vec![wait], number: s.step, usage: s.usage, ..Default::default() };
-                return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_LOAD))));
+                return Ok(self.wait_for_page(s, obs, &results, wait));
             } else {
                 hollow_told = true;
                 s.hollow_told = true;
@@ -379,7 +328,13 @@ impl Agent {
         // The model's plan may go on without it: when the checker confirms the screen after a
         // batch, the next batch goes out here and the model is not asked.
         if let Some(step) = self.continue_plan(s, obs, &results, &sig, stale) {
+            s.went_past_pressed(&step, &results);
             return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, stale, step, trace::SOURCE_CHECK))));
+        }
+        // The model looks next. What became of the click that sent the page is read first, now that the page has settled
+        // (`gate::refusal`): asked at the look right after the click, the page was often still at work on it.
+        if let Some(wait) = self.judge_pressed(s, obs) {
+            return Ok(self.wait_for_page(s, obs, &results, wait));
         }
         // A plan refused whole, the same way, step after step, is a loop the model cannot see out
         // of: the page changes a little each time (a list opens, a cursor moves), so the
@@ -460,7 +415,7 @@ impl Agent {
             // The next step is planned by the stronger model, when there is one.
             s.escalate_next = self.escalation.is_some();
         }
-        let failure = failed_attempt(s, obs, &results);
+        let failure = failed_attempt(s, obs, &ran);
         let streak = if failure.is_none() {
             0
         } else if failure == s.last_failure {
@@ -494,5 +449,14 @@ impl Agent {
         Ok(LookOutcome::Ready(PreparedLook {
             sig, results, stale, failure, streak, uneasy, hollow_told, undrawn_told, undrawn_seen,
         }))
+    }
+
+    /// Waits for a page that is not done yet, with no model call; what the last actions did is told at the look after.
+    fn wait_for_page(&self, s: &mut Session, obs: &Observation, results: &[ActionResult], wait: Action) -> LookOutcome {
+        s.carried = results.to_vec();
+        s.last_plan_read_only = false;
+        s.last_plan_sent_back = false;
+        let step = Step { status: Status::Working, message: s.message.clone(), actions: vec![wait], number: s.step, usage: s.usage, ..Default::default() };
+        LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_LOAD)))
     }
 }

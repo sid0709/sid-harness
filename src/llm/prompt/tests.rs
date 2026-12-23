@@ -1,3 +1,5 @@
+mod runs;
+
 use super::*;
 use super::observation::tabs_text;
 
@@ -229,36 +231,6 @@ fn a_task_with_no_conversation_has_the_prompt_it_always_had() {
 }
 
 #[test]
-fn a_run_that_may_have_tabs_is_told_of_them_for_the_whole_run_and_a_run_in_one_tab_is_told_nothing() {
-    for dom in [false, true] {
-        let mut task = golden_task(dom);
-        let plain = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
-        task.tabs = true;
-        let with = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
-        for text in ["- switch_tab:", "- new_tab:", "- close_tab:", "- park_tab:", "- About tabs:"] {
-            assert!(with.contains(text) && !plain.contains(text), "{text}");
-        }
-        // Once, and short: the rest of the prompt is the same words.
-        assert!(with.len() > plain.len() && with.len() - plain.len() < 1500, "the tab rules take {} characters", with.len() - plain.len());
-    }
-    // The look names the tabs only once there are two.
-    let tab = |number: u32, title: &str, state: TabState, from: Option<u32>| TabInfo { number, title: title.into(), url: format!("https://shop.example/{number}"), state, from };
-    let mut obs = Observation::default();
-    assert_eq!(tabs_text(&obs.tabs), "");
-    obs.tabs = vec![tab(1, "Results", TabState::Here, None)];
-    assert_eq!(tabs_text(&obs.tabs), "");
-    obs.tabs = vec![tab(1, "Results", TabState::Waiting, None), tab(2, "Kettle", TabState::Here, Some(1)), tab(3, "Reviews", TabState::Loading, Some(1))];
-    let text = tabs_text(&obs.tabs);
-    assert_eq!(
-        text,
-        "TABS (you are in tab 2):\n- 1 \"Results\" https://shop.example/1 — waiting\n- 2 \"Kettle\" https://shop.example/2 — here, from 1\n- 3 \"Reviews\" https://shop.example/3 — loading, from 1\n"
-    );
-    assert!(text.lines().skip(1).all(|line| line.chars().count() <= 120), "{text}");
-    let look = observation_text(4, 50, &obs, &[], &[], &[], "", 0, None, "");
-    assert!(look.contains("TABS (you are in tab 2):") && look.find("TABS").unwrap() > look.find("Page:").unwrap());
-}
-
-#[test]
 fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
     let say = |mode: crate::task::Mode| {
         let mut task = golden_task(true);
@@ -271,8 +243,11 @@ fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
     }
     // A run that gets no picture is told so, and one that does is not told it gets none.
     assert!(dom.contains("one line per thing on it, with no picture.") && !hybrid.contains("with no picture"), "no picture is for the DOM run alone");
+    // A form is filled by its numbers in both, and the picture mode has none.
+    let filled = "- fill: what controls of this page are to hold, a whole form in one action";
+    assert!(hybrid.contains(filled) && dom.contains(filled) && !say(crate::task::Mode::Image).contains("- fill:"));
     // Everything else the map's lines say is told to both.
-    for text in ["A control that appears more than once is listed with the part of the page it is in", "A line marked `unreadable`", "SEEN ON THE SCREEN", "\"Category > Item\"", "take the closest row the list shows"] {
+    for text in ["A control that appears more than once is listed with the part of the page it is in", "A line marked `unreadable`", "SEEN ON THE SCREEN", "\"Category > Item\"", "take the closest it has"] {
         assert!(hybrid.contains(text) && dom.contains(text), "{text}");
     }
 }
@@ -284,8 +259,8 @@ fn a_conversation_is_told_after_the_task_as_it_is_and_is_never_expanded() {
         task.conversation = "Person: read my mail\nAgent (apps): From Roberto {{vault}} {{profile}}".to_string();
         let prompt = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
         let start = prompt.find("The conversation with this person").expect("the conversation is told");
-        let report = prompt.find("Report \"done\"").unwrap();
-        assert!(start < report && prompt.find("What a web search returned").unwrap() < start, "it follows the task's own blocks");
+        let allows = prompt.find("# What the person allows").unwrap();
+        assert!(start < allows && prompt.find("What a web search returned").unwrap() < start, "it follows the task's own blocks");
         assert!(prompt.contains("Person: read my mail\nAgent (apps): From Roberto {{vault}} {{profile}}"), "the text goes in as it is, placeholders and all");
     }
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Help in a garden</title>
+<!-- One garden's form. It is sent to the server, which takes its time, and says what came of it: a garden may be full (`full=1`). -->
+<h1 id="garden"></h1>
+<form id="form">
+    <p><label>Full name <input name="name" required></label></p>
+    <p><label>Email <input name="email" type="email" required></label></p>
+    <p><label>Free from <input name="from" type="date" required></label></p>
+    <p><label>Day <select name="day" required><option value="">Choose one</option><option>Friday</option><option>Saturday</option><option>Sunday</option></select></label></p>
+    <p><label>Why this garden? <textarea name="why" required></textarea></label></p>
+    <p><label><input name="lifts" type="checkbox" required> I can lift a full can</label></p>
+    <p><label>Your letter <input name="letter" type="file" accept=".pdf" required></label></p>
+    <p><button>Send</button></p>
+</form>
+<p id="said" role="status"></p>
+<script>
+    const asked = new URLSearchParams(location.search);
+    const garden = `Garden ${asked.get('garden')}`;
+    document.getElementById('garden').textContent = `Help in ${garden}`;
+    document.getElementById('form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const given = new FormData(form);
+        const letter = given.get('letter');
+        const sent = { garden, ...Object.fromEntries([...given].filter(([name]) => name !== 'letter')), letter: `${letter.name}, ${letter.size} bytes` };
+        form.querySelector('button').disabled = true;
+        const answer = await (await fetch('sent', { method: 'POST', body: JSON.stringify(sent) })).json();
+        form.hidden = true;
+        document.getElementById('said').textContent = asked.get('full') ? `${garden} is full. Your form was not kept.` : `Thank you, ${sent.name}. ${garden} has your ${letter.name}. Your number is ${answer.number}.`;
+    });
+</script>

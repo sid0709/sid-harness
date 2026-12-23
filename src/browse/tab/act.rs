@@ -2,9 +2,12 @@
 //! (scrolling, reading, choosing, pasting), what the browser does (going to a page, back, forward, finding), a session
 //! script, and the run's tabs. Moved from Sid's desktop browser (`browser/actions.rs`) as it was.
 
+mod fill;
 mod form;
+mod point;
 mod port;
 use form::FieldStep;
+use point::COVERED;
 #[cfg(test)]
 mod tests;
 
@@ -22,9 +25,15 @@ use crate::{
     words::t,
 };
 
-const COVERED: &str = "The control is covered on the live page. Scroll to uncover it or use a different control.";
-
 impl Tab {
+    /// Why the run may not do this, when it may not: it only reads, or the gate of a scheduled task's run holds it.
+    fn barred(&self, action: &Action) -> Result<Option<String>, Error> {
+        if self.read_only && changes_page(&action.kind) {
+            return Ok(Some(READ_ONLY.into()));
+        }
+        self.judge(action).map_err(browser_error)
+    }
+
     pub(super) fn scroll(
         &self,
         x: f64,
@@ -83,47 +92,6 @@ impl Tab {
         }
     }
 
-    pub(super) fn point(
-        &self,
-        action: &Action,
-        fallback: (f64, f64),
-    ) -> Result<(f64, f64), String> {
-        if let Some(target) = &action.target {
-            let point = self
-                .page
-                .script(PageId::Run, "target", json!([target.id, true]))?;
-            let role = point["role"].as_str().unwrap_or_default();
-            let name = point["name"].as_str().unwrap_or_default();
-            if role == target.role && (target.name.is_empty() || name == target.name) {
-                if let (Some(x), Some(y)) = (point["x"].as_f64(), point["y"].as_f64()) {
-                    return self.in_viewport(x, y);
-                }
-                if point["covered"].as_bool() == Some(true) {
-                    if role == "link"
-                        && !name.is_empty()
-                        && matches!(&action.kind, Kind::Click { modifiers, .. } if modifiers.is_empty())
-                        && !action.commits
-                        && action.commit == crate::action::Commit::None
-                        && let Some(href) = point["href"]
-                            .as_str()
-                            .filter(|href| href.len() <= 2048)
-                            .and_then(web_address)
-                    {
-                        return Err(format!(
-                            "The link is covered on the live page. Its verified destination is {href:?}. If the task only needs to read that page, open this address directly. Otherwise uncover the control first."
-                        ));
-                    }
-                    return Err(COVERED.into());
-                }
-            }
-            // "seen" entries come from a picture and have no live DOM node.
-            if target.role != "seen" {
-                return Err("The control moved, changed, or is covered.".into());
-            }
-        }
-        self.in_viewport(fallback.0, fallback.1)
-    }
-
     pub(super) fn click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
         self.move_cursor(point.0, point.1, false);
         self.wait(Duration::from_millis(165))?;
@@ -142,7 +110,7 @@ impl Tab {
         Ok(())
     }
 
-    fn act_one(&mut self, action: &Action, field: FieldStep<'_>, measured: Option<serde_json::Value>) -> Result<String, String> {
+    fn act_one(&mut self, action: &Action, field: FieldStep<'_>, to_fill: Option<u32>, measured: Option<serde_json::Value>) -> Result<String, String> {
         if action.kind.is_tab() {
             if !self.tabs {
                 return Err("Tab actions are unavailable in this run.".into());
@@ -262,6 +230,11 @@ impl Tab {
         }
         self.look.ready_to_act()?;
         let state = match measured { Some(state) => state, None => self.measured()? };
+        self.filled &= match action.kind {
+            Kind::Key { .. } => true,
+            Kind::Choose { .. } => action.target.is_none(),
+            _ => !changes_page(&action.kind),
+        };
         let state = match field {
             FieldStep::Type(click) => self.check_field(click, state)?,
             _ if matches!(action.kind, Kind::Type { .. }) => self.direct_field(action, state)?,
@@ -347,10 +320,7 @@ impl Tab {
                 let release = self.mouse("mouseReleased", last, "left", 0, 1, mods);
                 movement.and(release)?;
             }
-            Kind::Type {
-                vault: Some(key), ..
-            } => self.type_detail(key, &state)?,
-            Kind::Type { text, secret, .. } => self.type_text(text, *secret, &state)?,
+            Kind::Type { .. } => return self.type_in(action, to_fill, &state),
             Kind::Paste {
                 text,
                 table,
@@ -393,6 +363,7 @@ impl Tab {
                 return self.upload(action, resource, (*x, *y));
             }
             Kind::Key { keys } => {
+                self.back_to_last()?;
                 for chord in keys.split_whitespace() {
                     self.dropdown_key(chord)?;
                     self.input(Input::Key {
@@ -445,11 +416,17 @@ impl Tab {
                     None => text.to_owned(),
                 });
             }
+            Kind::Capture { name, whole } => return self.keep_picture(action, name, *whole, &state),
+            Kind::Download { url } => return self.download(url),
             Kind::Choose { option, .. } => {
-                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`).
-                self.focus_chosen(action)?;
-                let result = self.page.script(PageId::Run, "choose", json!(option))?;
-                return result.as_str().map(str::to_owned).ok_or_else(|| "The focused native menu did not contain that option. For a custom menu, open it and click the option.".into());
+                // The dropdown the choice names takes the keyboard first, with no list (`dropdown.rs`). One that is none of the
+                // browser's own is the page's to draw, and is pressed and read as a fill does it.
+                if self.focus_chosen(action).is_ok()
+                    && let Some(chosen) = self.page.script(PageId::Run, "choose", json!(option))?.as_str()
+                {
+                    return Ok(chosen.to_owned());
+                }
+                return self.choose_drawn(action);
             }
             _ => return Err("This action is unavailable in the current-tab Agent Panel.".into()),
         }

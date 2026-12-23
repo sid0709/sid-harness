@@ -1,0 +1,169 @@
+//! What a provider's cache can give a run: the part of each prompt that is the prompt before it, from the first byte on.
+
+use std::sync::{Arc, Mutex};
+
+use super::*;
+use crate::page::{PageMap, PageNode};
+use crate::tools::Tool;
+
+/// One call as the provider reads it: the form of the reply, then the messages, each with whether it ends a part to cache.
+struct Call(Vec<(String, bool)>);
+
+impl Call {
+    fn bytes(&self) -> String {
+        self.0.iter().map(|(text, _)| text.as_str()).collect()
+    }
+
+    /// Everything but the last message, which is the look the call was made for.
+    fn before_the_look(&self) -> usize {
+        self.0[..self.0.len() - 1].iter().map(|(text, _)| text.len()).sum()
+    }
+
+    /// The form of the reply and the standing instruction.
+    fn standing(&self) -> usize {
+        self.0[..2].iter().map(|(text, _)| text.len()).sum()
+    }
+
+    fn marked(&self) -> Vec<&str> {
+        self.0.iter().filter(|(_, marked)| *marked).map(|(text, _)| text.as_str()).collect()
+    }
+}
+
+/// Fills in a form of many pages, one click a step, and keeps every call; asked for a summary of its history it writes one at once.
+struct Filling(Arc<Mutex<Vec<Call>>>);
+
+impl Model for Filling {
+    fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
+        if request.schema_name == crate::summary::SCHEMA_NAME {
+            return Ok(ModelResponse { content: r#"{"summary":"The first pages of the form are filled in."}"#.into(), ..Default::default() });
+        }
+        let mut calls = self.0.lock().unwrap();
+        let mut parts = vec![(request.schema.to_string(), false)];
+        parts.extend(request.messages.iter().map(|m| (format!("\n<{:?}>\n{}{}", m.role, m.text, m.images.concat()), m.cache)));
+        calls.push(Call(parts));
+        let n = calls.len();
+        let reply = serde_json::json!({
+            "status": "working", "message": format!("Filling in page {n}."), "observation": format!("Page {n} of the form is shown."),
+            "memo": format!("Pages 1 to {n} are filled in, with 4 River Lane for the address."), "answer": "The form is filled in as far as it goes.",
+            "actions": [{"kind": "click", "target": 2, "label": "Next", "commit": "next"}]
+        });
+        Ok(ModelResponse { content: reply.to_string(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "filling"
+    }
+}
+
+/// The look at page `n` of the form, after the click of the step before.
+fn page(n: u32) -> Observation {
+    let node = |id: u32, role: &str, name: String| PageNode { id, role: role.into(), name, x: 10.0, y: 2.0 * id as f64, w: 60.0, h: 2.0, ..Default::default() };
+    let mut nodes = vec![node(1, "heading", format!("Delivery form, page {n}")), node(2, "button", "Next".into())];
+    nodes.extend((3..40).map(|id| node(id, "textbox", format!("Question {id} of page {n}, answered in a word or two"))));
+    let done = ActionResult { id: format!("s{}a1", n - 1), ok: true, ..Default::default() };
+    Observation { url: format!("https://form.example.com/{n}"), title: format!("Page {n}"), page: Some(PageMap { nodes }), results: if n > 1 { vec![done] } else { Vec::new() }, ..look() }
+}
+
+/// A task at the form for a run that has a connected tool.
+fn task() -> Task {
+    let mut task = Task::new("fill in the delivery form");
+    task.mode = crate::task::Mode::Dom;
+    task.browser.read_pages = true;
+    task.tools.push(Tool { id: "notes".into(), title: "Notes".into(), description: "Reads the person's notes.".into(), kind: crate::resource::ResourceKind::App, reaches: Vec::new() });
+    task
+}
+
+/// The pictures of the form's pages are all alike, which is no reason to end this run.
+fn config() -> Config {
+    Config { max_stale: 100, ..Config::default() }
+}
+
+/// A run that is shown `steps` pages of the form, with `between` done before each. Every call it made.
+fn calls(config: Config, task: Task, steps: u32, between: impl Fn(&Agent, &str, u32)) -> Vec<Call> {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let agent = Agent::new(config, Box::new(Filling(calls.clone())));
+    let id = agent.start(task, Profile::default());
+    for n in 1..=steps {
+        between(&agent, &id, n);
+        agent.step(&id, page(n)).unwrap();
+    }
+    drop(agent);
+    Arc::into_inner(calls).unwrap().into_inner().unwrap()
+}
+
+/// How many bytes two calls share from the first on.
+fn shared(before: &Call, now: &Call) -> usize {
+    before.bytes().bytes().zip(now.bytes().bytes()).take_while(|(a, b)| a == b).count()
+}
+
+/// The share of each call that the one before it holds, printed for whoever wants the figures (`--nocapture`).
+fn told(calls: &[Call]) -> Vec<usize> {
+    calls.windows(2).enumerate().map(|(n, pair)| {
+        let (same, all) = (shared(&pair[0], &pair[1]), pair[1].bytes().len());
+        println!("call {:>2}: {all:>6} bytes, {same:>6} as in the call before ({} in 100)", n + 2, 100 * same / all);
+        same
+    }).collect()
+}
+
+/// A step adds to the prompt and changes nothing of it: the person's words, a note, the memo and the last look's results come with the
+/// look they came with, and stand in the history as they were told.
+#[test]
+fn a_step_leaves_every_byte_before_the_last_look_as_it_was() {
+    let calls = calls(config(), task(), 12, |agent, id, n| {
+        if n == 5 {
+            agent.say(id, "Leave it at the door, please.").unwrap();
+        }
+    });
+    assert_eq!(calls.len(), 12);
+    let same = told(&calls);
+    for (n, pair) in calls.windows(2).enumerate() {
+        assert!(same[n] >= pair[0].before_the_look(), "call {}: {} of {}", n + 2, same[n], pair[0].before_the_look());
+        // A provider that caches only where it is told to finds the place the call before marked.
+        assert_eq!(pair[0].marked().last(), pair[1].marked().iter().rev().nth(1), "call {}", n + 2);
+    }
+}
+
+/// A fold makes the history new once, and leaves the standing instruction; the summary that stands for it was written ahead.
+#[test]
+fn a_fold_costs_one_call_its_history_and_none_its_standing_instruction() {
+    let standing = calls(config(), task(), 1, |_, _, _| {})[0].standing();
+    let config = Config { history_tokens: standing / 4 + 1_000, ..config() };
+    let calls = calls(config, task(), 24, |_, _, _| std::thread::sleep(std::time::Duration::from_millis(5)));
+    let same = told(&calls);
+    let new: Vec<usize> = calls.windows(2).enumerate().filter(|(n, pair)| same[*n] < pair[0].before_the_look()).map(|(n, _)| n).collect();
+    assert!((1..=2).contains(&new.len()), "made new at the calls {new:?}");
+    assert!(new.iter().all(|n| same[*n] >= standing), "{new:?}: {same:?}");
+}
+
+/// The last word is asked of the run with the prompt of its steps, so what the steps have paid for is read back once more.
+#[test]
+fn the_last_word_of_a_run_is_asked_with_the_prompt_of_its_steps() {
+    let mut task = task();
+    task.persistence.max_steps = 5;
+    let calls = calls(config(), task, 6, |_, _, _| {});
+    let same = told(&calls);
+    let [.., before, last] = calls.as_slice() else { panic!("{} calls", calls.len()) };
+    assert!(last.0.last().unwrap().0.contains("The run is ending now"));
+    assert!(*same.last().unwrap() >= before.before_the_look(), "{same:?}");
+    assert_eq!(before.marked().last(), last.marked().iter().rev().nth(1));
+}
+
+/// What a run comes to know of its task while it goes on (its request, read while it began by its tools; a yes of the person's) stands
+/// after the rules, the tools and what is known of the person, and those are read back all the same.
+#[test]
+fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
+    let calls = calls(config(), task(), 9, |agent, id, n| match n {
+        4 => {
+            let sheet = crate::intake::Sheet { done_when: "the form is sent".into(), requirements: vec!["the parcel is left at the door".into()], ..Default::default() };
+            agent.apply_checks(id, &sheet).unwrap();
+        }
+        7 => agent.session(id).unwrap().lock().unwrap().allow(Irreversible::Send, Allowance::Auto),
+        _ => {}
+    });
+    let same = told(&calls);
+    for (n, told) in [(4, "- the parcel is left at the door"), (7, "- send (submit, send, apply, place an order): allowed")] {
+        let [form, system, ..] = &calls[n - 1].0[..] else { panic!("no standing instruction") };
+        assert!(system.0.contains(told) && !calls[n - 2].0[1].0.contains(told), "{told}");
+        let before_the_task = form.0.len() + system.0.find("\n# The task\n").unwrap();
+        assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 8, "call {n}: {} of {before_the_task}", same[n - 2]);
+    }
+}

@@ -200,11 +200,13 @@ impl Agent {
     /// title, and builds on them; nobody had read what it wrote against the page. What a tool returned counts as what the page shows
     /// (`gate::completion`): `returned` is what the tools returned at this look, whole, and the lines the run keeps of the ones before it are
     /// added. Without them a run that reads a site through its tools, with a page that has nothing on it, was told three looks in five that
-    /// what it reported could not be found there, and to read the page again. Nothing for a look with no page map, a statement with no words,
-    /// a run with no decision model, or a run that ends.
-    pub(crate) fn start_audit(&self, s: &mut Session, obs: &crate::observe::Observation, said: &str, earlier: &str, returned: &[String]) {
-        let said = said.trim();
-        if said.is_empty() || !s.task.dom_mode() || !self.checks_on(s) {
+    /// what it reported could not be found there, and to read the page again. While the page stands by a refusal, what the model gives as its
+    /// cause is read in the same call (`gate::refusal::cause`). Nothing for a look with no page map, a statement with no words, a run with no
+    /// decision model, or a run that ends.
+    pub(crate) fn start_audit(&self, s: &mut Session, obs: &crate::observe::Observation, reply: &crate::model::Reply, earlier: &str, returned: &[String]) {
+        let said = reply.observation.trim();
+        let cause = CauseCheck::of(s.refusal_here(obs), &reply.message, said, &s.memo);
+        if (said.is_empty() && cause.is_none()) || !s.task.dom_mode() || !self.checks_on(s) {
             return;
         }
         let Some(page) = obs.page.as_ref() else { return };
@@ -214,13 +216,14 @@ impl Agent {
         let tools = tools_text(&s.tool_evidence[..before_this_look], returned);
         let (words, before) = (said.to_string(), earlier.to_string());
         let started = std::time::SystemTime::now();
-        let handle = std::thread::spawn(move || ask_audit(decider.as_ref(), &map, &before, &tools, &words));
+        let handle = std::thread::spawn(move || ask_audit(decider.as_ref(), &map, &before, &tools, &words, cause.as_ref()));
         s.pending_audit = Some(PendingAudit { said: said.to_string(), started, handle });
     }
 
     /// Takes in the audit made while the last plan ran (`start_audit`), waiting a moment for it. What it holds is told to the model as a note
-    /// at this look: a report that takes two things that differ in the text for one, or that the page does not bear out. An audit that is late,
-    /// or that could not be made, says nothing: an unsure check never blocks.
+    /// at this look: a report that takes two things that differ in the text for one, or that the page does not bear out. A cause for a refusal that
+    /// the page does not state is kept with the refusal, which tells it (`gate::refusal::cause`). An audit that is late, or that could not be made,
+    /// says nothing: an unsure check never blocks.
     pub(crate) fn settle_audit(&self, s: &mut Session) {
         let Some(PendingAudit { said, started, handle }) = s.pending_audit.take() else { return };
         let deadline = Instant::now() + std::time::Duration::from_millis(AUDIT_WAIT_MS);
@@ -232,9 +235,9 @@ impl Agent {
             return;
         }
         let asked = handle.join().unwrap_or_else(|_| Err(Error::new(crate::ports::ErrorKind::Server, "the audit stopped")));
-        s.pending_calls.push(crate::trace::ModelCall::decision("audit of what the model said it saw", asked.as_ref().map(|(_, _, verdicts)| verdicts), started));
-        let (supported, conflated, verdicts) = match asked {
-            Ok(answered) => answered,
+        s.pending_calls.push(crate::trace::ModelCall::decision("audit of what the model said it saw", asked.as_ref().map(|audited| &audited.verdicts), started));
+        let Audited { supported, conflated, cause, verdicts } = match asked {
+            Ok(audited) => audited,
             Err(error) => {
                 self.log_event(s, "audit", json!({"outcome": "failed", "error": error.to_string()}));
                 return;
@@ -247,7 +250,7 @@ impl Agent {
                 "A check of your last observation against the page text found it treating two different things as one: {quote:?}. Compare the names (first names or initials), titles, years and numbers on the page with your notes before you build on it: the same surname or a similar title is not the same person or paper."
             ));
             "conflated"
-        } else if supported < AUDIT_SUPPORTED_BELOW {
+        } else if supported.is_some_and(|sure| sure < AUDIT_SUPPORTED_BELOW) {
             s.notes.push(format!(
                 "A check of your last observation against the page text could not find what you wrote there: {quote:?}. Read the page text again for the exact names, figures and dates before you build on it."
             ));
@@ -255,7 +258,10 @@ impl Agent {
         } else {
             "held"
         };
-        self.log_event(s, "audit", json!({"outcome": found, "supported": supported, "conflated": conflated, "said": quote}));
+        self.log_event(s, "audit", json!({"outcome": found, "supported": supported, "conflated": conflated, "said": quote, "guess": cause}));
+        if let Some(claim) = cause {
+            s.note_guess(claim);
+        }
     }
 
     /// Whether a message of the person's is a plain yes or a plain no, read by the decision model (`read_permission`). `None` for
@@ -272,9 +278,13 @@ impl Agent {
     /// `checks.jsonl`. `None` when no decision model is wired in. Taken again at each use, so the lines carry the step
     /// that asked, and handed to a thread that asks beside the run.
     pub(crate) fn decider_for(&self, s: &Session) -> Option<Arc<dyn Decider + Send + Sync>> {
-        let inner = self.decider.clone()?;
+        Some(self.logged(s, self.decider.clone()?))
+    }
+
+    /// `inner`, with every question put to it at this look written to the run's `checks.jsonl`.
+    pub(super) fn logged(&self, s: &Session, inner: Arc<dyn Decider + Send + Sync>) -> Arc<dyn Decider + Send + Sync> {
         let log = self.trace.clone().map(|tracer| AskLog { tracer, id: s.id.clone(), seq: s.seq, step: s.step });
-        Some(Arc::new(Logged::new(inner, log)))
+        Arc::new(Logged::new(inner, log))
     }
 
     /// Writes a decision of the harness that changed the run's path to `events.jsonl`: a `code` and what it was about.

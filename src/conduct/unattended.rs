@@ -12,7 +12,7 @@ use std::{
 use crate::{intake, thread::Via};
 
 use super::{
-    Job, Journey, Leg, Lines, browse, check, history::Outcome, options::start_address, read,
+    Bench, Job, Journey, Leg, Lines, browse, check, history::Outcome, options::start_address, read,
     run_folder, tell, wait_for,
 };
 use crate::ending::Ending;
@@ -43,8 +43,8 @@ pub fn conduct_unattended(
 /// [`conduct_unattended`], once its folder says it is running.
 fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Result<String, String> {
     let started = Instant::now();
-    // Every model call of the run counts its cost on one meter, which its ending keeps.
-    let meter = crate::meter::Meter::default();
+    // Every model call of the run counts its cost on one meter, which its folder keeps, and its ending.
+    let meter = crate::meter::Meter::kept_in(&prepared.0);
     job.options.clients = std::sync::Arc::new(super::metered::MeteredClients::new(job.options.clients.clone(), meter.clone()));
     let (teller, cancelled) = (&lines.teller, &*lines.cancelled);
     let Some(unattended) = job.options.unattended.clone() else {
@@ -53,7 +53,10 @@ fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Re
     let (folder, run_id) = prepared;
     let chat = job.chat.clone();
     let told = chat.render();
+    // Work on the chat's files reaches nothing outside them, so nobody needs to be there to allow it.
+    let bench = Bench::new(&job.options, &chat, lines.host.workshop(), &folder, &lines.cancelled);
     let mut task = job.options.task_unattended(&job.goal, &unattended);
+    task.tools.extend(bench.catalog());
     let reading =
         intake::needed(&task).then(|| read(&job.options, &task, &told.intake, None, None));
     chat.said(&run_id, Via::Chat, &job.goal);
@@ -96,7 +99,7 @@ fn unattended_in(mut job: Job, prepared: (PathBuf, String), lines: &Lines) -> Re
         by: "browser",
         carried: Some(carried),
     };
-    browse(&job, leg, &folder, &outcome, lines)
+    browse(&job, leg, &bench, &folder, &outcome, lines)
 }
 
 /// The first of a scheduled task's sites to start on, leaving out a site that a skill the person turned on reads with no

@@ -169,6 +169,18 @@ pub enum Kind {
     /// Fetch a document (a PDF, a page that will not render) out of sight and read it as text: the
     /// text comes with the next look, below the page in view, as a page read out of sight does.
     ReadDocument { url: String },
+    /// Keep a picture of the page as a file of the chat (`work`), as evidence of what it showed: what shows now, the page from top
+    /// to end with `whole`, or the target alone. The end of `name` says the kind (`.png`, `.jpg`, or `.pdf` for the page as it
+    /// prints); an empty one is named after the page.
+    Capture {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        whole: bool,
+    },
+    /// Take the file at this address (the target link's, when one is named) with the person's sign-in, and keep it among the files
+    /// of the chat (`work`), whatever kind it is. The page in view stays as it is.
+    Download { url: String },
     /// Not sent to the browser: the model asks for the next look to be a survey of the whole page.
     Survey,
     /// Not sent to the browser: the model asks for the rest of its kept plan to run as planned.
@@ -276,7 +288,16 @@ impl Kind {
 
     /// Progress comes from the result. A Wait still expects a visible change.
     pub(crate) fn screen_independent(&self) -> bool {
-        self.out_of_sight() || matches!(self, Kind::Read | Kind::MailCode { want: super::Want::Code })
+        self.out_of_sight() || matches!(self, Kind::Read | Kind::Capture { .. } | Kind::Download { .. } | Kind::MailCode { want: super::Want::Code })
+    }
+
+    /// An action after which the page may show something else, now or in a moment: the next look waits until it is at rest
+    /// (`browse/rest.rs`). Reading the page, keeping it as a picture and what goes on out of its sight leave it as it is.
+    pub(crate) fn touches_the_page(&self) -> bool {
+        !matches!(
+            self,
+            Kind::Read | Kind::ReadPages { .. } | Kind::ReadDocument { .. } | Kind::Capture { .. } | Kind::Download { .. } | Kind::MailCode { .. } | Kind::Survey
+        )
     }
 
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the
@@ -288,10 +309,10 @@ impl Kind {
     /// Whether the browser itself shows that the action did what it was for, so that a plan which goes on after it
     /// needs no check from the model: a scroll is measured (the browser says where the page ended up, and fails if it
     /// would not move), a wait is a wait, an upload reads back what the file control holds, a choose what the control
-    /// shows. A click, typing and a key say nothing of the page: the page map or the model is asked about them. A read
-    /// is for the model to read, so a plan does not go on past it.
+    /// shows, and a picture or a file kept is on the disk. A click, typing and a key say nothing of the page: the page map or the
+    /// model is asked about them. A read is for the model to read, so a plan does not go on past it.
     pub fn proves_itself(&self) -> bool {
-        matches!(self, Kind::Scroll { .. } | Kind::Wait { .. } | Kind::Upload { .. } | Kind::Choose { .. })
+        matches!(self, Kind::Scroll { .. } | Kind::Wait { .. } | Kind::Upload { .. } | Kind::Choose { .. } | Kind::Capture { .. } | Kind::Download { .. })
     }
 
     /// Whether the proof of this kind is something the browser reads back and can fail to (`ActionResult::proved`),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::act::fill;
 
 impl Agent {
     /// Whether a checker is wired in at all: a decision model, and batches of a size. The prompt
@@ -7,10 +8,10 @@ impl Agent {
         self.decider.is_some() && self.config.chunk_actions > 0
     }
 
-    /// Whether this run's screen is checked between batches: a checker is wired in and none of
-    /// its checks has failed this run.
+    /// Whether this run's screen is checked between batches: a checker is wired in, and its checks do not rest after
+    /// one that could not be made (`Session::checker_failed`).
     pub(crate) fn checks_on(&self, s: &Session) -> bool {
-        self.checks_available() && !s.checks_off
+        self.checks_available() && !s.checker.rests(s.step)
     }
 
     /// Stores a new plan and returns the first batch to send. A batch the model put no check on
@@ -20,7 +21,7 @@ impl Agent {
         s.forget_plan();
         s.load_waits = 0;
         s.reviewed.clear();
-        s.planned = actions.len();
+        s.planned = fill::count(&actions);
         s.by_id = actions.iter().map(|a| (a.id.clone(), a.clone())).collect();
         if actions.is_empty() {
             return (actions, dropped);
@@ -35,20 +36,20 @@ impl Agent {
             // A click that commits something does not go out behind actions nobody checks: with no
             // checker there is no one to see that the typing before it went in, so the model looks
             // first and plans the click.
-            let commit_at = actions.iter().skip(1).position(|a| a.commit != Commit::None).map(|at| at + 1);
+            let commit_at = actions.iter().skip(1).position(|a| a.commit != Commit::None && a.entry.is_none()).map(|at| at + 1);
             if let Some(at) = commit_at {
-                dropped.push(format!("{} not sent: a click that commits does not go out behind actions that have no check", prompt::count(actions.len() - at, "action")));
+                dropped.push(format!("{} not sent: a click that commits does not go out behind actions that have no check", prompt::count(fill::count(&actions[at..]), "action")));
                 actions.truncate(at);
             }
-            if limit > 0 && actions.len() > limit {
-                dropped.push(format!("{} actions were not sent: only {limit} run without a check", actions.len() - limit));
-                actions.truncate(limit);
+            if limit > 0 && fill::count(&actions) > limit {
+                dropped.push(format!("{} actions were not sent: only {limit} run without a check", fill::count(&actions) - limit));
+                actions.truncate(fill::end_of(&actions, limit));
             }
             if commit_at.is_some() {
                 s.notes.push(format!(
                     "You planned {} actions: {} ran. The click that commits did not: it does not go out behind actions nobody checked, so look at the screen and plan it again.",
                     s.planned,
-                    actions.len()
+                    fill::count(&actions)
                 ));
             }
             s.plan_fresh = true;
@@ -79,7 +80,7 @@ impl Agent {
             let bound = match s.page.clone() {
                 Some(page) if fresh => anchor::bind_exact(&mut first.actions, &page, &s.viewport),
                 Some(page) => anchor::bind(&mut first.actions, &page, &s.viewport),
-                None => match first.actions.iter().position(|action| action.deferred) {
+                None => match first.actions.iter().position(|action| action.deferred && action.entry.is_none()) {
                     Some(at) => Err(anchor::Unbound { at, why: "the look carried no page map to find the control on".to_string(), code: anchor::UnboundCode::NoMap, subject: String::new(), waits: false }),
                     None => Ok(()),
                 },
@@ -118,17 +119,18 @@ impl Agent {
         for (i, action) in first.actions.iter_mut().enumerate() {
             // The browser stops a batch when the page changes its structure under an action, so that
             // the ones after it are found again, not run on controls that were redrawn: only where
-            // there is a map to find them on.
-            action.hold_on_change = i > 0 && anchored;
-            // A click that commits is given time to start its work before the page is waited for.
-            action.commits = action.commit != Commit::None;
+            // there is a map to find them on. A fill finds its controls on the page as it is.
+            action.hold_on_change = i > 0 && anchored && action.entry.is_none();
+            // A click that commits is given time to start its work before the page is waited for; a box ticked in a
+            // fill that agrees to something sends nothing.
+            action.commits = action.commit != Commit::None && action.entry.is_none();
             // Keys go out as the hand's platform presses them (`keys`).
             if let Kind::Key { keys } = &mut action.kind {
                 *keys = crate::act::keys::for_hand(keys);
             }
             s.by_id.insert(action.id.clone(), action.clone());
         }
-        s.sent += first.actions.len();
+        s.sent += fill::count(&first.actions);
         s.parts += 1;
         if let Some(why) = &unbound {
             s.notes.push(format!("You planned {} actions: {} ran. {why}, so the rest of your plan did not run. Look at the page and plan it again.", s.planned, s.sent));
@@ -161,7 +163,7 @@ impl Agent {
         // check on cost a whole look of the driving model, and the rest of its plan was lost.
         if !rest.is_empty() && first.expect.is_empty() && !first.go_on && action::batch_proves_itself(&first.actions) {
             first.go_on = true;
-            s.proof_needed = first.actions.iter().any(|a| a.kind.needs_proof());
+            s.proof_needed = first.actions.iter().any(Action::needs_proof);
         }
         // A batch the plan goes on after, with no check in between (it was cut before a click that waits
         // for a control), leaves the rest of the plan for the next look.
@@ -170,7 +172,7 @@ impl Agent {
             s.resumed_unchecked = true;
         }
         if !rest.is_empty() && first.expect.is_empty() && !first.go_on {
-            let skipped: usize = rest.iter().map(|batch| batch.actions.len()).sum();
+            let skipped: usize = rest.iter().map(|batch| fill::count(&batch.actions)).sum();
             dropped.push(format!("{skipped} planned actions were not sent: the batch before them had no check, so the model looks first"));
             s.notes.push(format!(
                 "You planned {} actions: {} ran. The rest did not run because the actions before them had no check; look at the screen and plan again.",
@@ -209,7 +211,7 @@ impl Agent {
     /// Keeps the rest of the plan for the model to resume or replace, and tells it what is kept.
     pub(crate) fn suspend(&self, s: &mut Session, reason: &str) {
         s.verify.clear();
-        let kept: Vec<String> = s.plan.iter().flat_map(|batch| batch.actions.iter()).map(|action| format!("{} {}", action.id, memory::describe(action))).collect();
+        let kept: Vec<String> = s.plan.iter().flat_map(|batch| fill::phrases(&batch.actions, |action| format!("{} {}", action.id, memory::describe(action)))).collect();
         if kept.is_empty() {
             s.notes.push(format!("You planned {} actions: all ran. {reason}", s.planned));
             return;
@@ -233,7 +235,7 @@ impl Agent {
         }
         let decider = self.decider_for(s)?;
         let expect = s.verify.clone();
-        let failed = failed_results(&obs.results);
+        let failed = failed_results(s, &obs.results);
         if !failed.is_empty() {
             self.abandon(s, &format!("The last actions failed: {failed}."));
             return None;
@@ -276,8 +278,8 @@ impl Agent {
             let (verdict, verdicts, seen) = match looked {
                 Ok(looked) => looked,
                 Err(err) => {
-                    // A checker that fails is not worth asking again this run; the model looks instead.
-                    s.checks_off = true;
+                    // A checker that fails is not worth asking again at once: its checks rest, and the model looks instead.
+                    s.checker_failed();
                     s.last_check = Some(CheckTrace { expect, outcome: Outcome::Look(String::new()).name().to_string(), error: err.to_string(), ..Default::default() });
                     self.log_event(s, "checkpoint", serde_json::json!({"outcome": "model", "reason": "the checker could not be asked", "error": err.to_string()}));
                     self.abandon(s, "The screen could not be checked, so the rest of your plan did not run.");
@@ -285,6 +287,7 @@ impl Agent {
                 }
             };
             pictured = seen;
+            s.checker.answered();
             s.usage.add(verdicts.usage);
             let outcome = judge(verdict, &self.config.checkpoint, s.load_waits);
             s.last_check = Some(CheckTrace {

@@ -89,6 +89,16 @@ pub fn bind_exact(actions: &mut [Action], page: &PageMap, viewport: &Viewport) -
 fn bind_on(actions: &mut [Action], page: &PageMap, viewport: &Viewport, exact: bool) -> Result<(), Unbound> {
     let identities = page.identities();
     for (at, action) in actions.iter_mut().enumerate() {
+        // The browser finds the control of a fill's entry when its turn comes, on the page as the entries before it left it, and
+        // says of each that it cannot find: here it is pointed at where its control is now, and refuses nothing.
+        if action.entry.is_some() {
+            if let Some(target) = &action.target
+                && let Found::At(found) = refind(page, &identities, target, exact)
+            {
+                aim(action, &page.nodes[found], &identities[found], viewport);
+            }
+            continue;
+        }
         if action.deferred {
             // A click named by words is bound on the look right before it runs, never ahead of the
             // actions before it in the batch: what they do may bring the control (a list the click
@@ -133,7 +143,8 @@ pub fn drop_flips(actions: &mut Vec<Action>, page: &PageMap) -> Vec<String> {
     let mut dropped = Vec::new();
     actions.retain(|action| {
         let (Some(target), Kind::Click { .. }) = (&action.target, &action.kind) else { return true };
-        if !TOGGLES.contains(&target.role.as_str()) {
+        // An entry of a fill sets a box to a state, and leaves one that has it.
+        if action.entry.is_some() || !TOGGLES.contains(&target.role.as_str()) {
             return true;
         }
         // The check names the box the click is on: another is not this one's word.
@@ -249,20 +260,52 @@ pub fn find_by_label(page: &PageMap, label: &str, exact_only: bool, within: &str
         0 if part.is_empty() => Err(format!("no control on the page is named {label:?}")),
         0 => Err(format!("no control named {label:?} is in {:?} on the page", within.trim())),
         1 => Ok(fits[0]),
-        _ => {
-            let identities = page.identities();
-            let list = fits
-                .iter()
-                .take(4)
-                .map(|at| {
-                    let node = &page.nodes[*at];
-                    if identities[*at].section.is_empty() { format!("[{}] {} {:?}", node.id, node.role, node.name) } else { format!("[{}] {} {:?} in {:?}", node.id, node.role, node.name, identities[*at].section) }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            Err(format!("{label:?} is the name of {} controls: {list}", fits.len()))
-        }
+        count => Err(format!("{label:?} is the name of {count} controls: {}", listed(page, &page.identities(), &fits))),
     }
+}
+
+/// The roles of what a form is filled in by, which a label is most often that of.
+const FIELD_ROLES: &[&str] = &["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio", "radiogroup"];
+
+/// The one control that a label names for a value it is to hold: a field of that name, before any other control that has it
+/// (a button beside a field is often called what the field is), and else the one field whose label begins with the words or
+/// is their beginning, since a page's own label goes on ("Email" for "Email (required)").
+pub(crate) fn find_field(page: &PageMap, label: &str, within: &str) -> Result<usize, String> {
+    let (words, part) = (action::label_words(label), action::label_words(within));
+    if words.is_empty() {
+        return Err("it names no control".to_string());
+    }
+    let identities = page.identities();
+    let in_part = |at: usize| part.is_empty() || format!(" {} ", action::label_words(&identities[at].section)).contains(&format!(" {part} "));
+    let named = |field: bool, fits: &dyn Fn(&str) -> bool| -> Vec<usize> {
+        (0..page.nodes.len()).filter(|at| {
+            let node = &page.nodes[*at];
+            FIELD_ROLES.contains(&node.role.as_str()) == field && (field || node.is_control() && node.role != "option") && in_part(*at) && fits(&node.name)
+        }).collect()
+    };
+    let whole = |name: &str| action::label_words(name) == words;
+    let mut fits = named(true, &whole);
+    if fits.is_empty() {
+        fits = named(false, &whole);
+    }
+    if fits.is_empty() {
+        fits = named(true, &|name| action::labels_agree(label, name));
+    }
+    match fits.len() {
+        0 if part.is_empty() => Err(format!("no control on the page is named {label:?}")),
+        0 => Err(format!("no control named {label:?} is in {:?} on the page", within.trim())),
+        1 => Ok(fits[0]),
+        count => Err(format!("{label:?} is the name of {count} controls: {}", listed(page, &identities, &fits))),
+    }
+}
+
+/// The first few of these nodes, each as the model can name it: its number, and the part of the page it is in.
+fn listed(page: &PageMap, identities: &[Identity], fits: &[usize]) -> String {
+    let named = |at: &usize| {
+        let node = &page.nodes[*at];
+        if identities[*at].section.is_empty() { format!("[{}] {} {:?}", node.id, node.role, node.name) } else { format!("[{}] {} {:?} in {:?}", node.id, node.role, node.name, identities[*at].section) }
+    };
+    fits.iter().take(4).map(named).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ mod look;
 pub mod markdown;
 mod pace;
 mod port;
+mod rest;
 mod tab;
 #[cfg(test)]
 mod tests;
@@ -19,5 +20,5 @@ pub use pace::{Hand, Pace};
 pub type Diagnostics = std::sync::Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 mod skill;
 pub use skill::{ResearchWrite, SkillRequest};
-pub use port::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, SitePage, modifiers};
+pub use port::{Asked, ChildFrame, Download, Fetched, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage, modifiers};
 pub use tab::{Judge, Preview, Previews, Tab};

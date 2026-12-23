@@ -5,8 +5,10 @@
 //! (docs/agent-core.md H3.4 in the app).
 
 mod act;
+mod downloads;
 mod dropdown;
 mod handed;
+mod keep;
 mod research;
 mod session;
 #[cfg(test)]
@@ -69,10 +71,18 @@ pub struct Tab {
     view: &'static str,
     /// What the run was handed of the person's vault: the files it may upload.
     vault: RunVault,
+    /// The files of the chat, which it may upload too, and where what a page gives is kept.
+    files: Option<crate::work::Workspace>,
+    /// The downloads that are told, or that the page had before the run (`downloads.rs`).
+    downloads: downloads::Known,
     /// The words of the private notes the run was handed, typed by key.
     secrets: Secrets,
+    /// Where the page showed one of them at the last look.
+    shown_private: Vec<crate::secrets::PageBox>,
     /// Whether the page's file pickers are held back.
     holding: bool,
+    /// The run has filled in a form and left its last field: a key that comes next is for that field (`act/fill.rs`).
+    filled: bool,
     /// The person chose Read only: actions that would change a page are not run.
     read_only: bool,
     /// A scheduled task's run is held to a gate: what it may do alone, and what waits for the owner.
@@ -101,8 +111,12 @@ impl Tab {
             diagnostics: None,
             view: "unspecified",
             vault: RunVault::default(),
+            files: None,
+            downloads: downloads::Known::default(),
             secrets: Secrets::default(),
+            shown_private: Vec::new(),
             holding: false,
+            filled: false,
             read_only: false,
             judge: None,
             previews: None,
@@ -250,8 +264,17 @@ impl RunBrowser for Tab {
         true
     }
 
+    fn work_with(&mut self, files: crate::work::Workspace) {
+        self.files = Some(files);
+        self.know_downloads();
+    }
+
     fn tell(&self, told: Told) {
         self.teller.tell(told);
+    }
+
+    fn tell_through(&mut self, teller: Teller) {
+        self.teller = teller;
     }
 
     fn check(&self) -> Result<(), String> {

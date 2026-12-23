@@ -204,7 +204,7 @@ fn a_step_that_both_models_fail_ends_with_both_errors_and_asks_each_model_once()
     let id = agent.start(Task::new("fill the form"), Profile::default());
     match agent.step(&id, look()) {
         Err(StepError::Model(error)) => {
-            assert!(error.message.contains("the stronger model that took over failed too"), "{}", error.message);
+            assert!(error.message.contains("; the stronger model failed too: read model response"), "{}", error.message);
             assert_eq!(error.kind, ErrorKind::Transport, "the driving model's own kind is kept");
         }
         other => panic!("expected the model error, got {other:?}"),
@@ -213,6 +213,74 @@ fn a_step_that_both_models_fail_ends_with_both_errors_and_asks_each_model_once()
     assert_eq!((driving_asked.load(std::sync::atomic::Ordering::SeqCst), stronger_asked.load(std::sync::atomic::Ordering::SeqCst)), (1, 1));
     // The step after it starts with the driving model, as every step does: the stronger model is not left to go first.
     assert!(!agent.session(&id).unwrap().lock().unwrap().escalate_next);
+}
+
+/// A model that fails its first `down` calls and answers `reply` after them, and counts how often it was asked.
+struct Down {
+    down: usize,
+    reply: &'static str,
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Model for Down {
+    fn complete(&self, _request: ModelRequest) -> Result<ModelResponse, Error> {
+        if self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < self.down {
+            return Err(Error::new(ErrorKind::Server, "overloaded"));
+        }
+        Ok(ModelResponse { content: self.reply.to_string(), ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "down"
+    }
+}
+
+const WAIT: &str = r#"{"status":"working","message":"Waiting.","actions":[{"kind":"wait","ms":100}]}"#;
+
+/// The stand-in takes a step the driving model failed, and not the stronger model, which is kept for a step the run is stuck at. A
+/// driving model that fails again and again is not waited for at every step, and one that answers again drives the run again.
+#[test]
+fn a_driving_model_that_keeps_failing_rests_while_another_stands_in_and_drives_again_once_it_answers() {
+    let asked: Vec<std::sync::Arc<std::sync::atomic::AtomicUsize>> = (0..3).map(|_| Default::default()).collect();
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Down { down: 3, reply: WAIT, asked: asked[0].clone() }))
+        .with_stand_in(Box::new(Planning(WAIT, asked[1].clone())))
+        .with_escalation(Box::new(Planning(WAIT, asked[2].clone())));
+    let id = agent.start(Task::new("fill the form"), Profile::default());
+    let count = |at: usize| asked[at].load(std::sync::atomic::Ordering::SeqCst);
+    let mut seen = Vec::new();
+    for _ in 0..9 {
+        assert_eq!(agent.step(&id, look()).unwrap().status, Status::Working);
+        seen.push((count(0), count(1)));
+    }
+    // It fails steps 1 and 2, rests step 3, fails step 4 and rests to step 7; it answers step 8, and step 9 is its own again.
+    assert_eq!(seen, [(1, 1), (2, 2), (2, 3), (3, 4), (3, 5), (3, 6), (3, 7), (4, 7), (5, 7)]);
+    assert_eq!(count(2), 0, "the stronger model is for a step the run is stuck at");
+}
+
+#[test]
+fn a_step_every_model_failed_says_how_each_did_and_the_last_word_is_asked_of_the_one_that_answers() {
+    let asked: Vec<std::sync::Arc<std::sync::atomic::AtomicUsize>> = (0..3).map(|_| Default::default()).collect();
+    let count = |at: usize| asked[at].load(std::sync::atomic::Ordering::SeqCst);
+    let agent = Agent::new(Config::default(), Box::new(Silent(asked[0].clone())))
+        .with_escalation(Box::new(Down { down: 9, reply: WAIT, asked: asked[1].clone() }))
+        .with_stand_in(Box::new(Fixed("not an answer")));
+    let id = agent.start(Task::new("fill the form"), Profile::default());
+    agent.session(&id).unwrap().lock().unwrap().escalate_next = true;
+    match agent.step(&id, look()) {
+        Err(StepError::Model(error)) => {
+            assert!(error.timed_out(), "the driving model's own failure comes first: {}", error.message);
+            assert!(error.message.contains("; the stronger model failed too: overloaded; the stand-in model failed too: "), "{}", error.message);
+        }
+        other => panic!("expected the model error, got {other:?}"),
+    }
+    assert_eq!((count(0), count(1)), (1, 1));
+    // A run that ends while its driving model is down still has its last word, from the model that stands in.
+    let last = r#"{"status":"done","message":"Ended.","answer":"Two of the three are set.","actions":[]}"#;
+    let agent = Agent::new(Config::default(), Box::new(Silent(asked[0].clone()))).with_stand_in(Box::new(Fixed(last)));
+    let mut task = Task::new("fill the form");
+    task.persistence.max_steps = 0;
+    let id = agent.start(task, Profile::default());
+    let ended = agent.step(&id, look()).unwrap();
+    assert_eq!((ended.status, ended.answer.as_deref()), (Status::Stuck, Some("Two of the three are set.")));
 }
 
 #[test]

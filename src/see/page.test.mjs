@@ -45,6 +45,40 @@ test('a link covered by another control has a destination but no click point', (
     assert(exposedEdge.y >= headerBottom && exposedEdge.y < 70);
 });
 
+test('a control says it is disabled where a click cannot do anything, also when the pointer goes through it', () => {
+    let reached = true, marks = [];
+    const document = {activeElement: null, elementFromPoint: () => reached ? button : {}};
+    const window = {document};
+    document.defaultView = window;
+    const button = {
+        ownerDocument: document, isConnected: true, nodeType: 1, localName: 'button', type: 'submit', innerText: 'Send',
+        getRootNode: () => document,
+        getBoundingClientRect: () => ({x: 20, y: 10, width: 160, height: 60}),
+        getAttribute: () => null, hasAttribute: () => false,
+        matches: asked => marks.some(mark => asked.split(',').includes(mark)),
+        contains: node => node === button,
+    };
+    const inspect = runInNewContext(`(${script})`, {
+        document, window, innerWidth: 600, innerHeight: 300, Node: {ELEMENT_NODE: 1}, sidNodes: [null, button],
+    });
+    const told = () => {
+        const {x, covered, disabled} = inspect('target', [1, true]);
+        return {point: x !== undefined, covered: !!covered, disabled: !!disabled};
+    };
+    assert.deepEqual(told(), {point: true, covered: false, disabled: false});
+    marks = [':disabled'];
+    assert.deepEqual(told(), {point: true, covered: false, disabled: true});
+    reached = false;
+    assert.deepEqual(told(), {point: false, covered: true, disabled: true});
+    marks = ['[aria-disabled=true]'];
+    assert.deepEqual(told(), {point: false, covered: true, disabled: true});
+    reached = true;
+    assert.deepEqual(told(), {point: true, covered: false, disabled: false}, 'the page may answer a click on one only marked as disabled');
+    marks = [];
+    reached = false;
+    assert.deepEqual(told(), {point: false, covered: true, disabled: false});
+});
+
 test('paste replaces only the identified, focused field and verifies its value', async () => {
     let selected = false;
     const editor = {
@@ -191,6 +225,62 @@ test('a paste that finds words selects them where the page holds them and is che
     assert.match(twice.error, /on the page 3 times/);
 });
 
+test('a paste finds words in the editors of frames and shadow roots, and selects them in their own document', async () => {
+    const made = (selectors, extra = {}) => ({querySelectorAll: selector => selectors[selector] || [], ...extra});
+    // A field in a shadow root of the page, and a frame whose body is the editor.
+    const field = {
+        localName: 'textarea', type: 'textarea', value: 'Dear Ann, see you', parentElement: null,
+        focus() { document.activeElement = field; }, setSelectionRange(...range) { field.range = range; },
+        dispatchEvent(event) {
+            const [start, end] = field.range;
+            field.value = field.value.slice(0, start) + event.clipboardData.data.get('text/plain') + field.value.slice(end);
+            return false;
+        },
+    };
+    const text = {data: 'Best wishes'};
+    let selected = null;
+    const inner = made({}, {
+        activeElement: null,
+        createTreeWalker: () => { const nodes = [text]; return {nextNode: () => nodes.shift() || null}; },
+        createRange: () => ({
+            setStart(node, at) { this.node = node; this.start = at; }, setEnd(_node, at) { this.end = at; },
+        }),
+        getSelection: () => ({removeAllRanges() {}, addRange(range) { selected = [range.node, range.start, range.end]; }}),
+        // The page lets the paste be, and the browser's own command puts the text where the selection is.
+        execCommand(_command, _show, value) {
+            const [node, start, end] = selected;
+            node.data = node.data.slice(0, start) + value + node.data.slice(end);
+        },
+    });
+    const body = {
+        localName: 'body', isContentEditable: true, parentElement: null, ownerDocument: inner, innerText: '',
+        querySelectorAll: () => [], closest: () => null, dispatchEvent: () => true,
+        focus() { document.activeElement = frame; inner.activeElement = body; },
+    };
+    Object.defineProperty(body, 'innerText', {get: () => text.data});
+    inner.body = body;
+    inner.querySelectorAll = selector => selector === '[contenteditable]' ? [body] : [];
+    const frame = {localName: 'iframe', contentDocument: inner};
+    const host = {localName: 'app-form', shadowRoot: made({'input, textarea': [field]})};
+    const document = made({'*': [host, frame]}, {activeElement: null, getSelection: () => null});
+    field.ownerDocument = document;
+    const paste = runInNewContext(`(${script})`, {
+        document, window: {document}, NodeFilter: {SHOW_TEXT: 4},
+        DataTransfer: class {
+            data = new Map();
+            setData(type, value) { this.data.set(type, value); }
+        },
+        ClipboardEvent: class { constructor(_, options) { Object.assign(this, options); } },
+        setTimeout: fn => fn(),
+    });
+    const greeted = await paste('paste', {find: 'Ann', text: 'Bo', pieces: ['Bo']});
+    assert.equal(greeted.ok, true, greeted.error);
+    assert.equal(field.value, 'Dear Bo, see you');
+    const signed = await paste('paste', {find: 'Best wishes', text: 'Yours', pieces: ['Yours']});
+    assert.equal(signed.ok, true, signed.error);
+    assert.equal(text.data, 'Yours');
+});
+
 test('the focused field is measured where it is on the screen, for a private value typed into it to be painted over', () => {
     const document = {title: 'Pay', readyState: 'complete', body: {}, scrollingElement: {scrollWidth: 600, scrollHeight: 1200}};
     const window = {document};
@@ -213,4 +303,31 @@ test('the focused field is measured where it is on the screen, for a private val
     assert.equal(measured.editable, true);
     document.activeElement = null;
     assert.equal(inspect('measure').focusBox, null);
+});
+
+test('the box of a node is where it is on the screen, in view or not, and none for one that left the page', () => {
+    const document = {};
+    const window = {document};
+    document.defaultView = window;
+    const inner = {defaultView: {frameElement: {
+        clientLeft: 2, clientTop: 3, ownerDocument: document, getBoundingClientRect: () => ({x: 100, y: 900}),
+    }}};
+    const at = (ownerDocument, x, y) => ({
+        ownerDocument, nodeType: 1, isConnected: true, getBoundingClientRect: () => ({x, y, width: 50, height: 20}),
+    });
+    // A text has no box: a range over it does.
+    const text = {nodeType: 3, isConnected: true, ownerDocument: document};
+    document.createRange = () => ({
+        selectNodeContents(node) { this.startContainer = node; },
+        getBoundingClientRect: () => ({x: 7, y: 8, width: 90, height: 16}),
+    });
+    const nodes = [null, at(document, 10, 1400), at(inner, 10, 20), {...at(document, 0, 0), isConnected: false}, text];
+    const inspect = runInNewContext(`(${script})`, {
+        document, window, innerWidth: 600, innerHeight: 300, sidNodes: nodes, Node: {ELEMENT_NODE: 1},
+    });
+    assert.deepEqual({...inspect('box', 1)}, {x: 10, y: 1400, w: 50, h: 20});
+    assert.deepEqual({...inspect('box', 2)}, {x: 112, y: 923, w: 50, h: 20});
+    assert.equal(inspect('box', 3), null);
+    assert.deepEqual({...inspect('box', 4)}, {x: 7, y: 8, w: 90, h: 16});
+    assert.equal(inspect('box', 9), null);
 });

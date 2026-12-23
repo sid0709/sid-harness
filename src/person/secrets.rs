@@ -13,7 +13,7 @@ mod paint;
 mod painted;
 mod spellings;
 
-pub use paint::PageBox;
+pub use paint::{PageBox, cover};
 
 use serde_json::Value;
 use zeroize::Zeroizing;
@@ -103,6 +103,13 @@ impl Secrets {
         }
     }
 
+    /// Where a value was typed on the page at `url`.
+    pub fn typed_on(&self, url: &str) -> Vec<PageBox> {
+        let url = without_fragment(url);
+        let typed = self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        typed.iter().filter(|(page, _)| page == url).map(|(_, place)| *place).collect()
+    }
+
     /// Takes every value out of everything a look says in words: the page map, the focused field, the notes, the
     /// results of the actions. Pictures (data URLs) are left as they are; the boxes that show a value are given back,
     /// for `paint` to fill once the person's own view of the tab has the picture as it is.
@@ -148,9 +155,7 @@ impl Secrets {
         {
             boxes.push(PageBox { x, y, w, h });
         }
-        let url = without_fragment(&observation.url);
-        let typed = self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        boxes.extend(typed.iter().filter(|(page, _)| page == url).map(|(_, place)| *place));
+        boxes.extend(self.typed_on(&observation.url));
         boxes
     }
 

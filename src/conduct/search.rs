@@ -13,6 +13,8 @@ use crate::{
     lookup::{self, Online},
     mission::{DraftNote, Teller, Told},
     openrouter::OpenRouter,
+    route::Routing,
+    work::{WorkFile, own_words},
 };
 
 // Where a run starts and which pages are its task's (`sites`), named where the conductor names the search.
@@ -24,6 +26,12 @@ pub const SEARCH_WAIT: Duration = Duration::from_secs(8);
 pub const DRAFT_WAIT: Duration = Duration::from_secs(8);
 /// The least time between two showings of the answer as it is written.
 const STREAM_EVERY: Duration = Duration::from_millis(100);
+
+/// What the search is asked for a request the router lets it see: the person's words. Files handed over with none are said by
+/// their names, which are the person's own and go to no search.
+pub(super) fn words<'a>(routing: &Routing, goal: &'a str, attached: &[WorkFile]) -> Option<&'a str> {
+    routing.may_search().then(|| own_words(goal, attached)).filter(|words| !words.is_empty())
+}
 
 /// Asks the search on a thread of its own, and shows the person the draft as it is written.
 /// `writer` writes again an answer that leaves out some of what its lines say.

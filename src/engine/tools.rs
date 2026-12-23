@@ -5,6 +5,7 @@ use crate::resource::{ResourceEvent, ResourceKind, ResourceStatus};
 use crate::run::{Agent, Question, Status, Step, StepError};
 use crate::session::Session;
 
+mod arguments;
 mod catalog;
 pub mod clock;
 pub(crate) mod health;
@@ -57,6 +58,11 @@ pub trait ToolPort {
     /// Whether the tool changes something in the person's data (creates, adds, edits). Only such a tool is offered to be allowed for the
     /// whole task, once, at the start (`Agent::offer_tool_grant`): a call of any other is asked about, or authorized, as before.
     fn writes(&self, _: &Tool) -> bool {
+        false
+    }
+
+    /// Whether this call changes what the other calls of the run's tools read: the same call made again after it may answer otherwise.
+    fn changes(&self, _: &Tool, _: &Value) -> bool {
         false
     }
 
@@ -120,9 +126,8 @@ impl Session {
             .find(|tool| tool.id == choice.id)
             .cloned();
         let arguments = (choice.arguments_json.len() <= MAX_ARGUMENT_BYTES)
-            .then(|| serde_json::from_str::<Value>(&choice.arguments_json).ok())
-            .flatten()
-            .filter(Value::is_object);
+            .then(|| arguments::object(&choice.arguments_json))
+            .flatten();
         let (Some(tool), Some(arguments)) = (tool, arguments) else {
             self.notes.push(
                 "Tool request rejected. Pick a catalog ID and supply a JSON object of arguments."
@@ -353,6 +358,7 @@ impl Agent {
         drop(guard);
         observe(&started);
 
+        let changes = port.changes(&tool, &pending.arguments);
         let result = match pending.refused {
             Some(reason) => Err(reason),
             None => port.call(&tool, pending.arguments),
@@ -374,6 +380,9 @@ impl Agent {
             // A tool that failed is no way in: the site's own pages are, so the run is not held back from them.
             guard.tool_nudged.extend(tool.reaches.iter().cloned());
         }
+        if status == ResourceStatus::Succeeded {
+            guard.keep_tool_answer(&tool.title, &text);
+        }
         guard.tool_fresh.push(format!("{} {label}: {text}", tool.title));
         guard.tool_evidence.push(format!("{} {label}: {text}", tool.title));
         let over = guard.tool_evidence.len().saturating_sub(MAX_EVIDENCE);
@@ -390,6 +399,9 @@ impl Agent {
             guard.notes.push(advice);
         } else {
             guard.tool_health.answered(&tool.id);
+            if changes {
+                guard.tool_seen.clear();
+            }
         }
         if status == ResourceStatus::Succeeded
             && let Some(stage) = guard.milestones.now()
@@ -451,5 +463,7 @@ mod batch_tests;
 mod grant_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod source_tests;
 #[cfg(test)]
 mod tests;

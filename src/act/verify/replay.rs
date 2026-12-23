@@ -116,7 +116,7 @@ impl Agent {
         let second = s.task.hybrid();
         let started = std::time::SystemTime::now();
         let handle = std::thread::spawn(move || ask_screen(decider.as_ref(), &thresholds, &screenshot, map.as_deref(), &evidence, &words, second, 0));
-        s.pending_check = Some(PendingCheck { expect: expect.to_string(), started, handle });
+        s.pending_check = Some(PendingCheck { expect: expect.to_string(), started, handle, past_click: false });
         Some(Outcome::Continue)
     }
 
@@ -125,20 +125,21 @@ impl Agent {
     /// that the batch after it ran before the answer came; a check that could not be made does the same. A check that could not
     /// tell holds nothing back: the next batch is checked on its own, with its own wait.
     pub(crate) fn settle_check(&self, s: &mut Session) {
-        let Some(PendingCheck { expect, started, handle }) = s.pending_check.take() else { return };
+        let Some(PendingCheck { expect, started, handle, past_click }) = s.pending_check.take() else { return };
         let looked = handle.join().unwrap_or_else(|_| Err(Error::new(ErrorKind::Server, "the check stopped")));
         s.pending_calls.push(ModelCall::decision(&format!("expected: {expect}"), looked.as_ref().map(|(_, verdicts, _)| verdicts), started));
         let (verdict, verdicts, pictured) = match looked {
             Ok(looked) => looked,
             Err(err) => {
-                // A checker that fails is not worth asking again this run.
-                s.checks_off = true;
+                // A checker that fails is not worth asking again at once.
+                s.checker_failed();
                 s.last_check = Some(CheckTrace { expect, outcome: Outcome::Look(String::new()).name().to_string(), error: err.to_string(), ..Default::default() });
                 self.log_event(s, "checkpoint", serde_json::json!({"outcome": "model", "reason": "the checker could not be asked", "deferred": true, "error": err.to_string()}));
                 self.abandon(s, "The screen could not be checked, so the rest of your plan did not run.");
                 return;
             }
         };
+        s.checker.answered();
         s.usage.add(verdicts.usage);
         let outcome = judge(verdict, &self.config.checkpoint, 0);
         s.last_check = Some(CheckTrace {
@@ -168,6 +169,7 @@ impl Agent {
             }),
         );
         match outcome {
+            Outcome::Continue if past_click => s.page_took_pressed(),
             Outcome::Continue | Outcome::Wait => {}
             Outcome::Look(reason) => self.abandon(
                 s,
@@ -189,7 +191,7 @@ impl Agent {
             return;
         }
         let ids: std::collections::BTreeSet<&str> = actions.iter().map(|action| action.id.as_str()).collect();
-        s.sent = s.sent.saturating_sub(actions.len());
+        s.sent = s.sent.saturating_sub(crate::act::fill::count(&actions));
         s.parts = s.parts.saturating_sub(1);
         s.sent_actions.retain(|sent| !ids.contains(sent.id.as_str()));
         // The batch was cut before a click that waits for a control, or it was not: the plan goes on
@@ -212,7 +214,7 @@ impl Agent {
             return None;
         }
         s.continuation = false;
-        let failed = failed_results(&obs.results);
+        let failed = failed_results(s, &obs.results);
         if !failed.is_empty() {
             self.abandon(s, &format!("The last actions failed: {failed}."));
             return None;

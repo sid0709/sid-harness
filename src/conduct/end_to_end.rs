@@ -2,13 +2,17 @@
 //! app): the router picks a route, the request is read into its sheet, the run works on a page, and the answer, what
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
+mod files;
 mod missions;
+mod programs;
+mod side_by_side;
 
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::AtomicBool,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender},
     },
     time::Duration,
@@ -33,6 +37,7 @@ use crate::{
     profile::Profile,
     task::Mode,
     testing::{Chooses, Replying, Sure},
+    work::Workspace,
 };
 
 const SHEET: &str = r#"{"start_url":"https://library.example/hours","done_when":"the opening hours are read","approach":[],"watch_out":[],"allow":{},"relentless":false,"show_screen":false,"summary":"Find the town library's opening hours"}"#;
@@ -43,11 +48,42 @@ const DONE: &str = r#"{"status":"done","message":"Found it.","answer":"The libra
 
 /// The models of a run that is told what to say: the router picks `route`, the request is read into `SHEET`, a
 /// conversation is answered with `reply`, and the page is driven by `step`. Every other decision is no.
-struct Scripted {
+pub(super) struct Scripted {
     route: &'static str,
     reply: &'static str,
     step: &'static str,
     asked: Arc<Mutex<Vec<String>>>,
+    /// What the page is driven by before `step`, a reply each, and what each step showed the model that drives it, with the
+    /// instructions before it, which hold the request.
+    before: Arc<Mutex<VecDeque<String>>>,
+    shown: Arc<Mutex<Vec<String>>>,
+    instructions: Arc<Mutex<Vec<String>>>,
+}
+
+impl Scripted {
+    pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
+        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default() }
+    }
+}
+
+/// The model that drives a page by the replies it is given, and keeps what it was shown.
+struct Driving {
+    before: Arc<Mutex<VecDeque<String>>>,
+    then: &'static str,
+    shown: Arc<Mutex<Vec<String>>>,
+    instructions: Arc<Mutex<Vec<String>>>,
+}
+
+impl Model for Driving {
+    fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
+        self.shown.lock().unwrap().push(request.messages.last().map(|message| message.text.clone()).unwrap_or_default());
+        self.instructions.lock().unwrap().push(request.messages.first().map(|message| message.text.clone()).unwrap_or_default());
+        let content = self.before.lock().unwrap().pop_front().unwrap_or_else(|| self.then.to_owned());
+        Ok(crate::ports::ModelResponse { content, ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "driving"
+    }
 }
 
 impl Clients for Scripted {
@@ -56,7 +92,7 @@ impl Clients for Scripted {
         Box::new(ByPrompt { name: model.to_owned(), reply: self.reply })
     }
     fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
-        Replying::new(self.step).0
+        Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone(), instructions: self.instructions.clone() })
     }
     fn summarizer(&self, model: &str, _timeout: Duration) -> Box<dyn Model + Send + Sync> {
         Replying::new(model).0
@@ -120,10 +156,18 @@ impl Decider for Keeps {
 
 /// What the scripted platform saw: the pages it opened and what the run told the person.
 #[derive(Clone, Default)]
-struct Seen {
+pub(super) struct Seen {
     opened: Arc<Mutex<Vec<String>>>,
-    told: Arc<Mutex<Vec<Told>>>,
+    pub(super) told: Arc<Mutex<Vec<Told>>>,
+    /// What the person does when the run at work tells them something.
+    hears: Arc<Mutex<Option<Hears>>>,
+    /// The stop of the run, which the browser hears.
+    stopped: Arc<AtomicBool>,
+    /// Where the files are that the browser was given to work with.
+    files: Arc<Mutex<Option<PathBuf>>>,
 }
+
+type Hears = Box<dyn FnMut(&Told) + Send>;
 
 /// A platform whose page in view is none, whose browser shows one page of the library, and whose tools are none.
 struct Platform(Seen);
@@ -163,10 +207,16 @@ impl Browser for Page {
 
 impl RunBrowser for Page {
     fn tell(&self, told: Told) {
+        if let Some(hears) = &mut *self.seen.hears.lock().unwrap() {
+            hears(&told);
+        }
         self.seen.told.lock().unwrap().push(told);
     }
+    fn work_with(&mut self, files: Workspace) {
+        *self.seen.files.lock().unwrap() = Some(files.folder().to_owned());
+    }
     fn check(&self) -> Result<(), String> {
-        Ok(())
+        if self.seen.stopped.load(Ordering::Acquire) { Err("Stopped.".into()) } else { Ok(()) }
     }
     fn wait(&self, _duration: Duration) -> Result<(), String> {
         Ok(())
@@ -211,7 +261,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// A job and its lines on the scripted platform, and what it saw.
-fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender<RunCommand>, PathBuf) {
+pub(super) fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender<RunCommand>, PathBuf) {
     let seen = Seen::default();
     let runs = scratch(name);
     let (tools, catalog) = Toolbox::new(None, Box::new(Nothing));
@@ -245,7 +295,7 @@ fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender
     let lines = Lines {
         teller: Teller::new(move |said| told.lock().unwrap().push(said)),
         commands: heard,
-        cancelled: Arc::new(AtomicBool::new(false)),
+        cancelled: seen.stopped.clone(),
         host: Box::new(Platform(seen.clone())),
         on_call: None,
     };
@@ -258,7 +308,7 @@ fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
     let asked = Arc::new(Mutex::new(Vec::new()));
     // With nothing in the vault to read, the model's words are the answer as they are.
     let reply = "I can open pages, read them and fill in forms for you.";
-    let clients = Scripted { route: "talk", reply, step: DONE, asked: asked.clone() };
+    let clients = Scripted::new("talk", reply, &asked);
     let (job, lines, seen, _commands, runs) = begin("talk", "What can you do?", clients);
     let chat = job.chat.clone();
     let answer = conduct(job, &lines).expect("the reply");
@@ -290,7 +340,7 @@ fn a_conversation_is_answered_in_words_and_kept_in_the_chat() {
 #[test]
 fn a_request_for_a_page_is_read_opened_and_answered_from_the_page() {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked: asked.clone() };
+    let clients = Scripted::new("act", "{}", &asked);
     let (job, lines, seen, _commands, runs) = begin("browser", "Find the opening hours of the town library", clients);
     let chat = job.chat.clone();
     let answer = conduct(job, &lines);
@@ -311,7 +361,7 @@ fn a_request_for_a_page_is_read_opened_and_answered_from_the_page() {
 #[test]
 fn a_run_stopped_before_it_began_ends_as_stopped() {
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let clients = Scripted { route: "act", reply: "{}", step: DONE, asked };
+    let clients = Scripted::new("act", "{}", &asked);
     let (job, lines, seen, _commands, runs) = begin("stopped", "Find the opening hours of the town library", clients);
     lines.cancelled.store(true, std::sync::atomic::Ordering::Release);
     assert_eq!(conduct(job, &lines), Err("Stopped.".to_owned()));

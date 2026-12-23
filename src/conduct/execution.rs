@@ -15,7 +15,7 @@ use crate::{
 
 use crate::words::{phrase, t};
 
-use super::{DraftPage, Journey, RunBrowser, watch::run_failure};
+use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
 /// How long a page the closing actions went to is given to draw before the screen is looked at.
@@ -41,13 +41,24 @@ pub fn run(
     tools: &dyn ToolPort,
     journey: &mut Journey,
 ) -> Result<String, String> {
+    run_heard(agent, id, browser, &Inbox::new(commands), tools, journey)
+}
+
+/// [`run`], for a run whose tools take up what the person says too (`inbox`).
+pub(super) fn run_heard(
+    agent: &Agent,
+    id: &str,
+    browser: &mut dyn RunBrowser,
+    commands: &Inbox<'_>,
+    tools: &dyn ToolPort,
+    journey: &mut Journey,
+) -> Result<String, String> {
     let mut results = Vec::new();
     let mut survey = false;
     let mut focus = Vec::new();
     let mut asked = Asked::default();
     let mut offered = HashSet::new();
     let mut plan = None;
-    let mut spent = 0;
     let mut retried = false;
     agent.connect_diagnostics(id,browser);
     loop {
@@ -59,6 +70,7 @@ pub fn run(
         if let Some(offer) = journey.apply_sheet(agent, id, tools) {
             browser.tell(Told::Question(offer));
         }
+        journey.tell_files(|told| browser.tell(told));
         browser.focus_survey(focus.clone());
         let started = Instant::now();
         agent.diagnostic(id, serde_json::json!({"phase":"observe.start","retry":retried}));
@@ -133,16 +145,6 @@ pub fn run(
         };
         browser.check()?;
         super::verification::resumed(browser, journey, &step);
-        // A scheduled run has a number of tokens to use, summed over its steps.
-        if let Some(left) = &mut journey.tokens_left {
-            // Step usage is cumulative, including parallel readers.
-            let total = step.usage.input_tokens.saturating_add(step.usage.output_tokens);
-            *left = left.saturating_sub(total.saturating_sub(spent));
-            spent = total;
-            if *left == 0 {
-                return Err(t("The task used up the tokens a scheduled task may use.").into());
-            }
-        }
         if !step.resource_events.is_empty() {
             browser.tell(Told::Resources(std::mem::take(
                 &mut step.resource_events,
@@ -187,9 +189,9 @@ pub fn run(
                 }
                 if step.status==Status::Stuck && let Some(answer)=super::checkpoint::recover(agent,id) {
                     agent.diagnostic(id,serde_json::json!({"phase":"research.recovered","reasonCode":"stuck"}));
-                    step.answer=Some(format!("{}\n\n{answer}",closing_message(&step)));
+                    step.answer=Some(format!("{}\n\n{answer}",closing::message(&step)));
                 }
-                let message = closing_message(&step);
+                let message = closing::message(&step);
                 let done = step.status == Status::Done;
                 if done && !journey.keeps_memories {
                     offer(agent, id, browser, &mut offered);
@@ -404,31 +406,6 @@ fn stopped_on_fact(step: &Step) -> Option<String> {
     (open.about.is_empty() && crate::run::is_yes_no(&open.text)).then(|| open.text.clone())
 }
 
-/// What the person is told as the run ends.
-fn closing_message(step: &Step) -> String {
-    step.answer
-        .clone()
-        .filter(|answer| !answer.trim().is_empty())
-        .or_else(|| {
-            step.stop.as_ref().map(|stop| {
-                [stop.problem.as_str(), &stop.action]
-                    .join(" ")
-                    .trim()
-                    .to_owned()
-            })
-        })
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| {
-            if !step.message.trim().is_empty() {
-                step.message.clone()
-            } else if step.status == Status::Done {
-                t("Done.").into()
-            } else {
-                t("Sid could not continue.").into()
-            }
-        })
-}
-
 fn apply(
     agent: &Agent,
     id: &str,
@@ -439,10 +416,7 @@ fn apply(
     journey: &Journey,
 ) -> Result<(), String> {
     match command {
-        RunCommand::Message { text } => {
-            journey.said(&text);
-            agent.say(id, &text)
-        }
+        RunCommand::Message { text } => agent.say(id, &journey.heard(&text)),
         RunCommand::Answer {
             id: question,
             text,
@@ -460,7 +434,7 @@ fn apply(
                         .map_err(|error| error.to_string());
                 }
             }
-            let heard = agent.answer_decided(id, &question, &text, allow);
+            let heard = agent.answer_decided(id, &question, &journey.answered(text), allow);
             if heard.is_ok() {
                 for line in journey.keep_grants(agent, id) {
                     browser.tell(Told::Note {

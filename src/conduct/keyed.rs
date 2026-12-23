@@ -11,7 +11,7 @@ use super::options::Clients;
 use crate::{
     decisions::Decisions,
     mission::picture::Drawer,
-    openrouter::{OpenRouter, Transport, UreqTransport},
+    openrouter::{OpenRouter, Session, Transport, UreqTransport},
     ports::{Decider, Model},
     spoken::{SERVER_CHECK_LIMIT, SERVER_ROUTE_LIMIT, Spoken},
 };
@@ -29,6 +29,8 @@ pub struct KeyClients {
     key: Zeroizing<String>,
     /// A model server of the person's own, which takes every call.
     server: Option<String>,
+    /// The name the calls of the run go under, with those of the helpers it gives parts of its task to.
+    session: Option<Session>,
 }
 
 impl KeyClients {
@@ -36,7 +38,7 @@ impl KeyClients {
     pub fn new(provider: KeyProvider, key: impl Into<String>, server: Option<String>) -> Self {
         let key = key.into();
         let key = if key.trim().is_empty() && server.is_some() { "local".to_owned() } else { key };
-        Self { provider, key: Zeroizing::new(key), server }
+        Self { provider, key: Zeroizing::new(key), server, session: Session::new() }
     }
 
     /// Where the calls go: the person's own server, else the provider's.
@@ -61,7 +63,10 @@ impl KeyClients {
     }
 
     fn client_with(&self, model: &str, reasoning: &str, transport: Box<dyn Transport + Send + Sync>) -> OpenRouter {
-        let client = OpenRouter::new(self.key.as_str(), model, self.endpoint(), reasoning, transport);
+        let mut client = OpenRouter::new(self.key.as_str(), model, self.endpoint(), reasoning, transport);
+        if let Some(session) = &self.session {
+            client = client.in_session_of(session);
+        }
         match self.provider {
             KeyProvider::OpenRouter => client,
             KeyProvider::OpenAi => client.for_openai(),
@@ -91,8 +96,9 @@ impl Clients for KeyClients {
         self.client_with(model, effort, Box::new(UreqTransport::default()))
     }
 
+    /// A server of the person's own takes every call, whichever provider's key stands beside it.
     fn openrouter(&self) -> bool {
-        self.provider == KeyProvider::OpenRouter
+        self.provider == KeyProvider::OpenRouter && self.server.is_none()
     }
 
     fn decisions(&self, model: &str) -> Decisions {
@@ -123,7 +129,15 @@ impl Clients for KeyClients {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::Value;
+
     use super::*;
+    use crate::{
+        openrouter::HttpResponse,
+        ports::{Error, ModelRequest},
+    };
 
     #[test]
     fn a_key_goes_to_its_provider_or_to_the_persons_own_server() {
@@ -142,17 +156,40 @@ mod tests {
         assert_eq!(own.client("model-a").name(), "model-a");
     }
 
+    /// The driver of a run and those of its helpers are made by the one value their options share: all their calls go under one
+    /// name, and those of another run under another.
+    #[test]
+    fn the_clients_of_a_run_share_a_session_and_those_of_another_do_not() {
+        struct Kept(Arc<Mutex<Vec<Value>>>);
+        impl Transport for Kept {
+            fn post(&self, _url: &str, _bearer: &str, body: &[u8]) -> Result<HttpResponse, Error> {
+                self.0.lock().unwrap().push(serde_json::from_slice::<Value>(body).unwrap()["session_id"].clone());
+                Ok(HttpResponse { status: 200, body: r#"{"choices":[{"message":{"content":"{}"}}]}"#.into(), retry_after: None })
+            }
+        }
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let (run, other) = (KeyClients::new(KeyProvider::OpenRouter, "k1", None), KeyClients::new(KeyProvider::OpenRouter, "k1", None));
+        for (clients, model) in [(&run, "driving"), (&run, "driving"), (&run, "thinking"), (&other, "driving")] {
+            let client = clients.client_with(model, "", Box::new(Kept(sent.clone())));
+            client.complete(ModelRequest::default()).unwrap();
+        }
+        let sent = sent.lock().unwrap();
+        assert!(sent[0].is_string() && sent[1] == sent[0] && sent[2] == sent[0], "{sent:?}");
+        assert!(sent[3].is_string() && sent[3] != sent[0], "{sent:?}");
+    }
+
     #[test]
     fn a_server_of_ones_own_takes_the_decisions_too_and_needs_no_key() {
         let own = KeyClients::new(KeyProvider::OpenRouter, " ", Some("http://127.0.0.1:8080/v1".into()));
         assert_eq!(own.drawer().unwrap().bearer.as_str(), "Bearer local");
-        // Asked in words of the server's chat model, not on a provider's Decisions API.
-        assert_eq!(own.decider("model-d").name(), "model-d");
-        assert_eq!(own.router("model-d").name(), "model-d");
+        assert!(!own.openrouter(), "it serves neither the web search nor another company's model");
+        // Asked in words of the server's chat model, not on a provider's Decisions API, whose models have names of their own.
+        assert_eq!((own.decider("").name(), own.router("").name()), ("", ""));
+        assert_eq!((own.decider("model-d").name(), own.router("model-d").name()), ("model-d", "model-d"));
 
         let keyed = KeyClients::new(KeyProvider::OpenRouter, "k1", None);
         assert_eq!(keyed.drawer().unwrap().bearer.as_str(), "Bearer k1");
-        assert_eq!(keyed.decider("").name(), "~typesafe/jev-latest", "the provider's own decision model");
+        assert_eq!((keyed.decider("").name(), keyed.router("").name()), ("~typesafe/jev-latest", "~typesafe/jev-latest"), "the provider's own decision model");
         assert!(KeyClients::new(KeyProvider::OpenAi, "", None).drawer().unwrap().bearer.as_str() == "Bearer ");
     }
 }

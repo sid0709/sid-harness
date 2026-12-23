@@ -2,6 +2,8 @@ use super::*;
 use super::codec::{ANTHROPIC_MAX_UNIONS, unions};
 use crate::ports::Message;
 
+mod answers;
+
 #[test]
 fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
     let request = ModelRequest {
@@ -19,6 +21,26 @@ fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
     assert_eq!(body["response_format"]["json_schema"]["strict"], true);
     assert_eq!(body["reasoning"]["effort"], "low");
     assert_eq!(body["usage"]["include"], true);
+}
+
+#[test]
+fn what_is_shown_goes_as_the_kind_its_data_says() {
+    let shown = |data: &str| {
+        let request = ModelRequest {
+            messages: vec![Message { role: Role::User, text: "what is it".into(), images: vec![data.into()], cache: false }],
+            schema_name: String::new(),
+            schema: Value::Null,
+        };
+        build_body("some/model", "", &request)["messages"][0]["content"][1].clone()
+    };
+    assert_eq!(shown("data:audio/mpeg;base64,AAA"), json!({"type": "input_audio", "input_audio": {"data": "AAA", "format": "mp3"}}));
+    assert_eq!(shown("data:audio/mp4;base64,AAA")["input_audio"]["format"], "m4a");
+    assert_eq!(shown("data:audio/wav;base64,AAA")["input_audio"]["format"], "wav");
+    assert_eq!(shown("data:video/mp4;base64,AAA"), json!({"type": "video_url", "video_url": {"url": "data:video/mp4;base64,AAA"}}));
+    assert_eq!(shown("data:application/pdf;base64,AAA"), json!({"type": "file", "file": {"filename": "document.pdf", "file_data": "data:application/pdf;base64,AAA"}}));
+    // A picture, as data or by its address.
+    assert_eq!(shown("data:image/jpeg;base64,AAA")["image_url"]["url"], "data:image/jpeg;base64,AAA");
+    assert_eq!(shown("https://example.com/a.png")["type"], "image_url");
 }
 
 #[test]
@@ -78,6 +100,11 @@ fn errors_carry_the_kind_that_decides_a_retry() {
     assert_eq!(parse_response(429, r#"{"error":{"message":"slow down"}}"#).unwrap_err().kind, ErrorKind::RateLimited);
     assert_eq!(parse_response(400, r#"{"error":{"message":"bad"}}"#).unwrap_err().kind, ErrorKind::BadRequest);
     assert_eq!(parse_response(503, "").unwrap_err().kind, ErrorKind::Server);
+    // A request the provider gave up for time is asked again, and is told as one that no answer came to in time.
+    for gave_up in [parse_response(408, r#"{"error":{"message":"Your request timed out"}}"#), parse_response(200, r#"{"error":{"message":"Your request ran out of time","code":408}}"#)] {
+        let gave_up = gave_up.unwrap_err();
+        assert!(gave_up.is_retryable() && gave_up.timed_out(), "{gave_up}");
+    }
     // A failure OpenRouter reports with 200 and an error code.
     let in_body = parse_response(200, r#"{"error":{"message":"no credits","code":402}}"#).unwrap_err();
     assert_eq!(in_body.kind, ErrorKind::BadRequest);
@@ -244,4 +271,79 @@ fn a_refusal_for_the_length_of_the_prompt_is_a_context_window_error_and_other_re
     assert_eq!(status_error(400, "Invalid schema for response_format").kind, ErrorKind::BadRequest);
     assert_eq!(status_error(429, "Too many tokens per minute").kind, ErrorKind::RateLimited);
     assert_eq!(status_error(502, "prompt is too long").kind, ErrorKind::Server);
+}
+
+/// Keeps the body of every request; the first `slow` of them answer only after a while.
+struct Bodies {
+    sent: Arc<std::sync::Mutex<Vec<Value>>>,
+    slow: usize,
+}
+
+impl Transport for Bodies {
+    fn post(&self, _url: &str, _bearer: &str, body: &[u8]) -> Result<HttpResponse, Error> {
+        let count = {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push(serde_json::from_slice(body).unwrap());
+            sent.len()
+        };
+        if count <= self.slow {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        let content = json!({"choices": [{"message": {"content": "{}"}, "delta": {"content": "{}"}}]});
+        let line = if serde_json::from_slice::<Value>(body).unwrap()["stream"] == true { format!("data: {content}") } else { content.to_string() };
+        Ok(HttpResponse { status: 200, body: line, retry_after: None })
+    }
+}
+
+/// The `session_id` of each request of two whole calls and a streamed one, made by one client of `base_url`.
+fn sessions(base_url: &str, made: impl Fn(OpenRouter) -> OpenRouter, slow: usize) -> Vec<Option<String>> {
+    let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let client = made(OpenRouter::new("key", "some/model", base_url, "", Box::new(Bodies { sent: sent.clone(), slow })));
+    let request = || ModelRequest { schema: Value::Null, ..Default::default() };
+    client.complete(request()).unwrap();
+    client.complete(request()).unwrap();
+    client.complete_streaming(request(), &mut |_| {}).unwrap();
+    let sent = sent.lock().unwrap();
+    sent.iter().map(|body: &Value| body.get("session_id").map(|id| id.as_str().unwrap().to_string())).collect()
+}
+
+/// OpenRouter sends the calls that name one session to one provider, whose cache then holds the prompt of the call before.
+#[test]
+fn the_calls_of_one_client_name_one_random_session_at_openrouter() {
+    let ours = sessions("https://openrouter.ai/api/v1", |client| client, 0);
+    let first = ours[0].clone().unwrap();
+    assert_eq!(ours, vec![Some(first.clone()); 3]);
+    assert!(first.len() == 32 && first.chars().all(|c| c.is_ascii_hexdigit()), "{first}");
+    // Another client is another run's, or another model's of the same run.
+    assert_ne!(sessions("https://openrouter.ai/api/v1/", |client| client, 0)[0].as_ref(), Some(&first));
+}
+
+/// The clients of one run, and of the helpers it gives parts of its task to, go to one provider, whose cache holds the words their
+/// prompts begin with.
+#[test]
+fn the_clients_of_one_run_go_under_its_name() {
+    let run = Session::new().unwrap();
+    let ours = |base_url: &str| sessions(base_url, |client| client.in_session_of(&run), 0);
+    assert_eq!(ours("https://openrouter.ai/api/v1"), vec![Some(run.0.clone()); 3]);
+    assert_eq!(ours("https://openrouter.ai/api/v1"), vec![Some(run.0.clone()); 3], "another client of the same run");
+    assert_eq!(ours("http://127.0.0.1:8080/v1"), vec![None, None, None]);
+    assert!(Session::new().unwrap() != run);
+}
+
+/// A field an endpoint does not know may be refused, and with it every call of the run.
+#[test]
+fn no_other_endpoint_is_sent_a_session() {
+    for other in ["https://api.openai.com/v1", "http://127.0.0.1:8080/v1", "https://models.example.com/openrouter.ai/v1", "https://openrouter.ai.example.com/v1", "not an address"] {
+        assert_eq!(sessions(other, |client| client, 0), vec![None, None, None], "{other}");
+    }
+    assert_eq!(sessions("https://openrouter.ai/api/v1", OpenRouter::for_openai, 0), vec![None, None, None]);
+}
+
+/// The request sent again beside one that has no answer is free to go to another provider than the one that keeps silent.
+#[test]
+fn a_request_sent_again_beside_itself_is_not_bound_to_the_silent_provider() {
+    let sent = sessions("https://openrouter.ai/api/v1", |client| client.with_hedge(Some(Duration::from_millis(50))), 1);
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert!(sent[0].is_some() && sent[1].is_none(), "{sent:?}");
+    assert!(sent[2] == sent[0] && sent[3] == sent[0], "{sent:?}");
 }

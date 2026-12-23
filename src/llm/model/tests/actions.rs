@@ -403,3 +403,41 @@ fn long_unicode_typing_and_a_full_batch_of_research_are_not_truncated() {
     assert!(dropped.is_empty(),"{dropped:?}");
     assert!(matches!(&valid[0].kind, Kind::ReadPages{urls, extract} if urls.len()==40 && extract==&["회사","~산업"]));
 }
+
+#[test]
+fn a_picture_is_kept_of_what_shows_of_the_whole_page_or_of_a_node_that_may_be_text() {
+    let vp = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 2000.0, ..Default::default() };
+    let text = PageNode { id: 2, role: "text".into(), name: "Your number is 1204".into(), x: 10.0, y: 10.0, w: 200.0, h: 20.0, ..Default::default() };
+    let page = crate::page::PageMap { nodes: vec![text] };
+    let written = vec![
+        raw(r#"{"kind":"capture","name":" received.png "}"#),
+        raw(r#"{"kind":"capture","whole":true,"name":null}"#),
+        raw(r#"{"kind":"capture","target":2,"name":"number.jpg"}"#),
+        raw(r#"{"kind":"capture","target":9}"#),
+    ];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], Some(&page), &NoResolver);
+    let kept = |name: &str, whole| Kind::Capture { name: name.into(), whole };
+    assert_eq!(valid.iter().map(|action| action.kind.clone()).collect::<Vec<_>>(), [kept("received.png", false), kept("", true), kept("number.jpg", false)]);
+    assert_eq!(valid[2].target.as_ref().map(|target| target.id), Some(2));
+    assert!(valid[0].target.is_none() && dropped.len() == 1 && dropped[0].contains("no node [9]"), "{dropped:?}");
+}
+
+#[test]
+fn a_file_is_downloaded_by_its_address_or_by_the_link_that_leads_to_it() {
+    let vp = Viewport { width: 800, height: 600, page_width: 800.0, page_height: 600.0, ..Default::default() };
+    let link = PageNode { id: 3, role: "link".into(), name: "Price list (PDF)".into(), href: "https://files.example/list.pdf?key=1".into(), x: 10.0, y: 10.0, w: 200.0, h: 20.0, ..Default::default() };
+    let button = PageNode { id: 4, role: "button".into(), name: "Export".into(), href: String::new(), ..link.clone() };
+    let page = crate::page::PageMap { nodes: vec![link, button] };
+    let written = vec![
+        raw(r#"{"kind":"download","url":" https://files.example/prices.pdf ","target":null}"#),
+        raw(r#"{"kind":"download","url":null,"target":3}"#),
+        raw(r#"{"kind":"download","url":null,"target":null}"#),
+        raw(r#"{"kind":"download","url":"","target":4}"#),
+        raw(r#"{"kind":"download","url":"file:///etc/hosts"}"#),
+    ];
+    let (valid, dropped) = check_actions(1, written, &vp, 30, &[], Some(&page), &NoResolver);
+    let from = |url: &str| Kind::Download { url: url.into() };
+    assert_eq!(valid.iter().map(|action| action.kind.clone()).collect::<Vec<_>>(), [from("https://files.example/prices.pdf"), from("https://files.example/list.pdf?key=1")]);
+    assert_eq!(valid[1].target.as_ref().map(|target| target.id), Some(3));
+    assert!(dropped.len() == 3 && dropped[..2].iter().all(|why| why.contains("name the file to download")) && dropped[2].contains("is not a web address"), "{dropped:?}");
+}

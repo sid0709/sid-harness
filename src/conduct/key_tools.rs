@@ -43,6 +43,10 @@ impl ToolPort for WithKeys<'_> {
         self.entry(tool).is_none() && self.platform.writes(tool)
     }
 
+    fn changes(&self, tool: &Tool, arguments: &Value) -> bool {
+        self.entry(tool).is_none() && self.platform.changes(tool, arguments)
+    }
+
     fn refusal(&self, tool: &Tool, arguments: &Value) -> Option<String> {
         match self.entry(tool) {
             Some(entry) => request::refusal(entry, arguments),

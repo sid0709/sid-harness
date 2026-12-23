@@ -17,13 +17,15 @@
 /// The page script (docs/agent-core.md H3.1 in the app): one function of an operation and its arguments,
 /// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
 /// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
-/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`), and give it
-/// the events of a person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
-/// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js` and the script page
-/// API of `page_eval.js` it calls, put together here as `page_script.mjs` puts them together for their tests
-/// (`node --test`).
+/// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`, `fill`), wait until it
+/// is at rest (`rest`), and give it the events of a person's input where the platform has no real input (`input`, H4.4). It is
+/// the function of `page.js`
+/// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
+/// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
+/// `page_fill.js`, the choosing in a list of `page_choose.js` and the page's rest of `page_rest.js` it calls, put together here as
+/// `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -31,8 +33,23 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_frames.js"),
     ", ",
     include_str!("page_eval.js"),
+    ", ",
+    include_str!("page_find.js"),
+    ", ",
+    include_str!("page_events.js"),
+    ", ",
+    include_str!("page_fill.js"),
+    ", ",
+    include_str!("page_choose.js"),
+    ", ",
+    include_str!("page_rest.js"),
     ")"
 );
+
+/// Whether an operation of the page script answers with a promise, which the platform has to wait for (CDP's `awaitPromise`).
+pub fn answers_later(operation: &str) -> bool {
+    matches!(operation, "paste" | "fill" | "rest")
+}
 
 mod panes;
 mod presentation;
@@ -131,6 +148,9 @@ pub struct PageNode {
     /// An input's type when it is not plain text (`email`, `search`, `file`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
+    /// What a control that takes files says it takes, as the page wrote it (`.pdf,.docx`), and whether it takes several.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub takes: String,
     /// Readable class tokens, only on a node with no name of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hint: String,
@@ -326,6 +346,9 @@ impl PageNode {
         }
         if !self.kind.is_empty() {
             parts.push(format!("type={}", self.kind));
+        }
+        if !self.takes.is_empty() {
+            parts.push(format!("takes {}", self.takes));
         }
         if !self.value.is_empty() {
             parts.push(format!("value=\"{}\"", self.value));

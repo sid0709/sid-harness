@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::{Crew, MadeFile, Piece, PieceId};
 use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
 /// One change of a mission, numbered by its host from 1 in the order the changes happened.
@@ -27,6 +28,9 @@ pub enum Change {
     Begun { goal: String },
     /// The person said something to the run going on.
     Said { text: String },
+    /// Files the person handed over with what they say in the change after this one (`Change::given`): a request, words to the
+    /// run, or an answer. `alone`: they said nothing else, and the words of that change are the names of the files.
+    Given { files: Vec<MadeFile>, alone: bool },
     /// A line of what the run is doing.
     Step { text: String },
     /// A line of what the run is doing, with more under it.
@@ -63,6 +67,12 @@ pub enum Change {
     FactAnswered { question: String, yes: bool, saved: String },
     /// A picture the run made for the person, kept as a file.
     Picture { path: PathBuf },
+    /// A file of the chat the run made, saved or pictured, or made anew.
+    File { file: MadeFile },
+    /// The run began to work on independent pieces of the task at the same time.
+    Crew { crew: Crew },
+    /// How one of them stands now.
+    Piece { id: PieceId, piece: Piece },
     /// The answer a web search drafted, as it is written and checked on its page.
     Draft { note: DraftNote },
     /// The run ended: with its answer (`answered`), or with why it could not give one.
@@ -203,6 +213,9 @@ impl RunState {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Line {
     Person { text: String },
+    /// Files the person handed over with their words, which are the line after this one; `alone` when those are only the names
+    /// of the files, and there is nothing more to show.
+    Given { files: Vec<MadeFile>, alone: bool },
     Step { text: String },
     Note { text: String, detail: String },
     /// What Sid said: an answer, why it stopped, what it needs from the person.
@@ -211,6 +224,10 @@ pub enum Line {
     Resource { event: ResourceEvent },
     Draft { draft: Draft },
     Picture { path: PathBuf },
+    /// A file of the chat, as it was last made.
+    File { file: MadeFile },
+    /// The pieces of the task worked on at the same time, as they stand.
+    Crew { crew: Crew },
     /// Where a question was asked; its card is in `asks`.
     Ask { ask: AskId },
     /// Where answers were offered to keep; each is in `offers`, by its id.

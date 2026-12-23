@@ -1,8 +1,12 @@
 // The page script as the harness gives it to every platform (`page::SCRIPT`): the function of `page.js`, with the
-// script-event input of `page_input.js`, the frames of other sites of `page_frames.js` and the script page API of
-// `page_eval.js` it calls. The tests read it from here.
+// script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
+// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
+// `page_fill.js`, the choosing in a list of `page_choose.js` and the page's rest of `page_rest.js` it calls. The tests read it
+// from here.
 import {readFileSync} from 'node:fs';
 
 const read = name => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 
-export const script = `((input, frames, evalPage) => ${read('page.js')})(${read('page_input.js')}, ${read('page_frames.js')}, ${read('page_eval.js')})`;
+const parts = ['page_input.js', 'page_frames.js', 'page_eval.js', 'page_find.js', 'page_events.js', 'page_fill.js', 'page_choose.js', 'page_rest.js'];
+
+export const script = `((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting) => ${read('page.js')})(${parts.map(read).join(', ')})`;

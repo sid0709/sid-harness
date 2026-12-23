@@ -111,6 +111,7 @@ pub fn has_connected(tools: &[Tool]) -> bool {
         // A key of the person's Key Vault is no app: a request that only needs one is no request about their apps.
         tool.kind != ResourceKind::Key
             && tool.id != clock::TOOL_ID
+            && !crate::work::own(tool)
             && ![
                 site::REQUESTS,
                 site::READ,

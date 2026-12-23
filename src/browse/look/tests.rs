@@ -9,10 +9,12 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::GenericImageView as _;
 use serde_json::{Value, json};
 
+mod tries;
+
 use super::{Look, scroll};
 use crate::{
     action::Kind,
-    browse::{BLANK, FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
+    browse::{Asked, BLANK, FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
     mission::Told,
     observe::Observation,
 };
@@ -31,6 +33,16 @@ struct Scripted {
     scroll_y: Mutex<f64>,
     /// The picture's size, or none for a page that gives no picture in time.
     picture: Option<(u32, u32)>,
+    /// The bytes of the picture, when they matter.
+    drawn: Mutex<Option<Vec<u8>>>,
+    /// What it says of its rest, the next one at each ask while more than one is left. Null is a page that cannot say.
+    rests: Mutex<Vec<Value>>,
+    /// What the platform tells that it asked for.
+    requests: Mutex<Option<Vec<Asked>>>,
+    /// What the page script's snapshot says otherwise than below.
+    shows: Mutex<Value>,
+    /// What `measure` says otherwise, from its asking of this number on.
+    measures: Mutex<Option<(usize, Value)>>,
 }
 
 impl Scripted {
@@ -42,7 +54,20 @@ impl Scripted {
             page_height: 600.,
             scroll_y: Mutex::new(0.),
             picture: Some((800, 600)),
+            drawn: Mutex::default(),
+            rests: Mutex::new(vec![Value::Null]),
+            requests: Mutex::default(),
+            shows: Mutex::default(),
+            measures: Mutex::default(),
         }
+    }
+
+    /// A page that is at rest, on a platform that knows of nothing it still asks for.
+    fn at_rest(document: &str) -> Self {
+        let page = Self::new(document);
+        *page.rests.lock().unwrap() = vec![json!({"still": true, "loading": false, "quiet": 500})];
+        *page.requests.lock().unwrap() = Some(Vec::new());
+        page
     }
 
     fn note(&self, what: String) {
@@ -81,12 +106,32 @@ impl Page for Scripted {
     }
     fn script(&self, _page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
         self.note(format!("{operation} {args}"));
+        if operation == "rest" {
+            let mut rests = self.rests.lock().unwrap();
+            let says = if rests.len() > 1 { rests.remove(0) } else { rests[0].clone() };
+            // Words are a page that went away.
+            return if says.is_string() { Err(PageError::new("Execution context was destroyed.")) } else { Ok(says) };
+        }
         let url = self.url.lock().unwrap().clone();
+        let otherwise = |mut said: Value, with: &Value| {
+            for (name, value) in with.as_object().into_iter().flatten() {
+                said[name] = value.clone();
+            }
+            said
+        };
         Ok(match operation {
-            "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
+            "snapshot" => otherwise(json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
-                "x": 10, "y": 10, "w": 100, "h": 20}]}}),
-            "measure" => json!({"url": url, "viewport": self.viewport(), "revision": 3}),
+                "x": 10, "y": 10, "w": 100, "h": 20}]}}), &self.shows.lock().unwrap()),
+            "measure" => {
+                let said = json!({"url": url, "viewport": self.viewport(), "revision": 3});
+                match &mut *self.measures.lock().unwrap() {
+                    Some((0, with)) => otherwise(said, with),
+                    Some((more, _)) => { *more -= 1; said }
+                    None => said,
+                }
+            }
+            "scroll" if args[3] == 404 => json!(false),
             "scroll" => {
                 *self.scroll_y.lock().unwrap() = args[1].as_f64().unwrap();
                 json!(true)
@@ -94,10 +139,13 @@ impl Page for Scripted {
             _ => Value::Null,
         })
     }
+    fn asked(&self, _page: PageId) -> Option<Vec<Asked>> {
+        self.requests.lock().unwrap().clone()
+    }
     fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
         self.note("picture".into());
         let (width, height) = self.picture.ok_or_else(|| PageError::no_answer("No picture came."))?;
-        Ok(jpeg(width, height))
+        Ok(self.drawn.lock().unwrap().clone().unwrap_or_else(|| jpeg(width, height)))
     }
     fn real_input(&self) -> bool {
         true
@@ -110,11 +158,12 @@ impl Page for Scripted {
     }
     fn tab_state(&self) -> Result<Value, PageError> {
         self.note("tab state".into());
-        Ok(json!({"canGoBack": true, "canGoForward": false}))
+        let forward = self.page_height > 600.;
+        Ok(json!({"canGoBack": !forward, "canGoForward": forward}))
     }
     fn tabs(&self) -> Result<Value, PageError> {
         self.note("tabs".into());
-        Ok(json!([]))
+        Ok(json!([{"number": 2, "title": "Another", "url": "https://example.org/other", "state": "ready"}]))
     }
     fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
         Err(PageError::new("No tabs here."))
@@ -183,7 +232,8 @@ fn a_look_reads_the_map_takes_the_picture_to_the_viewport_and_leaves_the_cursor(
     assert_eq!(size_of(&seen.screenshot), (800, 600));
     assert_eq!(seen.url, URL);
     assert!(seen.shell.as_ref().is_some_and(|shell| shell.can_go_back && !shell.can_go_forward));
-    assert_eq!(page.asked(), ["frame", "ready", "snapshot null", "picture", "measure null", "tab state", "cursor [762.0,558.0,false]"]);
+    let asked: Vec<String> = page.asked().into_iter().map(|ask| if ask.starts_with("rest ") { "rest".into() } else { ask }).collect();
+    assert_eq!(asked, ["frame", "ready", "rest", "snapshot null", "picture", "measure null", "tab state", "cursor [762.0,558.0,false]"]);
     assert!(look.ready() && told.is_empty());
     assert_eq!(look.layout_revision(), 3);
     assert_eq!(look.document(), Some(&("d1".to_owned(), URL.to_owned())));
@@ -226,6 +276,89 @@ fn a_look_after_a_navigation_waits_for_the_document_it_brings() {
     assert!(told.is_empty(), "a quarter of a second is no wait to tell");
 }
 
+/// What the page's rest was asked with (`since`: whether it is a wait after something done to the page), and whether the look says
+/// that the page was at rest.
+fn rested(look: &mut Look, page: &Scripted) -> (bool, bool) {
+    page.asked();
+    let seen = look_at(look, page, false).0.unwrap();
+    let ask = page.asked().into_iter().find_map(|ask| ask.strip_prefix("rest ").map(str::to_owned)).expect("the page is asked how it is");
+    let ask: Value = serde_json::from_str(&ask).unwrap();
+    (ask["most"] != 0, seen.load.unwrap().at_rest)
+}
+
+#[test]
+fn the_look_after_an_action_waits_for_the_page_and_says_that_it_was_at_rest() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    assert_eq!(rested(&mut look, &page), (true, true), "a page that is new has its loading before it");
+    assert_eq!(rested(&mut look, &page), (false, true), "nobody did anything to it since");
+    look.touched(std::time::Instant::now(), false);
+    assert_eq!(rested(&mut look, &page), (true, true));
+    assert_eq!(rested(&mut look, &page), (false, true), "what was done to it is over");
+    look.waited(std::time::Instant::now());
+    assert_eq!(rested(&mut look, &page), (true, true), "what came during a wait is seen when it is there");
+}
+
+#[test]
+fn what_was_done_to_a_page_is_over_only_when_it_was_seen_at_rest() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    look_at(&mut look, &page, false).0.unwrap();
+    // A click sends something that is not answered yet: nobody waits for it for ever, and the page is not known to be at rest.
+    let began = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(2)).unwrap();
+    look.touched(began, false);
+    let open = |ms: u64| Asked { began: std::time::Duration::from_millis(ms), ..Asked::default() };
+    *page.requests.lock().unwrap() = Some(vec![open(1900)]);
+    assert_eq!(rested(&mut look, &page), (true, false));
+    // The run waits. What the click sent is still what is waited for, and so the page is not at rest.
+    look.waited(std::time::Instant::now());
+    assert_eq!(rested(&mut look, &page), (true, false));
+    *page.requests.lock().unwrap() = Some(Vec::new());
+    assert_eq!(rested(&mut look, &page), (true, true), "it was answered");
+    assert_eq!(rested(&mut look, &page), (false, true));
+}
+
+#[test]
+fn what_is_done_next_is_told_apart_from_what_was_done_before_the_look() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    let now = std::time::Instant::now;
+    let first = now();
+    look.touched(first, true);
+    look.touched(now(), false);
+    let touched = look.touched.unwrap();
+    assert!(touched.first == first && touched.last > first && !touched.typed && !touched.seen, "one batch is one touch: {touched:?}");
+    *page.requests.lock().unwrap() = None;
+    look_at(&mut look, &page, false).0.unwrap();
+    assert!(look.touched.unwrap().seen, "it was looked at, and nobody knows whether it was at rest");
+    let second = now();
+    look.touched(second, false);
+    assert!(look.touched.unwrap().first == second && !look.touched.unwrap().seen);
+    look.reset_page();
+    assert!(look.touched.is_none() && look.looked.is_none(), "another tab is another page");
+}
+
+#[test]
+fn a_page_that_goes_elsewhere_while_it_is_waited_for_is_looked_at_where_it_went() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    look_at(&mut look, &page, false).0.unwrap();
+    look.touched(std::time::Instant::now(), false);
+    // It is asked how it is and goes away: the frame shows the next document from then on.
+    *page.rests.lock().unwrap() = vec![json!("gone"), json!({"still": true, "loading": false, "quiet": 500})];
+    *page.frames.lock().unwrap() = vec![frame("d1"), frame("d2")];
+    let (seen, told) = look_at(&mut look, &page, false);
+    assert!(seen.unwrap().load.unwrap().at_rest && told.is_empty());
+    assert_eq!(look.document().map(|(document, _)| document.as_str()), Some("d2"));
+    assert_eq!(page.asked().iter().filter(|ask| ask.starts_with("rest ")).count(), 2 + 1, "the first look's, and one of each document");
+    // One that fails in place says so, as a load that failed.
+    look.touched(std::time::Instant::now(), false);
+    *page.rests.lock().unwrap() = vec![json!("gone")];
+    *page.frames.lock().unwrap() = vec![frame("d2"), Frame { load_failure: Some("net::ERR_FAILED".into()), ..frame("d2") }];
+    let error = look_at(&mut look, &page, false).0.unwrap_err();
+    assert!(error.message.contains("net::ERR_FAILED"), "{}", error.message);
+}
+
 #[test]
 fn a_survey_looks_down_a_long_page_and_scrolls_back() {
     let mut page = Scripted::new("d1");
@@ -248,6 +381,13 @@ fn the_page_measured_after_a_look_must_still_be_the_one_seen() {
     let mut look = Look::new();
     look_at(&mut look, &page, false).0.unwrap();
     assert!(look.measured(&page).is_ok());
+    let measured = |size: Value| {
+        *page.measures.lock().unwrap() = Some((0, json!({"viewport": size})));
+        let state = look.measured(&page);
+        *page.measures.lock().unwrap() = None;
+        state.is_ok()
+    };
+    assert_eq!([(800, 600), (801, 600), (800, 601)].map(|(width, height)| measured(json!({"width": width, "height": height}))), [true, false, false]);
     *page.url.lock().unwrap() = "https://example.org/b".into();
     assert_eq!(look.measured(&page).unwrap_err(), "The tab changed after Sid looked. A fresh observation is needed.");
     look.reset_page();
@@ -259,8 +399,10 @@ fn a_scroll_is_refused_when_it_cannot_be_made() {
     let page = Scripted::new("d1");
     assert_eq!(scroll(&page, f64::NAN, 0., true, None).unwrap_err(), "The requested scroll position is invalid.");
     assert!(page.asked().is_empty());
+    assert!(scroll(&page, 0., f64::INFINITY, true, None).is_err() && page.asked().is_empty());
     scroll(&page, 0., 100., true, Some(4)).unwrap();
     assert_eq!(page.asked(), ["scroll [0.0,100.0,true,4]"]);
+    assert_eq!(scroll(&page, 0., 0., true, Some(404)).unwrap_err(), "The scroll target is no longer on the page.");
 }
 
 #[test]

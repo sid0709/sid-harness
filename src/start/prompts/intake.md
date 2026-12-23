@@ -9,7 +9,7 @@ A person asked a browser agent, in their own words, to do something for them. Th
 - "relentless": true when the request says to push through whatever comes ("do not stop", "whatever it takes", "do not ask me"), else false.
 - "show_screen": true when the request asks to be shown the page or the screen ("show me", "open it so I can see it", "show the page that says so"), so that the end must have it on the screen; false when it asks for a fact, or for something to be done, which the answer and the page's words settle without arranging the screen.
 - "writes_with_tools": true when the request asks to create, write, add or change something in the person's own data with the connected tools listed below (a page to write, a row to add, a record to change), so that the person is asked once, at the start, to allow it; false when the tools would only read or look things up, and when there are no tools.
-- "milestones": the stages of the task, in order, only when what one stage finds decides what the next does (whether the site offers the thing at all, then booking it, then finding its receipt): two to five, each with "title" (a few words for the person, in the language they wrote in), "done_when" (what shows that stage done, in one sentence) and "by": "browser" for a stage done on web pages, or "apps" for one done in the person's connected mail or calendar, which comes only after all the browser stages. The last browser stage ends where "done_when" says the task is done. An empty list for every other task: one page, one form, one search, one fact, however many steps it takes. Never make a stage of what is only on the way (opening the site, signing in, scrolling).
+- "milestones": the stages of the task, in order, only when what one stage finds decides what the next does (whether the site offers the thing at all, then booking it, then finding its receipt): two to five, each with "title" (a few words for the person, in the language they wrote in), "done_when" (what shows that stage done, in one sentence) and "by": "browser" for a stage done on web pages{{#if abilities}} or on the files of the chat{{/if}}, or "apps" for one done in the person's connected mail or calendar, which comes only after all the browser stages. The last browser stage ends where "done_when" says the task is done. An empty list for every other task: one page, one form, one search, one fact, however many steps it takes. Never make a stage of what is only on the way (opening the site, signing in, scrolling).
 - "summary": one short line for the person saying what will be done and where, in the language they wrote in.
 
 {{#if today}}Today's date is {{today}}. A date in the request that comes before it has passed, and a site that books or searches by date may not take it. Then the task is met on the nearest date the site does accept (the same day and month in the next year it allows, the rest of the request kept as it is), and the answer's first sentence says today's date, what the site accepts, what was used in its place and how that differs; it is never a reason to give the task up. A day such as "next week" or "tomorrow" is read from today's date and the answer says which dates it was.
@@ -47,6 +47,12 @@ The person asked with this page open. "start_url" is its address, exactly as wri
 Notes earlier runs kept, of the sites they ran on (under each site's name when there are several). Trust them for where a page is; the request decides whether one applies.
 
 {{site_notes}}
+{{/if}}{{#if abilities}}
+# What the agent can do besides pages
+
+{{abilities}}
+
+None of this needs a website: "start_url" and the approach name no site for it, and a request that needs nothing else has no "start_url". A file the request wants made is a requirement like any other, with what it must hold; when a page is to take the file, it is made and checked before that page asks for it.
 {{/if}}{{#if tools}}
 # Connected tools
 

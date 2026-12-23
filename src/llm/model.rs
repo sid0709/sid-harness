@@ -3,11 +3,14 @@
 
 mod checks;
 mod actions;
+mod entries;
 mod schema;
 pub(crate) use schema::reply_schema_with_browser;
 pub use actions::is_action_kind;
+pub use entries::RawEntry;
+pub(crate) use entries::secrets;
 pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
-use actions::{commit_of, fill, place_on_screen};
+use actions::{commit_of, kind_of, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::action::{Action, Commit, Kind, Point, Target};
 use crate::anchor;
 use crate::check::Check;
+use crate::ledger::PRIVATE;
 use crate::observe::Viewport;
 use crate::page::{PageMap, PageNode};
 use crate::run::{Status, StopInfo};
@@ -44,6 +48,8 @@ const MAX_LABEL_CHARS: usize = crate::TEXT_CHARS;
 /// The longest question for the CAPTCHA model: a sentence or two about what the picture shows.
 const MAX_CAPTCHA_QUESTION_CHARS: usize = 1000;
 const DEFAULT_WAIT_MS: u64 = 1000;
+/// Said of `ledger::PRIVATE` written where the value it stands for is to be typed.
+const NOT_KEPT: &str = "[private] only stands for a value your history does not keep: give the value itself";
 
 /// What the model answers at each step.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -225,9 +231,12 @@ pub struct RawAction {
     /// What to ask the CAPTCHA model about the picture, for a captcha action.
     #[serde(default)]
     pub question: Option<String>,
-    /// The name of the skill to read, for a skill.
+    /// The name of the skill to read, for a skill, or of the picture to keep, for a capture.
     #[serde(default)]
     pub name: Option<String>,
+    /// Whether a picture kept of the page holds the whole of it, for a capture.
+    #[serde(default)]
+    pub whole: Option<bool>,
     /// What a mail_code takes from the e-mail: "code" or "link".
     #[serde(default)]
     pub want: Option<String>,
@@ -264,7 +273,7 @@ pub struct RawAction {
     #[serde(default)]
     pub option: Option<String>,
     /// The node of the page map to act on, by its number, in DOM mode.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "entries::number")]
     pub target: Option<u32>,
     /// The pages to read out of sight, for a read_pages.
     #[serde(default)]
@@ -303,6 +312,12 @@ pub struct RawAction {
     /// For an eval: the script.
     #[serde(default)]
     pub source: Option<String>,
+    /// For a fill: the controls, each with what it is to hold.
+    #[serde(default, alias = "fields", alias = "values", alias = "items", deserialize_with = "entries::read", skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<RawEntry>,
+    /// For a fill of one control, written without a list: what it is to hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 /// A point of a drag's path as the model writes it.

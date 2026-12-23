@@ -22,6 +22,7 @@ fn look() -> Observation {
 }
 
 
+mod fill;
 mod idle;
 mod key_vault;
 mod keys;
@@ -30,6 +31,7 @@ mod misfiled;
 mod questions;
 mod loading;
 mod recovery;
+mod prefix;
 mod provenance;
 mod reading;
 mod sign_in;

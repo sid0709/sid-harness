@@ -79,6 +79,24 @@ pub struct Action {
     /// one that is not there yet is waited for. Never sent.
     #[serde(default, skip_serializing)]
     pub within: String,
+    /// Set on each action a `fill` was spread into (`model::entries`): the control is to end up holding what the action
+    /// says, whatever that takes, and one that does not take it holds nothing else up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Entry>,
+}
+
+/// What makes an action one entry of a `fill`: the harness's own single action for one of the controls the fill names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The id of the fill (`s1a2`), which all its entries share.
+    pub of: String,
+    /// For a control that is on or off (a box, a radio, a switch, a button that stays pressed): which it is to be. A click
+    /// flips such a control; an entry sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
+    /// The value is given anew also where the control shows it already: the page refused the form for want of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anew: bool,
 }
 
 /// A node of the page map named by an action: its number on the map the model was shown, and
@@ -138,12 +156,24 @@ impl Action {
             deferred: false,
             recipe_sig: String::new(),
             within: String::new(),
+            entry: None,
         }
     }
 
     /// The point the action acts at, when it has one.
     pub fn point(&self) -> Option<Point> {
         self.kind.point()
+    }
+
+    /// Whether the browser itself shows that the action did what it was for (`Kind::proves_itself`). What a fill put into
+    /// a control is read back from it, whatever kind of action brought it there.
+    pub fn proves_itself(&self) -> bool {
+        self.entry.is_some() || self.kind.proves_itself()
+    }
+
+    /// Whether that proof is one the browser reads back and can fail to bring (`Kind::needs_proof`).
+    pub fn needs_proof(&self) -> bool {
+        self.entry.is_some() || self.kind.needs_proof()
     }
 }
 
@@ -156,13 +186,15 @@ pub struct Point {
 
 
 /// Whether a batch needs no check of the model's to be followed by the rest of the plan: each of its actions is
-/// proved by the browser (`Kind::proves_itself`), or is the click that opens the list the choose after it picks in
-/// (a list that did not open fails the choose).
+/// proved by the browser (`Action::proves_itself`), or is the click that opens the list the choose after it picks in
+/// (a list that did not open fails the choose), or that brings what the fill after it fills in.
 pub fn batch_proves_itself(actions: &[Action]) -> bool {
     !actions.is_empty()
         && actions.iter().enumerate().all(|(at, action)| {
-            action.kind.proves_itself()
-                || (matches!(action.kind, Kind::Click { .. }) && action.commit == Commit::None && actions.get(at + 1).is_some_and(|next| matches!(next.kind, Kind::Choose { .. })))
+            action.proves_itself()
+                || (matches!(action.kind, Kind::Click { .. })
+                    && action.commit == Commit::None
+                    && actions.get(at + 1).is_some_and(|next| next.entry.is_some() || matches!(next.kind, Kind::Choose { .. })))
         })
 }
 

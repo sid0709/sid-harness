@@ -3,9 +3,10 @@
 use super::{Script, choice, decision, detail, plain};
 use crate::learn::Proposal;
 use crate::run::Choice;
+use crate::work::{Handed, Unfit, WorkFile, Workspace, named};
 use crate::mission::{
-    AskId, AskKind, AskState, Change, DraftNote, DraftState, Ending, How, Line, MissionEvent, MissionSnapshot,
-    OfferId, OfferState, RunState, Source,
+    AskId, AskKind, AskState, Change, Crew, DraftNote, DraftState, Ending, How, Line, MadeFile, MissionEvent, MissionSnapshot,
+    OfferId, OfferState, Piece, PieceId, PieceState, RunState, Source,
 };
 
 fn ask(leg: u32, id: &str) -> AskId {
@@ -224,4 +225,99 @@ fn a_question_s_answers_are_kept_and_an_older_mission_s_plain_answers_still_read
     let Change::Asked { question } = event.change else { panic!("an ask") };
     assert_eq!(question.options, vec![Choice::new("Blue"), Choice::new("Red")]);
     assert!(question.recommended().is_none() && question.why.is_empty());
+}
+
+#[test]
+fn a_file_made_anew_in_the_same_run_stands_where_it_stood() {
+    let file = |bytes: u64| MadeFile { name: "plan.pdf".into(), path: "/c/plan.pdf".into(), bytes, ..MadeFile::default() };
+    let shown = |script: &Script| -> Vec<u64> {
+        script.mission.lines.iter().filter_map(|line| if let Line::File { file } = line { Some(file.bytes) } else { None }).collect()
+    };
+    let mut script = Script::new();
+    script.begun("Write the plan").change(Change::File { file: file(1) });
+    script.change(Change::Step { text: "Reading it back".into() });
+    script.change(Change::File { file: file(2) });
+    assert_eq!(shown(&script), [2], "one line for one file, as it is now");
+    script.change(Change::Finished { answered: true, text: "Written.".into(), sources: Vec::new() });
+    script.begun("Make it shorter").change(Change::File { file: file(3) });
+    assert_eq!(shown(&script), [2, 3], "a later run shows the file it made in its own place");
+}
+
+#[test]
+fn what_the_person_handed_over_stands_before_their_words_wherever_they_say_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let chat = Workspace::open(folder.path().join("chat"));
+    let given = |name: &str| -> Vec<WorkFile> {
+        let what = Handed::Bytes { name: name.into(), bytes: b"%PDF-1.7".as_slice().into() };
+        chat.take(&[what]).unwrap().into_iter().map(|one| one.file).collect()
+    };
+    let (cv, letter, id) = (given("cv.pdf"), given("letter.pdf"), given("id.pdf"));
+    assert_eq!(Change::given(&[], &chat, "Apply"), None, "nothing is told of a message without files");
+    let mut script = Script::new();
+    script.change(Change::given(&cv, &chat, "Apply for the post").unwrap()).begun("Apply for the post");
+    script.change(Change::given(&letter, &chat, &named(&letter)).unwrap()).change(Change::Said { text: named(&letter) });
+    script.asked(plain("q1", "Which one is yours?"));
+    script.change(Change::given(&id, &chat, "This").unwrap()).change(Change::Answered { ask: ask(1, "q1"), said: "This".into(), card: "This".into() });
+    let lines: Vec<String> = script.mission.lines.iter().map(|line| match line {
+        Line::Given { files, alone } => {
+            assert!(files.iter().all(|file| file.path == chat.folder().join(&file.name) && file.called == "PDF" && file.bytes == 8));
+            format!("{}{}", files[0].name, if *alone { " alone" } else { "" })
+        }
+        Line::Person { text } => format!("person: {text}"),
+        Line::Ask { .. } => "ask".into(),
+        other => panic!("{other:?}"),
+    }).collect();
+    assert_eq!(lines, ["cv.pdf", "person: Apply for the post", "letter.pdf alone", "person: letter.pdf", "ask", "id.pdf", "person: This"]);
+    assert_eq!(script.mission.title, "Apply for the post");
+    let json = serde_json::to_string(&script.mission).unwrap();
+    assert_eq!(serde_json::from_str::<MissionSnapshot>(&json).unwrap(), script.mission);
+}
+
+#[test]
+fn a_file_is_seen_as_it_is_before_it_is_the_chats() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Costs.csv");
+    std::fs::write(&path, "item,price\nLamp,64\n").unwrap();
+    let seen = MadeFile::seen(&Handed::File(path.clone())).unwrap();
+    assert_eq!((seen.name.as_str(), seen.called.as_str(), seen.bytes, &seen.path), ("Costs.csv", "CSV table", 19, &path));
+    let picture = MadeFile::seen(&Handed::Bytes { name: "Picture.png".into(), bytes: b"\x89PNG\r\n\x1a\n".as_slice().into() }).unwrap();
+    assert_eq!((picture.media.as_str(), picture.path.as_os_str().len()), ("image/png", 0));
+    assert_eq!(MadeFile::seen(&Handed::File(folder.path().join("none"))), Err(Unfit::Gone));
+}
+
+#[test]
+fn the_pieces_of_a_task_change_in_place_and_none_goes_on_after_the_run() {
+    let piece = |state: PieceState, said: &str| Piece { title: "One".into(), state, said: said.into(), ..Piece::default() };
+    let crew = |script: &Script, at: usize| -> Vec<PieceState> {
+        let crews: Vec<&Crew> = script.mission.lines.iter().filter_map(|line| if let Line::Crew { crew } = line { Some(crew) } else { None }).collect();
+        crews[at].pieces.iter().map(|piece| piece.state).collect()
+    };
+    let begun = || Crew { number: 1, title: "Read the pages".into(), pieces: vec![Piece::default(), Piece::default(), Piece::default()] };
+    let at = |piece: u32| PieceId { crew: 1, piece };
+    let mut script = Script::new();
+    script.begun("Compare them").change(Change::Crew { crew: begun() });
+    script.change(Change::Piece { id: at(1), piece: piece(PieceState::Done, "Read.") });
+    script.change(Change::Piece { id: at(3), piece: piece(PieceState::Working, "Opening the page") });
+    script.change(Change::Piece { id: at(0), piece: piece(PieceState::Failed, "") });
+    script.change(Change::Piece { id: at(9), piece: piece(PieceState::Failed, "") });
+    script.change(Change::Piece { id: PieceId { crew: 2, piece: 1 }, piece: piece(PieceState::Failed, "") });
+    assert_eq!(crew(&script, 0), [PieceState::Done, PieceState::Waiting, PieceState::Working], "a piece it does not have changes nothing");
+    script.change(Change::Stopped { message: "Stopped.".into() });
+    assert_eq!(crew(&script, 0), [PieceState::Done, PieceState::Left, PieceState::Left]);
+    script.begun("Again").change(Change::Crew { crew: begun() });
+    let waits = |script: &Script| matches!(script.mission.lines.last(), Some(Line::Crew { crew }) if crew.waits());
+    script.change(Change::Piece { id: at(2), piece: Piece { waits: true, ..piece(PieceState::NeedsPerson, "Sign in") } });
+    assert!(waits(&script));
+    // It is over with the run, and no word of the person's moves it on any more.
+    let mut stopped = script.mission.clone();
+    let Some(Line::Crew { crew: last }) = stopped.lines.last_mut() else { panic!("the crew") };
+    last.end();
+    assert!(!last.waits() && last.pieces[1].state == PieceState::Left);
+    script.change(Change::Piece { id: at(2), piece: Piece::default() });
+    script.change(Change::Piece { id: at(1), piece: piece(PieceState::NeedsPerson, "Sign in") });
+    assert!(!waits(&script), "it ended so");
+    assert_eq!(crew(&script, 0)[0], PieceState::Done, "the crews of a later run are counted anew");
+    assert_eq!(crew(&script, 1)[0], PieceState::NeedsPerson);
+    let json = serde_json::to_string(&script.mission).unwrap();
+    assert_eq!(serde_json::from_str::<MissionSnapshot>(&json).unwrap(), script.mission);
 }

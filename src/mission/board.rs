@@ -6,7 +6,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::protocol::{Ask, AskState, Ending, Fact, How, Line, MissionSnapshot, RunState};
+use super::{
+    Piece,
+    protocol::{Ask, AskState, Ending, Fact, How, Line, MissionSnapshot, RunState},
+};
 use crate::{
     milestones::State,
     resource::{MemoryUse, ResourceEvent, ResourceKind, ResourceStatus},
@@ -17,6 +20,8 @@ use crate::{
 pub enum Need<'a> {
     /// Its run stopped for the person to act on the page, saying why.
     Handoff(&'a str),
+    /// A part of its task needs them to act on its page, while others are worked on.
+    Part(&'a Piece),
     /// The person holds its run's tab.
     Taken,
     /// A question still open.
@@ -25,12 +30,19 @@ pub enum Need<'a> {
     Fact(&'a Fact),
 }
 
-/// Everything `mission` waits on the person for: the handoff, the tab they hold, the open questions as they were
-/// asked, then the yes-or-nos. The Today rail (`agenda`) and the cards go by this one list.
+/// Everything `mission` waits on the person for: the handoff, else the parts of the task that wait for them; the tab they
+/// hold, the open questions as they were asked, then the yes-or-nos. The Today rail (`agenda`) and the cards go by this
+/// one list.
 pub fn needs(mission: &MissionSnapshot) -> Vec<Need<'_>> {
     let mut needs = Vec::new();
     if let RunState::Handoff { message } = &mission.run {
         needs.push(Need::Handoff(message));
+    } else {
+        let pieces = mission.lines.iter().flat_map(|line| match line {
+            Line::Crew { crew } => crew.pieces.as_slice(),
+            _ => &[],
+        });
+        needs.extend(pieces.filter(|piece| piece.waits).map(Need::Part));
     }
     if mission.taken {
         needs.push(Need::Taken);

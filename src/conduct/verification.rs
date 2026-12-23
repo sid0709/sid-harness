@@ -1,7 +1,7 @@
 //! Auto mode observes the same tab without sending input, repeating a submission, or spending
 //! planner calls while the site runs its own check or a person is using the page. A check that
 //! asks to be solved is handed to the model when the skill that handles it is on.
-use super::{Journey, RunBrowser};
+use super::{Journey, RunBrowser, inbox::Inbox};
 use crate::{
     mission::{RunCommand, Told},
     observe::Observation,
@@ -11,7 +11,7 @@ use crate::{
 };
 use serde_json::json;
 use std::{
-    sync::mpsc::{Receiver, RecvTimeoutError},
+    sync::mpsc::RecvTimeoutError,
     time::{Duration, Instant},
 };
 
@@ -99,7 +99,7 @@ impl Watch {
         agent: &Agent,
         id: &str,
         browser: &mut dyn RunBrowser,
-        commands: &Receiver<RunCommand>,
+        commands: &Inbox<'_>,
         message: &str,
         journey: &mut Journey,
     ) -> Result<Option<RunCommand>, String> {
@@ -241,7 +241,7 @@ fn watch_hand(
     agent: &Agent,
     id: &str,
     browser: &mut dyn RunBrowser,
-    commands: &Receiver<RunCommand>,
+    commands: &Inbox<'_>,
     message: &str,
     journey: &mut Journey,
 ) -> Result<Option<RunCommand>, String> {

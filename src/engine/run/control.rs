@@ -13,6 +13,7 @@ impl Agent {
         }
         let (url, finished, step) = (state.url.clone(), state.finished, state.step);
         let mut session = Session::new(task, profile);
+        session.files = self.files.clone();
         session.restore(state);
         session.notes.push(format!(
             "The run was interrupted after step {step} (the app closed) and goes on from your notes and the table of what you filled in. The browser opened {} again. It may not hold what you left in it: a form you were filling may be empty, and what you last sent may or may not have gone through. Look at the page first, and do not trust your memory of it.",

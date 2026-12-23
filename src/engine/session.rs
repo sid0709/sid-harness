@@ -1,6 +1,9 @@
 //! One run of one task: the task, the profile it acts as, the model's memory, and the run's state.
 
+mod failing;
 mod runtime;
+
+pub use failing::Failing;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -10,7 +13,8 @@ use std::time::{Instant, SystemTime};
 use crate::action::{Action, Batch};
 use crate::change::Signature;
 use crate::focus::FocusTarget;
-use crate::gate::{CommitState, FieldHold, ListHold};
+use crate::gate::{FieldHold, ListHold};
+use crate::gate::refusal::{Pressed, Refusal};
 use crate::fold::Prepared;
 use crate::ledger::{Fill, Filled};
 use crate::map::{Coverage, Settled};
@@ -84,6 +88,8 @@ pub struct Session {
     /// The decision model's calls made since the last trace entry, which carries them; and the
     /// last checkpoint as the trace shows it, until an entry carries it.
     pub pending_calls: Vec<ModelCall>,
+    /// What the run typed as secret, which none of its files is to hold.
+    pub(crate) unsaid: crate::trace::Unsaid,
     /// How many turns of the history were folded since the last trace entry, which carries it;
     /// and how many in all.
     pub folded_now: usize,
@@ -194,10 +200,12 @@ pub struct Session {
     pub last_look: Option<LastLook>,
     /// How many checks in a row the checker could not tell: the second asks for a picture.
     pub unsure_checks: u32,
-    /// The click that sends the page, as the last plan kept it; how many times a send was held
-    /// on this page for the to-do list; and that the page refused the last send, so the next is
-    /// held for one look.
-    pub commit: CommitState,
+    /// The last click that sent the page or went on, until the page answers it, and the refusal the
+    /// page answered with, until it takes the click (`gate::refusal`); how many times a send was held on
+    /// this page for the to-do list; and that the page refused an answer, so the next send is held for
+    /// one look.
+    pub(crate) pressed: Option<Pressed>,
+    pub(crate) refusal: Option<Refusal>,
     pub list_hold: ListHold,
     pub send_refused: bool,
     /// What the person wrote since the model last looked, oldest first.
@@ -234,6 +242,8 @@ pub struct Session {
     /// reported done (`ledger.rs`).
     pub ledger: Vec<Filled>,
     pub fill_pending: Vec<Fill>,
+    /// The files of the chat (`Agent::with_files`).
+    pub(crate) files: Option<crate::work::Workspace>,
     /// The ids of the person's saved answers the run read (`recall`), for the ranking by use.
     pub recalled: Vec<String>,
     /// The names of the skills the run read (`skill`): for the report, and for the most it may read (`skill::MAX_READ`).
@@ -255,6 +265,8 @@ pub struct Session {
     /// What the run's scripts returned (`Kind::Eval`), the newest `evidence::MAX_SEEN_PAGES` of them, each at the origin it ran at: an
     /// answer's lines are looked up in them as in a page (`evidence::sources`), though they are no page the run shows at its end.
     pub(crate) script_answers: Vec<crate::observe::ReadPage>,
+    /// What the run's tools returned, each with its tool's title, for the same lookup (`evidence::keep_tool_answer`).
+    pub(crate) tool_answers: Vec<(String, String)>,
     /// The tool call last asked for (its id and arguments) and how many times in a row it was asked: the same call answers the same
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
@@ -374,6 +386,10 @@ pub struct Session {
     pub requirements_gaps: Vec<String>,
     /// For each of those, what was shown against it, in words (`gate::hold_done`).
     pub requirements_why: BTreeMap<String, String>,
+    /// What a "done" that stands leaves not confirmed, of the requirements; and whether nobody could read it against them, so
+    /// that it is the model's word alone (`gate::hold_done`). Told with the run's end (`Report`).
+    pub not_confirmed: Vec<String>,
+    pub done_unchecked: bool,
     /// What the run learned of how to work a kind of control (`recipes.rs`); the kinds of control a
     /// pick needed Enter on that the browser did not press it in; and whether the model has pressed
     /// Enter since.
@@ -406,8 +422,10 @@ pub struct Session {
     /// The controls the map could read nothing from that the model was already shown a picture
     /// of, by identity: the model is told to look at one when it comes into view, and after the run acts on one.
     pub unreadable_seen: BTreeSet<String>,
-    /// Set once a check failed: the rest of the run goes without them.
-    pub checks_off: bool,
+    /// How the checks of the screen and the driving model have been failing: the checks rest for it, and the driving model does
+    /// while another stands in for it (`Agent::with_stand_in`).
+    pub checker: Failing,
+    pub driver: Failing,
     /// The window as the last look saw it, to check the pictures sent mid-batch against.
     pub viewport: Viewport,
     /// Counts the plans the model has made, and what the current one fills in, by zone, for the

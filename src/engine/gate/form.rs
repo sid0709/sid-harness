@@ -1,45 +1,7 @@
 use super::*;
+use crate::act::fill::hold_back;
 
 impl Agent {
-    /// Says whether the page refused the click that sent it: the click went through, the look
-    /// after it is on the same address, and the decision model reads on the screenshots that the
-    /// form is still there with messages that answers are missing or wrong, not a confirmation
-    /// or the next step. The model is told, with the fields it read as empty, and the next such
-    /// click is held for one look. A recorded run sent a page again at once, twice in two
-    /// minutes, and the page refused it as possible spam. The session is locked.
-    pub(crate) fn note_refused_send(&self, s: &mut Session, obs: &Observation) {
-        if !s.commit.done || s.commit.url != without_fragment(&obs.url) || !self.checks_on(s) {
-            return;
-        }
-        // This send is judged once: the next plan's send is a new one.
-        s.commit = CommitState::default();
-        let Some(decider) = self.decider_for(s) else { return };
-        let mut questions = BTreeMap::new();
-        questions.insert(
-            ASK_SEND_REFUSED.to_string(),
-            Question::yes_no("The button that sends this form was just pressed. Does the page still show the same form, with messages that some answers are missing or wrong (text beside fields, or a list of problems), rather than a confirmation, a new step of the form with other questions, or a page that asks for something else?"),
-        );
-        let started = SystemTime::now();
-        let answered = decider.decide(Decision { state: page_state(obs, s.task.dom_mode(), false), questions, rule: "send_refused" });
-        s.pending_calls.push(ModelCall::decision("the page refused the send", answered.as_ref(), started));
-        let Ok(verdicts) = answered else { return };
-        s.usage.add(verdicts.usage);
-        if verdicts.yes(ASK_SEND_REFUSED).unwrap_or(0.0) < crate::review::LIKELY {
-            return;
-        }
-        let left: Vec<String> = s.empty_fields_on(&obs.url).iter().map(|n| n.to_string()).collect();
-        let named = if left.is_empty() {
-            "Read on the survey which answers the page says are missing or wrong.".to_string()
-        } else {
-            format!("You read these fields as empty: {}. Read on the survey which answers the page says are missing or wrong.", quoted(&left))
-        };
-        s.send_refused = true;
-        s.notes.push(format!(
-            "The page did not accept the click that sends it: it still shows the form, with messages about its answers. {named} An answer that looks chosen on the screen may not be registered by the page. Set each such field again: for a choice, open its list and click the option you want; for a box, click it, clear it and enter the value again. A message beside a field that already shows the right answer may be left from the last send: do not change that field, it clears when the page is sent again. Plan only those fields on this look. The click that sends the page is held until your next look, when you have seen the fields set."
-        ));
-        s.survey_again = true;
-    }
-
     /// Judges, for each list the page draws that the browser could not read an answer from,
     /// whether its box holds one: a decision model reads the words the box shows (its label,
     /// the option or the prompt, a message about it) and answers yes or no. No class name, no
@@ -111,8 +73,8 @@ impl Agent {
 /// Keeps the typing of the person's vault details to what they allow. A detail the model names
 /// by key is typed by the runner, which holds the value; here the key is checked: one the vault
 /// does not have, or the person keeps to themselves, is taken out of the plan; one that is
-/// asked about each run holds the plan from there on until the person answers, as a click to
-/// ask about does; a detail the model may read is simply typed. In auto mode the person takes no
+/// asked about each run holds the plan from there on until the person answers (of a fill, that
+/// one entry), as a click to ask about does; a detail the model may read is simply typed. In auto mode the person takes no
 /// part: a detail they would be asked about is typed as the others are (the model still never
 /// sees its value), and one they keep to themselves stays out.
 pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) {
@@ -204,7 +166,7 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                     continue;
                 }
                 None => {
-                    let held = planned.split_off(at);
+                    let held = hold_back(planned, at);
                     dropped.push(format!("typing {} was held back ({} with it): the person is asked first", field.label, prompt::count(held.len() - 1, "later action")));
                     if s.vault_asked.insert(key.clone()) {
                         let text = if crate::keys::parse_reference(&key).is_some() {
@@ -220,7 +182,7 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                         "The harness did not enter {} (vault key {key:?}): the person is asked first. Go on with everything else meanwhile; when they have answered you are told, and then plan that typing again.",
                         field.label
                     ));
-                    return;
+                    continue;
                 }
             }
         }
@@ -250,19 +212,30 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
         };
         let (x, y, named) = (*x, *y, resource.trim().to_string());
         let chosen = (if named.is_empty() { s.task.default_resource() } else { s.task.resource(&named) }).cloned();
-        let Some(file) = chosen else {
-            if s.task.resources.is_empty() {
+        let of_the_chat = s.files.as_ref().filter(|files| !files.is_empty());
+        if chosen.is_none()
+            && let Some(file) = of_the_chat.and_then(|files| files.find(named.trim_start_matches(crate::work::UPLOADED)))
+        {
+            let shown = file.name.rsplit('/').next().unwrap_or(&file.name).to_owned();
+            planned[at].kind = Kind::Upload { x, y, resource: format!("{}{}", crate::work::UPLOADED, file.name), file_name: shown };
+            at += 1;
+            continue;
+        }
+        // With files of the chat at hand, one of them may be the one meant: no file goes unnamed.
+        let unnamed = named.is_empty() && of_the_chat.is_some();
+        let Some(file) = chosen.filter(|_| !unnamed) else {
+            if s.task.resources.is_empty() && of_the_chat.is_none() {
                 dropped.push(format!("action {} (upload): the person gave no file to attach", at + 1));
                 s.notes.push("The person gave no file to attach: leave the control that asks for one empty, and say so in your notes.".to_string());
             } else if named.is_empty() {
                 dropped.push(format!("action {} (upload): it named no file, and none is the default", at + 1));
                 s.notes.push(format!(
-                    "An upload must name the file to attach, by its id: more than one could serve and none is marked default. Choose by the job the page describes and what the notes say, then plan the upload again with its \"resource\". The ids are: {}.",
-                    file_ids(&s.task)
+                    "An upload must name the file to attach: more than one could serve. Choose by what the page asks for and what the notes say, then plan the upload again with its \"resource\". {}",
+                    files_to_name(s)
                 ));
             } else {
                 dropped.push(format!("action {} (upload): there is no file {named:?}", at + 1));
-                s.notes.push(format!("There is no file {named:?} to attach. The ids are: {}.", file_ids(&s.task)));
+                s.notes.push(format!("There is no file {named:?} to attach. {}", files_to_name(s)));
             }
             planned.remove(at);
             continue;
@@ -278,7 +251,7 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
                     continue;
                 }
                 None => {
-                    let held = planned.split_off(at);
+                    let held = hold_back(planned, at);
                     dropped.push(format!("attaching {} was held back ({} with it): the person is asked first", file.description, prompt::count(held.len() - 1, "later action")));
                     if s.vault_asked.insert(key.clone()) {
                         let question = Asked {
@@ -294,7 +267,7 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
                         "The harness did not attach {} (file {:?}): the person is asked first. Go on with everything else meanwhile; when they have answered you are told, and then plan that upload again.",
                         file.description, file.id
                     ));
-                    return;
+                    continue;
                 }
             }
         }
@@ -302,9 +275,19 @@ pub(super) fn hold_upload(s: &mut Session, planned: &mut Vec<Action>, dropped: &
     }
 }
 
-/// The ids of the files the task has, for a note to a model that named another.
-fn file_ids(task: &Task) -> String {
-    task.resources.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")
+/// How the files an upload may name are named, for a note to a model that named another: the ids of the person's files, and
+/// the names of the chat's.
+fn files_to_name(s: &Session) -> String {
+    let ids: Vec<&str> = s.task.resources.iter().map(|r| r.id.as_str()).collect();
+    let names: Vec<String> = s.files.iter().flat_map(|files| files.files()).map(|file| file.name).collect();
+    let mut said = Vec::new();
+    if !ids.is_empty() {
+        said.push(format!("The ids are: {}.", ids.join(", ")));
+    }
+    if !names.is_empty() {
+        said.push(format!("The files of this chat, by name: {}.", names.join(", ")));
+    }
+    said.join(" ")
 }
 
 pub(super) const REQUIRED_PASS_MESSAGE: &str = "Some required fields are still empty; going back to them.";

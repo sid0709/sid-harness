@@ -1,14 +1,15 @@
 use super::*;
 
 /// The plan without the clicks the model named as the one that sends the page or goes on to the
-/// next (and what follows each up to the next point), and those clicks.
+/// next (and what follows each up to the next point), and those clicks. A fill has none: a box it
+/// ticks to agree to something sends nothing.
 pub(super) fn without_commits(planned: &[Action]) -> (Vec<Action>, Vec<Action>) {
     let mut kept = Vec::new();
     let mut held = Vec::new();
     let mut dropping = false;
     for action in planned {
-        if action.point().is_some() {
-            dropping = action.commit != crate::action::Commit::None;
+        if action.point().is_some() || action.entry.is_some() {
+            dropping = action.commit != crate::action::Commit::None && action.entry.is_none();
         }
         if dropping { held.push(action.clone()) } else { kept.push(action.clone()) }
     }
@@ -79,12 +80,20 @@ pub(super) fn hold_for_list(s: &mut Session, obs: &Observation, planned: &mut Ve
 
 /// Takes the click that commits something beyond the page out of the first plan after the page
 /// refused one, so the fields the page named are set and seen set before the page is sent again.
+/// What a fill sets is entered anew, whatever stands there, and the browser itself sees that it is set
+/// before the click after it goes: such a click waits for no look.
 pub(super) fn hold_refused_send(s: &mut Session, planned: &mut Vec<Action>, dropped: &mut Vec<String>) {
     if !s.send_refused {
         return;
     }
     s.send_refused = false;
-    let Some(at) = planned.iter().position(|a| a.commit.irreversible().is_some()) else { return };
+    for entry in planned.iter_mut().filter_map(|action| action.entry.as_mut()) {
+        entry.anew = true;
+    }
+    let Some(at) = planned.iter().position(|a| a.entry.is_none() && a.commit.irreversible().is_some()) else { return };
+    if planned[..at].iter().any(|action| action.entry.is_some()) {
+        return;
+    }
     let held = planned.split_off(at);
     dropped.push(format!(
         "{} was held back ({} with it): the page refused the last send, and the fields it named are set first",
@@ -92,25 +101,6 @@ pub(super) fn hold_refused_send(s: &mut Session, planned: &mut Vec<Action>, drop
         prompt::count(held.len() - 1, "later action")
     ));
     s.survey_again = true;
-}
-
-impl Session {
-    /// Remembers the click that sends the page or goes on when the plan keeps one.
-    pub(crate) fn note_commit_planned(&mut self, planned: &[Action], obs: &Observation) {
-        if let Some(click) = planned.iter().find(|a| a.commit != crate::action::Commit::None) {
-            self.commit = CommitState { id: click.id.clone(), url: without_fragment(&obs.url).to_string(), done: false, send: click.commit.irreversible().is_some() };
-        }
-    }
-
-    /// Records that the click that sends the page went through, when its result came.
-    pub(crate) fn note_commit_results(&mut self, results: &[crate::observe::ActionResult]) {
-        if self.commit.id.is_empty() || self.commit.done {
-            return;
-        }
-        if results.iter().any(|r| r.id == self.commit.id && r.ok) {
-            self.commit.done = true;
-        }
-    }
 }
 
 /// Names in quotes, in a list.

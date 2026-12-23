@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Gardens that look for helpers</title>
+<!-- A list of the same thing many times, each with a form of its own (`form.html`). `?of=12` says how many. -->
+<h1>Gardens that look for helpers</h1>
+<ul id="gardens"></ul>
+<script>
+    const of = Number(new URLSearchParams(location.search).get('of'));
+    document.getElementById('gardens').innerHTML = Array.from({ length: of }, (_, at) => `<li><a href="form.html?garden=${at + 1}">Garden ${at + 1}</a></li>`).join('');
+</script>

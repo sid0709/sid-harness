@@ -7,7 +7,7 @@ struct Picks(&'static str, &'static [(&'static str, f64)]);
 impl Decider for Picks {
     fn decide(&self, decision: Decision) -> Result<Verdicts, Error> {
         let question = &decision.questions[ASK_ROUTE];
-        assert_eq!(question.options.len(), 5);
+        assert_eq!(question.options.len(), 6);
         assert!(matches!(&decision.state[0], Part::Text(text) if text.contains("opening hours")));
         let mut answers = BTreeMap::new();
         answers.insert(

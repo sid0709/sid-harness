@@ -326,8 +326,7 @@ fn turn_tokens(turn: &Turn) -> usize {
 pub fn summary_line(number: u32, message: &str, actions: &[Action]) -> String {
     let mut line = format!("step {number}: {}", message.trim());
     if !actions.is_empty() {
-        let parts: Vec<String> = actions.iter().map(describe).collect();
-        line.push_str(&format!(" [{}]", parts.join("; ")));
+        line.push_str(&format!(" [{}]", crate::act::fill::phrases(actions, describe).join("; ")));
     }
     line
 }
@@ -339,6 +338,13 @@ fn target_name(action: &Action) -> String {
 
 /// One short phrase saying what an action did, for the history and the trace.
 pub(crate) fn describe(action: &Action) -> String {
+    if let Some(entry) = &action.entry {
+        let what = match entry.on {
+            Some(on) => format!("set to {on}"),
+            None => describe(&Action { entry: None, deferred: false, ..action.clone() }),
+        };
+        return format!("fill {}: {what}", crate::act::fill::control_of(action));
+    }
     if action.deferred {
         return format!("click {:?}, a control found on the look it runs on", clip(&action.label, 60));
     }
@@ -371,6 +377,12 @@ pub(crate) fn describe(action: &Action) -> String {
         Kind::CloseTab { tab: None } => "close this tab".to_string(),
         Kind::ParkTab { tab } => format!("park tab {tab}"),
         Kind::Read => format!("read {}", target_name(action)),
+        Kind::Capture { name, whole } => {
+            let of = if *whole { "the whole page".to_string() } else if action.target.is_some() { target_name(action) } else { "the page".to_string() };
+            if name.is_empty() { format!("keep a picture of {of}") } else { format!("keep a picture of {of} as {name}") }
+        }
+        Kind::Download { .. } if action.target.is_some() => format!("download what {} leads to", target_name(action)),
+        Kind::Download { url } => format!("download {url}"),
         Kind::Survey => "survey".to_string(),
         Kind::Resume => "resume the kept plan".to_string(),
         Kind::Recall { key } => format!("recall {key}"),

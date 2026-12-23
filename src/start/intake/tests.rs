@@ -39,7 +39,7 @@ fn an_answer_to_what_the_agent_asked_is_told_to_belong_to_the_task_that_was_bein
     let rule = told.find("the task is still the one that was being done").expect("the rule");
     assert!(told.find("waiting for the person's answer to: \"May I create an account?\"").unwrap() < rule && rule < told.find("# The request").unwrap());
     assert!(told.contains("Never make the answer itself the whole task"));
-    assert!(told.contains("write \"keep\" in \"allow\"") && !alone.contains("keep"), "only a request with a conversation is told of keeping what was allowed");
+    assert!(told.contains("write \"keep\" in \"allow\"") && !alone.contains("\"keep\""), "only a request with a conversation is told of keeping what was allowed");
 }
 
 #[test]
@@ -259,6 +259,23 @@ fn the_sheet_is_read_with_the_tools_the_run_has_and_may_start_nowhere() {
     assert!(prompt.contains("# Connected tools") && prompt.contains("Notion · read a page"));
     // The plain call is the same call with no tools.
     understand_in_language(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "").unwrap();
+    assert!(!model.0.lock().unwrap().contains("Connected tools"));
+}
+
+#[test]
+fn the_runs_own_tools_are_told_apart_from_the_persons_apps() {
+    let mut tools = notion_tools();
+    tools.push(crate::work::tool::tool(&crate::work::Nothing, false));
+    tools.push(crate::work::code::tool("Python 3.0"));
+    let model = Recording(Default::default());
+    understand_with_tools(&model, "read two of my pages in notion", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &tools).unwrap();
+    let prompt = model.0.lock().unwrap().clone();
+    let (own, connected) = prompt.split_once("# Connected tools").expect("both are told");
+    assert!(own.contains("# What the agent can do besides pages\n\n- It keeps the files of this chat") && !connected.contains("files of this chat"), "{prompt}");
+    assert!(own.contains("\n- It writes programs and runs them on those files") && !connected.contains("programs"), "{prompt}");
+    assert!(own.contains("a stage done on web pages or on the files of the chat, or \"apps\""));
+    // A run with only its own tools has no app to work through.
+    understand_with_tools(&model, "read it", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &tools[2..]).unwrap();
     assert!(!model.0.lock().unwrap().contains("Connected tools"));
 }
 

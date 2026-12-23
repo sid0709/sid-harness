@@ -114,6 +114,38 @@ fn a_page_whose_form_sits_in_its_header_is_not_waited_for_when_the_decision_mode
     assert_eq!(step.status, Status::Working);
 }
 
+/// A page the browser knows to be at rest is not asked about: only one that may still bring something, that shows next to nothing, or
+/// that says it is at work is.
+#[test]
+fn the_decision_model_is_asked_whether_a_page_loads_only_when_the_browser_does_not_know() {
+    use crate::observe::PageLoad;
+    use crate::page::{PageMap, PageNode};
+    let asked_of = |load: PageLoad, change: &dyn Fn(&mut Vec<PageNode>)| {
+        let model = Planning(r#"{"status":"working","message":"Looking.","actions":[{"kind":"click","target":2}]}"#, Default::default());
+        let (decider, questions) = crate::testing::Asked::of(&[]);
+        let agent = Agent::new(Config::default(), Box::new(model)).with_decider(decider);
+        let mut task = Task::new("open the first one");
+        task.mode = crate::task::Mode::Hybrid;
+        let id = agent.start(task, Profile::default());
+        let mut obs = look();
+        obs.url = "https://example.test/".to_string();
+        let mut page = buttons(1, &["Open", "Share", "Remove"]);
+        change(&mut page.nodes);
+        obs.page = Some(PageMap { nodes: page.nodes });
+        obs.load = Some(load);
+        agent.step(&id, obs).unwrap();
+        let questions = questions.lock().unwrap();
+        questions.iter().filter(|question| question.contains("loading")).count()
+    };
+    let known = PageLoad { drawn: true, idle: true, at_rest: true, ..Default::default() };
+    let as_it_is = |_: &mut Vec<PageNode>| {};
+    assert_eq!(asked_of(known.clone(), &as_it_is), 0);
+    assert_eq!(asked_of(PageLoad { at_rest: false, ..known.clone() }, &as_it_is), 1, "something may still come");
+    assert_eq!(asked_of(known.clone(), &|nodes| nodes.truncate(3)), 1, "a page with next to nothing on it may be one that has yet to begin");
+    assert_eq!(asked_of(known.clone(), &|nodes| nodes[0].role = "progressbar".into()), 1, "it says it is at work");
+    assert_eq!(asked_of(known, &|nodes| nodes[1].states.push("busy".into())), 1, "a part of it says so");
+}
+
 /// A model that plans the same thing every time and counts how often it was asked.
 pub(super) struct Planning(pub(super) &'static str, pub(super) std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
@@ -168,12 +200,14 @@ fn what_the_browser_held_back_when_the_page_changed_goes_on_found_again_with_no_
 #[test]
 fn what_the_browser_held_is_not_lost_to_a_page_still_loading_or_to_a_click_that_waits_behind_it() {
     let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let loading = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let plan = r#"{"status":"working","message":"Clicking.","actions":[{"kind":"click","target":2,"label":"A"},{"kind":"click","target":3,"label":"B"},{"kind":"click","target":null,"x":null,"y":null,"label":"Mobile"}]}"#;
-    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Planning(plan, asked.clone())));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Planning(plan, asked.clone()))).with_decider(Box::new(LoadingWhile(loading.clone())));
     let mut task = Task::new("click them");
     task.mode = crate::task::Mode::Hybrid;
     let id = agent.start(task, Profile::default());
-    let mut obs = look();
+    let here = || Observation { url: "https://example.test/apply".into(), ..look() };
+    let mut obs = here();
     obs.page = Some(buttons(1, &["A", "B"]));
     // A and B go out; the click named by words waits behind them for the look after.
     let first = agent.step(&id, obs).unwrap();
@@ -183,22 +217,24 @@ fn what_the_browser_held_is_not_lost_to_a_page_still_loading_or_to_a_click_that_
         results.extend(ids.iter().map(|id| ActionResult { id: id.to_string(), ok: false, held: true, error: "not run: the page changed after s1a1".into(), ..Default::default() }));
         results
     };
-    // B was held, and the page is still loading (only its frame): it is waited for, and B is not lost.
-    let mut obs = look();
+    // B was held, and the page is still loading (only its frame), as the decision model says: it is waited for, and B is not lost.
+    loading.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut obs = here();
     obs.page = Some(crate::page::PageMap { nodes: vec![crate::page::PageNode { id: 1, role: "banner".into(), x: 0.0, y: 0.0, w: 100.0, h: 10.0, ..Default::default() }] });
     obs.results = held(&["s1a2"]);
     let waiting = agent.step(&id, obs).unwrap();
     assert!(matches!(waiting.actions[0].kind, Kind::Wait { .. }), "{:?}", waiting.actions);
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    loading.store(false, std::sync::atomic::Ordering::SeqCst);
     // The page is there: B goes out found again, with the click named by words still behind it, and the model is not asked.
-    let mut obs = look();
+    let mut obs = here();
     obs.page = Some(buttons(11, &["A", "B"]));
     let resumed = agent.step(&id, obs).unwrap();
     assert_eq!(resumed.actions.iter().map(|a| (a.id.as_str(), a.target.as_ref().map(|t| t.id))).collect::<Vec<_>>(), vec![("s1a2", Some(13))]);
     assert!(agent.session(&id).unwrap().lock().unwrap().continuation, "the click that waits is still to come");
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
     // With the option on the map the click goes out bound to it, in the same plan, with no model call.
-    let mut obs = look();
+    let mut obs = here();
     let node = |id: u32, role: &str, name: &str, y: f64| crate::page::PageNode { id, role: role.into(), name: name.into(), x: 10.0, y, w: 30.0, h: 10.0, ..Default::default() };
     obs.page = Some(crate::page::PageMap { nodes: vec![node(11, "heading", "Application", 5.0), node(12, "button", "A", 20.0), node(13, "button", "B", 35.0), node(14, "option", "Mobile", 50.0)] });
     obs.results = vec![ActionResult { id: "s1a2".into(), ok: true, ..Default::default() }];

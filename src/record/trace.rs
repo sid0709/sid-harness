@@ -27,6 +27,9 @@
 
 mod writer;
 mod agent;
+mod unsaid;
+
+pub(crate) use unsaid::Unsaid;
 
 use std::fs;
 use std::io::Write;

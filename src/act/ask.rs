@@ -10,6 +10,7 @@
 //! `events.jsonl`, each with a code.
 
 mod decisions;
+mod surely;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use crate::gate::refusal::cause::{ASK_CAUSE, CauseCheck};
 use crate::model::LabelResolver;
 use crate::page::{PageMap, PageNode};
 use crate::ports::{Decider, Decision, Error, Part, Question, Verdicts};
@@ -273,7 +275,19 @@ pub struct PendingAudit {
     /// What the model said, which a note quotes back.
     pub said: String,
     pub started: std::time::SystemTime,
-    pub handle: JoinHandle<Result<(f64, f64, Verdicts), Error>>,
+    pub handle: JoinHandle<Result<Audited, Error>>,
+}
+
+/// What the audit found.
+#[derive(Debug)]
+pub struct Audited {
+    /// How sure it is that what the model reports is on the page, and that it takes two things for one; not asked when the model
+    /// reported nothing.
+    pub supported: Option<f64>,
+    pub conflated: f64,
+    /// A cause the model gave for a refusal that stands and that the page does not state (`gate::refusal::cause`).
+    pub cause: Option<String>,
+    pub verdicts: Verdicts,
 }
 /// The most bytes of the page map the question whether the page is loading is given: what is in view and a little beside it (a budget
 /// for the question, not a reading of the page).
@@ -374,9 +388,40 @@ fn tools_text(before: &[String], this_look: &[String]) -> String {
 /// Puts what the model said it saw on a look to the decision model, with the text of the page it was looking at, what the connected tools
 /// returned (`tools_text`, empty for a run with none) and what it had noted before: how sure it is that what the model reports of the page
 /// is on the page or in what the tools returned, and how sure that it takes two things for one that the text shows to differ (the same
-/// surname for the same person, a similar title for the same paper). Both come back, with the verdicts, for the log.
-fn ask_audit(decider: &(dyn Decider + Send + Sync), map: &str, earlier: &str, tools: &str, said: &str) -> Result<(f64, f64, Verdicts), Error> {
+/// surname for the same person, a similar title for the same paper). While the page stands by a refusal, `cause` is asked in the
+/// same call. All of it comes back, with the verdicts, for the log.
+fn ask_audit(decider: &(dyn Decider + Send + Sync), map: &str, earlier: &str, tools: &str, said: &str, cause: Option<&CauseCheck>) -> Result<Audited, Error> {
     let tools = tools.trim();
+    let mut questions = BTreeMap::new();
+    if let Some(cause) = cause {
+        questions.insert(ASK_CAUSE.to_string(), cause.question());
+    }
+    if !said.is_empty() {
+        questions.extend(audit_questions(tools));
+    }
+    let earlier = if earlier.trim().is_empty() { "(none)" } else { earlier.trim() };
+    let said = if said.is_empty() { "(nothing)" } else { said };
+    let (seen, listing) = if tools.is_empty() {
+        (String::new(), String::new())
+    } else {
+        ("what the connected tools returned to it beside the page, ".to_string(), format!("\n\nWHAT THE CONNECTED TOOLS RETURNED (data the helper was shown beside the page; it counts as what the page shows):\n{tools}"))
+    };
+    let state = vec![Part::Text(format!(
+        "A helper is doing a task in a web browser. Below are the text of the page it is on, as the browser reports it (what is on the screen now first), {seen}what the helper had noted before this look, and what it says it observed on this look.\n\nTHE PAGE:\n{map}{listing}\n\nTHE HELPER'S EARLIER NOTES:\n{earlier}\n\nWHAT THE HELPER SAYS IT OBSERVED:\n{said}"
+    ))];
+    let reported = questions.contains_key(ASK_SUPPORTED);
+    let verdicts = decider.decide(Decision { state, questions, rule: "audit" })?;
+    let supported = verdicts.yes(ASK_SUPPORTED);
+    if reported && supported.is_none() {
+        return Err(Error::new(crate::ports::ErrorKind::Other, "the decision model gave no answer to \"supported\""));
+    }
+    let conflated = verdicts.yes(ASK_CONFLATED).unwrap_or(0.0);
+    let cause = cause.and_then(|cause| cause.read(&verdicts));
+    Ok(Audited { supported, conflated, cause, verdicts })
+}
+
+/// The two questions about what the model reports of the page, by key.
+fn audit_questions(tools: &str) -> BTreeMap<String, Question> {
     let mut questions = BTreeMap::new();
     questions.insert(
         ASK_SUPPORTED.to_string(),
@@ -394,19 +439,7 @@ fn ask_audit(decider: &(dyn Decider + Send + Sync), map: &str, earlier: &str, to
             "Does what the helper says it observed treat two things as one that the page text, the connected tools' results or the helper's earlier notes show to differ: the same person (a different first name or initial, a different title, employer or place), the same paper, product, place or company (a different title, year, name or number)? A shared surname or a similar title alone does not make them the same. Answer yes only when the text shows the difference."
         }),
     );
-    let earlier = if earlier.trim().is_empty() { "(none)" } else { earlier.trim() };
-    let (seen, listing) = if tools.is_empty() {
-        (String::new(), String::new())
-    } else {
-        ("what the connected tools returned to it beside the page, ".to_string(), format!("\n\nWHAT THE CONNECTED TOOLS RETURNED (data the helper was shown beside the page; it counts as what the page shows):\n{tools}"))
-    };
-    let state = vec![Part::Text(format!(
-        "A helper is doing a task in a web browser. Below are the text of the page it is on, as the browser reports it (what is on the screen now first), {seen}what the helper had noted before this look, and what it says it observed on this look.\n\nTHE PAGE:\n{map}{listing}\n\nTHE HELPER'S EARLIER NOTES:\n{earlier}\n\nWHAT THE HELPER SAYS IT OBSERVED:\n{said}"
-    ))];
-    let verdicts = decider.decide(Decision { state, questions, rule: "audit" })?;
-    let supported = verdicts.yes(ASK_SUPPORTED).ok_or_else(|| Error::new(crate::ports::ErrorKind::Other, "the decision model gave no answer to \"supported\""))?;
-    let conflated = verdicts.yes(ASK_CONFLATED).unwrap_or(0.0);
-    Ok((supported, conflated, verdicts))
+    questions
 }
 
 /// The text cut to at most `max` characters, with an ellipsis when it was cut.

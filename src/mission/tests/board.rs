@@ -4,8 +4,8 @@ use super::{Script, choice, decision, plain};
 use crate::{
     milestones::{Item, Milestones, State},
     mission::{
-        AskAnswer, AskId, Change, Intent, MissionSnapshot,
-        board::{Card, Mood, Standing, Use, card, needs, voice},
+        AskAnswer, AskId, Change, Crew, Intent, MissionSnapshot, Piece, PieceId, PieceState,
+        board::{Card, Mood, Need, Standing, Use, card, needs, voice},
         intend,
     },
     resource::{ResourceEvent, ResourceKind, ResourceStatus},
@@ -197,4 +197,25 @@ fn the_agents_line_is_about_who_waits_then_who_works() {
     assert_eq!(voice([("working", &working.mission)]).mood, Mood::Waiting);
     assert_eq!(voice([("working", &working.mission), ("asking", &asking.mission)]).mood, Mood::NeedsYou);
     assert_eq!(needs(&working.mission).len(), 1);
+}
+
+/// While others of its parts are worked on, a part that needs the person makes the mission one that waits for them.
+#[test]
+fn a_part_that_waits_for_the_person_is_what_its_mission_needs() {
+    let mut script = Script::new();
+    let piece = |title: &str, state, waits, said: &str| Piece { title: title.into(), state, waits, said: said.into(), page: String::new() };
+    let pieces = vec![piece("One", PieceState::Working, false, ""), piece("Two", PieceState::Working, false, "")];
+    script.begun("Fill in both forms").change(Change::Crew { crew: Crew { number: 1, title: "Forms".into(), pieces } });
+    assert!(needs(&script.mission).is_empty());
+    assert_eq!(card(&script.mission).standing, Standing::Working);
+    let two = piece("Two", PieceState::NeedsPerson, true, "Sign in on its page.");
+    script.change(Change::Piece { id: PieceId { crew: 1, piece: 2 }, piece: two.clone() });
+    assert_eq!(needs(&script.mission), [Need::Part(&two)]);
+    assert_eq!(card(&script.mission).standing, Standing::NeedsYou);
+    // Once nothing goes on without them, the run says so itself, and that is what it waits for.
+    let message = "Two: Sign in on its page.".to_owned();
+    script.change(Change::Handoff { message: message.clone() });
+    assert_eq!(needs(&script.mission), [Need::Handoff(&message)]);
+    script.change(Change::Resumed).change(finished("Both are filled in."));
+    assert!(needs(&script.mission).is_empty(), "a run that is over waits for nobody");
 }

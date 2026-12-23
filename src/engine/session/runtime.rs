@@ -3,7 +3,9 @@ use super::*;
 impl Session {
     pub fn new(task: Task, profile: Profile) -> Self {
         let step_limit = task.persistence.max_steps;
-        let milestones = crate::milestones::Milestones::with_tools(&task.milestones, !task.tools.is_empty());
+        // The run's own tools are no app: a stage of the apps waits for one.
+        let apps = task.tools.iter().any(|tool| !crate::work::own(tool));
+        let milestones = crate::milestones::Milestones::with_tools(&task.milestones, apps);
         Session {
             id: new_id(),
             task,
@@ -12,6 +14,7 @@ impl Session {
             touched: Instant::now(),
             step_started: SystemTime::now(),
             pending_calls: Vec::new(),
+            unsaid: Default::default(),
             folded_now: 0,
             folds_total: 0,
             last_check: None,
@@ -63,7 +66,8 @@ impl Session {
             learned: Vec::new(),
             last_look: None,
             unsure_checks: 0,
-            commit: CommitState::default(),
+            pressed: None,
+            refusal: None,
             list_hold: ListHold::default(),
             send_refused: false,
             inbox: Vec::new(),
@@ -82,6 +86,7 @@ impl Session {
             held_reserved: None,
             ledger: Vec::new(),
             fill_pending: Vec::new(),
+            files: None,
             recalled: Vec::new(),
             skills_read: Vec::new(),
             skills_due: Vec::new(),
@@ -92,6 +97,7 @@ impl Session {
             tool_evidence: Vec::new(),
             tool_fresh: Vec::new(),
             script_answers: Vec::new(),
+            tool_answers: Vec::new(),
             last_tool_call: String::new(),
             tool_repeats: 0,
             queued_tools: Default::default(),
@@ -141,6 +147,8 @@ impl Session {
             requirements_step: 0,
             requirements_gaps: Vec::new(),
             requirements_why: BTreeMap::new(),
+            not_confirmed: Vec::new(),
+            done_unchecked: false,
             recipes_learned: Vec::new(),
             plan_origin: None,
             plan_chain: Vec::new(),
@@ -153,7 +161,8 @@ impl Session {
             proof_needed: false,
             resumed_unchecked: false,
             unreadable_seen: BTreeSet::new(),
-            checks_off: false,
+            checker: Failing::default(),
+            driver: Failing::default(),
             viewport: Viewport::default(),
             plan_gen: 0,
             sent_actions: Vec::new(),
@@ -192,6 +201,12 @@ impl Session {
     pub fn extend(&mut self) {
         self.step_limit += self.task.persistence.max_steps;
         self.finished = false;
+    }
+
+    /// A check of the screen could not be made: the checks rest, from the first failure on (`Failing`). A single failure used to
+    /// end them for the rest of the run, its "done" unread with them.
+    pub(crate) fn checker_failed(&mut self) {
+        self.checker.failed(self.step, 0);
     }
 
     /// Whether the run has used its steps.
@@ -315,7 +330,7 @@ impl Session {
         }
         let label = self.profile.vault.field(key).map(|field| field.label.clone()).unwrap_or_else(|| key.to_string());
         self.inbox.push(if allowed {
-            format!("The person allows you to enter their {label} (vault key \"{key}\"): plan that typing again, as a type action with \"vault\".")
+            format!("The person allows you to enter their {label} (vault key \"{key}\"): plan that entry again, with \"vault\" in place of the value.")
         } else {
             format!("The person does not allow the run to enter their {label}: leave that field empty, say so in your notes and at the end, and do everything else.")
         });

@@ -96,6 +96,19 @@ impl Progress {
         let mut touched: Vec<String> = Vec::new();
         for result in results {
             let Some(action) = by_id.get(&result.id) else { continue };
+            // What a fill left as it was, since it held its value, was not changed; and each of its entries is for a control of
+            // its own, which it names itself when the map had none for it.
+            if action.entry.is_some() {
+                self.holding = None;
+                if result.skipped {
+                    continue;
+                }
+                if action.target.is_none() && !action.label.is_empty() {
+                    let key = action.label.to_ascii_lowercase();
+                    self.controls.entry(key.clone()).or_default().label = crate::act::fill::control_of(action);
+                    self.holding = Some(key);
+                }
+            }
             // A click at a point of the screen (a control the map has no node for) takes hold of
             // something this does not name: the typing after it is not put to the one before.
             if action.target.is_none() && action.point().is_some() {
@@ -121,7 +134,11 @@ impl Progress {
                     push_log(&mut entry.log, format!("{was} → {now}"));
                     touched.push(key);
                 }
-                continue;
+                // What an entry types or chooses goes to its target. Typing with a target of its own is counted by the click
+                // that took hold of the control.
+                if action.entry.is_none() {
+                    continue;
+                }
             }
             // A pick: made when it took, unmade when it failed and nothing since made it good. The control is
             // the one the browser says it acted on, else the one the action before took hold of. What was
@@ -330,7 +347,8 @@ mod tests {
         progress.note(&[picked("c1", false, "Degree", &no_option("\"Bachelor's Degree\"")), picked("c3", false, "Field of Study", &no_option("\"Computer Science\""))], &by_id, 3, 5);
         assert_eq!(progress.unresolved().len(), 2);
         // The right wording took on the first control; what was not run for a failure is no failure of its own.
-        progress.note(&[picked("c2", true, "Degree", ""), picked("c4", false, "Work authorization", "not run: no option of the list is \"Computer Science\"")], &by_id, 3, 5);
+        let not_run = ActionResult { skipped: true, ..picked("c4", false, "Work authorization", "not run: no option of the list is \"Computer Science\"") };
+        progress.note(&[picked("c2", true, "Degree", ""), not_run], &by_id, 3, 5);
         let told = progress.unresolved();
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].starts_with("Field of Study: \"Computer Science\" was not chosen (no option of the list is"), "{}", told[0]);

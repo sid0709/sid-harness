@@ -5,6 +5,7 @@ pub mod action;
 pub mod repl;
 pub mod ask;
 pub mod check;
+pub(crate) mod fill;
 pub mod keys;
 pub mod ledger;
 pub mod pasted;

@@ -11,8 +11,8 @@
 //!   leaves one unmet is sent back naming it, so the model fixes that one and keeps what already
 //!   meets the others, and what the check found is shown with every look after it, so the work
 //!   left does not hang on the model's notes. The passes begin again whenever a check finds fewer
-//!   unmet than the one before; once they are used up with none fewer the "done" stands, and its
-//!   message names what the check could not confirm, so the person reads it beside the answer.
+//!   unmet than the one before; once they are used up with none fewer the "done" stands, and the
+//!   run's report names what the check could not confirm, so the person reads it under the answer.
 //! - The person is asked last. A model that stops for them (a CAPTCHA, a code, a document) has
 //!   often done so with fillable fields still empty: the optional ones the person's details
 //!   answer, a part of the page it never scrolled to, or the rest of the step it stopped on. So a
@@ -25,7 +25,8 @@
 //!   once, to press the button that sends the page first; otherwise the first stop of a run is
 //!   sent back once, to go through the whole page, and later ones while parts of it are unseen.
 //! - An action that cannot be taken back goes out only as the person allows. The model names
-//!   what each click commits (`Action::commit`); the task's allowances say, per kind, whether
+//!   what each click commits (`Action::commit`), and where the person is to be asked the decision
+//!   model reads the clicks it named nothing of (`effect.rs`); the task's allowances say, per kind, whether
 //!   the run may do it on its own, must ask first, or never may. A click to ask about is held
 //!   with what follows it, a question goes to the person, and the rest of the plan goes on; the
 //!   answer sets the allowance and tells the model. A click the person reserved for themselves
@@ -35,14 +36,19 @@
 //!   required field it had not filled, which turned every unanswered question red. It is held
 //!   while the to-do list still has a required field empty on the page, even one the same plan
 //!   fills, a few times per page: the click goes out on a later look, once a survey shows the
-//!   list clear. And when the page refused the click that sent it (the form is still there, with
-//!   messages that answers are missing or wrong), the next such click is held for one look, so
-//!   what the page asked for is set first.
+//!   list clear. And when the page refused the click that sent it for an answer, the next such
+//!   click is held for one look, so what the page asked for is set first.
+//! - What became of a click that sends the page or goes on is read from the page's own words, once
+//!   it has settled (`refusal.rs`): a refusal is quoted to the model with whether it is about an
+//!   answer, a cause the page does not state is told as a guess, and a stop for a refusal that no
+//!   answer can put right stands, with the page's sentence in it.
 
 mod commit;
 mod completion;
 mod draft;
+mod effect;
 mod form;
+pub(crate) mod refusal;
 mod stop;
 
 use commit::{hold_commits_lost, hold_for_list, hold_refused_send, or_none, quoted};
@@ -64,7 +70,7 @@ use crate::ports::{Decision, Part, Question};
 use crate::prompt;
 use crate::run::{Agent, Question as Asked, Status, StopInfo};
 use crate::session::{Awaiting, Session};
-use crate::task::{Allowance, Autonomy, StopReason, Task};
+use crate::task::{Allowance, Autonomy, StopReason};
 use crate::vault::Policy;
 use crate::trace::ModelCall;
 
@@ -86,22 +92,10 @@ const GAP_AT: f64 = 0.5;
 const ASK_HUMAN_CHECK: &str = "human_check";
 /// The start of the key of the question about a numbered empty field: `f1`, `f2`, ...
 const ASK_PERSON_FIELD_PREFIX: &str = "f";
-/// The key of the question whether the page refused the click that sent it.
-const ASK_SEND_REFUSED: &str = "send_refused";
 /// How many times on one page the click that sends it or goes on is held for fields the to-do
 /// list still has empty: a field the model cannot fill does not keep the page from being sent
 /// for ever.
 pub const MAX_LIST_HOLDS: u32 = 3;
-
-/// The click that sends the page or goes on, as the plan kept it: the page it was on, whether
-/// it went through, and whether it commits something beyond the page.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CommitState {
-    pub id: String,
-    pub url: String,
-    pub done: bool,
-    pub send: bool,
-}
 
 /// How many times the click that sends the page was held on one page for the to-do list.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -219,6 +213,7 @@ impl Agent {
     /// for an action the gate puts in.
     pub(crate) fn gate(&self, s: &mut Session, obs: &Observation, reply: &mut Reply, planned: &mut Vec<Action>, dropped: &mut Vec<String>, number: u32, lost: usize) {
         if reply.status == Status::Working {
+            self.read_effects(s, obs, planned);
             hold_vault(s, &obs.url, planned, dropped);
             hold_upload(s, planned, dropped);
             hold_commits_lost(s, planned, dropped, lost);
@@ -293,6 +288,7 @@ impl Agent {
             self.log_event(s, "sent_back", serde_json::json!({"kind": "stop", "note": crate::ask::clip(&note, 300)}));
             send_back(s, reply, planned, number, STOP_PASS_MESSAGE, note);
         }
+        s.quote_refusal(obs, reply);
         self.hold_for_hand(s, obs, reply);
         self.hold_for_answer(s, obs, reply, planned, dropped, number);
     }
@@ -406,14 +402,25 @@ impl Agent {
 
     /// Holds the first click that commits something beyond the page, and what follows it, when
     /// the person's settings say to ask first or never: the rest of the plan goes out, and the
-    /// model is told. Says which allowance held it. A kind the run would ask about goes out when the
+    /// model is told. Of a fill each box that agrees to something is held by itself, and the rest of
+    /// it goes on. Says which allowance held them, asking before never: what is asked about is not
+    /// the end of the run.
+    fn hold_irreversible(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
+        let mut held = None;
+        while let Some(allowance) = self.hold_one(s, url, planned, dropped) {
+            held = if held == Some(Allowance::Ask) { held } else { Some(allowance) };
+        }
+        held
+    }
+
+    /// Holds one such click, if the plan has one left. A kind the run would ask about goes out when the
     /// person said yes to it on this site before (`grants.rs`); where it is asked, the page's
     /// address is kept with the question, so that a yes can be kept for the site.
-    fn hold_irreversible(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
+    fn hold_one(&self, s: &mut Session, url: &str, planned: &mut Vec<Action>, dropped: &mut Vec<String>) -> Option<Allowance> {
         let at = planned.iter().position(|a| a.commit.irreversible().is_some_and(|kind| s.task.allowance_on(url, &s.home, kind) != Allowance::Auto))?;
         let kind = planned[at].commit.irreversible()?;
         let allowance = s.task.allowance_on(url, &s.home, kind);
-        let held = planned.split_off(at);
+        let held = crate::act::fill::hold_back(planned, at);
         let label = held[0].label.trim();
         let what = if label.is_empty() { format!("the click that would {}", kind.verb()) } else { format!("{label:?}") };
         let with = prompt::count(held.len() - 1, "later action");

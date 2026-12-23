@@ -18,6 +18,7 @@ impl Browser for Tab {
         };
         self.taken_at_look = taken;
         observation.pages_read = std::mem::take(&mut self.pages_read);
+        observation.notes.extend(self.take_downloads().map_err(browser_error)?);
         // The page may show what was typed on it: the model is told none of it, and sees none of it.
         let shown = self.secrets.scrub(&mut observation);
         self.page.looked();
@@ -29,6 +30,7 @@ impl Browser for Tab {
             previews(crate::browse::Preview { picture: observation.screenshot.clone(), url: observation.url.clone() });
         }
         self.secrets.paint(&mut observation, &shown);
+        self.shown_private = shown;
         Ok(observation)
     }
 
@@ -43,6 +45,10 @@ impl Browser for Tab {
             self.hold_pickers();
         }
         for (index, action) in actions.iter().enumerate() {
+            // The entries of a fill are done together, with the first of them.
+            if results.len() > index {
+                continue;
+            }
             self.check().map_err(browser_error)?;
             let mut result = ActionResult {
                 id: action.id.clone(),
@@ -51,7 +57,7 @@ impl Browser for Tab {
             // The person took the tab since the run looked: what it planned on that look may be done or gone.
             if self.pace.taken() != self.taken_at_look {
                 result.skipped = true;
-                result.error = "The person used the page since the last look: a fresh look is needed.".into();
+                result.error = fill::TAKEN.into();
                 results.push(result);
                 continue;
             }
@@ -60,20 +66,24 @@ impl Browser for Tab {
                 results.push(result);
                 continue;
             }
-            if self.read_only && changes_page(&action.kind) {
-                result.error = READ_ONLY.into();
-                results.push(result);
+            if let Some(entry) = &action.entry
+                && !layout_changed
+                && !fresh_look
+            {
+                let last = actions[index..].iter().take_while(|next| next.entry.as_ref().is_some_and(|next| next.of == entry.of)).count();
+                let started = Instant::now();
+                let filled = self.fill(&actions[index..index + last]);
+                self.look.touched(started, false);
+                results.extend(filled?);
+                // The page is another one now, whatever comes after was planned for the one before.
+                fresh_look = true;
                 continue;
             }
             // A scheduled task's run does alone only what the policy lets it.
-            match self.judge(action) {
-                Ok(None) => {}
-                Ok(Some(error)) => {
-                    result.error = error;
-                    results.push(result);
-                    continue;
-                }
-                Err(error) => return Err(browser_error(error)),
+            if let Some(why) = self.barred(action)? {
+                result.error = why;
+                results.push(result);
+                continue;
             }
             if let Some(why) = self.missing_detail(action) {
                 result.error.clone_from(&why);
@@ -129,6 +139,8 @@ impl Browser for Tab {
                     Kind::Upload { .. } => t("Attaching a file"),
                     Kind::Drag { .. } => t("Dragging"),
                     Kind::Hover { .. } => t("Moving the pointer"),
+                    Kind::Capture { .. } => t("Keeping a picture of the page"),
+                    Kind::Download { .. } => t("Downloading a file"),
                     _ => t("Interacting with the page"),
                 };
                 self.teller.tell(Told::Action(
@@ -156,7 +168,7 @@ impl Browser for Tab {
                     }
                     self.diagnostic(event);
                 }
-                match self.act_one(action, field, measured) {
+                match self.act_one(action, field, form::field_to_fill(actions, index), measured) {
                     Ok(detail) => {
                         result.ok = true;
                         result.detail = detail;
@@ -170,6 +182,11 @@ impl Browser for Tab {
                     }
                 }
                 result.ms = started.elapsed().as_millis() as u64;
+                match &action.kind {
+                    Kind::Wait { .. } => self.look.waited(started),
+                    kind if kind.touches_the_page() => self.look.touched(started, matches!(kind, Kind::Type { .. } | Kind::Paste { .. })),
+                    _ => {}
+                }
                 fresh_look = !result.ok
                     || action.kind.is_tab()
                     || action.kind.needs_fresh_look()

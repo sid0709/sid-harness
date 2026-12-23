@@ -5,20 +5,14 @@
 // person. `page.js` calls this as `input(args, kit)` for its `input` operation; the harness puts the two together
 // (`page::SCRIPT`). The input is the harness's `browse::Input`, in viewport pixels: a mouse event at a point, the wheel
 // at a point, a key chord, or text for what has the focus. Answers `true`, or `{error}`.
-(args, {active, tag, role, label, editable, secretField}) => {
-    const view = el => el?.ownerDocument?.defaultView || window;
-    // An event of the element's own window, which bubbles and may be cancelled; false when the page cancelled it.
-    const fire = (el, type, kind, init = {}) => {
-        const Kind = view(el)[kind] || globalThis[kind] || view(el).Event || globalThis.Event;
-        return el.dispatchEvent(new Kind(type, {bubbles: true, cancelable: true, composed: true, ...init}));
-    };
+(args, {active, tag, role, label, editable, secretField, view, fire, setValue}) => {
     const bits = modifiers => ({
         altKey: !!(modifiers & 1), ctrlKey: !!(modifiers & 2), metaKey: !!(modifiers & 4), shiftKey: !!(modifiers & 8),
     });
     // The element under a point of the viewport, through open shadow roots and the frames of the page's own origin, and
     // the point in its document.
     const at = (x, y) => {
-        let el = document.elementFromPoint(x, y), dx = 0, dy = 0;
+        let el = document.elementFromPoint(x, y), dx = 0, dy = 0; // sid:top the way down starts there
         while (el) {
             const inner = el.shadowRoot?.elementFromPoint?.(x - dx, y - dy);
             if (inner && inner !== el) {
@@ -42,21 +36,6 @@
         return el ? {el, x: x - dx, y: y - dy} : null;
     };
     const field = el => ["input", "textarea"].includes(tag(el));
-    // Sets a field's value as the page's own setter would take a person's typing, so a framework that watches the value
-    // sees the change, and says so with `input` and `change`.
-    const setValue = (el, next, caret, inputType, data = null) => {
-        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
-        if (setter) setter.call(el, next);
-        else el.value = next;
-        try {
-            el.setSelectionRange?.(caret, caret);
-        } catch {
-            // Email and number fields have no selection.
-        }
-        fire(el, "input", "InputEvent", {inputType, data});
-        fire(el, "change", "Event");
-        return true;
-    };
     const selection = el => {
         try {
             return [el.selectionStart, el.selectionEnd];
@@ -95,7 +74,7 @@
     };
     // Tab and Shift+Tab: the next or the last control a person's Tab would reach.
     const moveFocus = (el, step) => {
-        const order = Array.from(document.querySelectorAll(
+        const order = Array.from((el.ownerDocument || document).querySelectorAll(
             "a[href], button, input, select, textarea, summary, [tabindex], [contenteditable=''], [contenteditable=true]",
         )).filter(node => node.tabIndex >= 0 && !node.disabled && node.getClientRects().length > 0);
         if (!order.length) return true;
@@ -148,6 +127,21 @@
         if (at(args.x, args.y)?.el !== el) return false;
         el.focus({preventScroll: true});
         return active() === el && (!direct || el.value === "");
+    }
+    // Text is about to go into the field `id`, which has the keyboard (`browse/tab/act/form.rs`). What the run typed there before is
+    // selected, so the text replaces it, as it does for a person who types an answer again; `select` is false when the plan placed the
+    // caret itself. What the page put there (a country's code, the start of an address) stays, and a text area is added to.
+    if (args.type === "retype") {
+        const el = active();
+        if (!el || globalThis.sidNodes?.[args.id] !== el || tag(el) !== "input" || !(editable(el) || secretField(el))) return false;
+        const typed = globalThis.sidTyped ||= new WeakSet();
+        const again = args.select && typed.has(el) && el.value !== "";
+        typed.add(el);
+        if (!again) return false;
+        el.select();
+        // An email or a number field tells no selection, so typing by script would add to it: it is emptied for that.
+        if (args.scripted && el.selectionStart === null) setValue(el, "", 0, "deleteContentBackward");
+        return true;
     }
     // A native dropdown (a select that shows one option): the one a click lands on, the node `id` of the map or the
     // point `x`, `y`, is given the keyboard as the click would give it, without the list a click opens, which on a Mac

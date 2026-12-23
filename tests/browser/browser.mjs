@@ -3,6 +3,11 @@
 // makes on CEF, says what the window knows of a page (whether it left the start page, why its last load failed),
 // presses keys, opens pages to read out of sight, and serves the test pages over HTTP. What a look and an action make
 // of it is the harness's (`browse::Tab`, with the harness's own page script).
+//
+// A test reaches no site: every request to one is answered from its fixtures. With `--web` the pages are the web's own,
+// for a benchmark (`examples/benchmark`). `--size=1376x910` is the page's size, and `--window` shows the browser. One
+// Chromium can have the pages of several helpers, as an app's window has the tabs of several runs: the first is started
+// with `--shared` and says where it is (`shared`), and the others with `--in=` and that address.
 
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -10,23 +15,47 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { chromium } from 'playwright';
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
-const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
+import { Asked } from './asked.mjs';
+import { evaluateIn, listFrames } from './frames.mjs';
+import { RunTabs } from './tabs.mjs';
+
+// How long Chromium is given to answer one request: a page that hangs is told of, and the run goes on.
+const ANSWER_WAIT = 45_000;
+const after = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref(); });
+
+const web = process.argv.includes('--web');
+const said = (name) => process.argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(`--${name}=`.length);
+const [width, height] = (said('size') ?? '800x600').split('x').map(Number);
+
+const launch = { channel: 'chrome', headless: !process.argv.includes('--window'), chromiumSandbox: true };
+const shared = process.argv.includes('--shared') ? (await chromium.launchServer(launch)).wsEndpoint() : said('in');
+const browser = shared ? await chromium.connect(shared) : await chromium.launch(launch);
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
 
 // A page with its DevTools session, and what the window knows of it.
-async function open() {
-  const page = await context.newPage();
+async function attach(page) {
   const session = await context.newCDPSession(page);
-  const tab = { page, session, started: false, failure: null, chooser: null };
+  const tab = { page, session, started: false, failure: null, chooser: null, loading: false, frames: null };
   session.on('Page.fileChooserOpened', (event) => {
     tab.chooser = event;
   });
   await session.send('Page.enable');
+  const main = (await session.send('Page.getFrameTree')).frameTree.frame.id;
+  tab.asked = new Asked(session, main);
+  await session.send('Network.enable');
+  session.on('Page.frameStartedLoading', ({ frameId }) => { if (frameId === main) tab.loading = true; });
+  session.on('Page.frameStoppedLoading', ({ frameId }) => { if (frameId === main) tab.loading = false; });
   return tab;
 }
 
-const run = await open();
+const open = async () => attach(await context.newPage());
+
+const tabs = new RunTabs({ open, attach, go });
+await tabs.start();
 let research = [];
+// What pages sent to the server of the test pages, which takes a while to answer.
+const sent = [];
+const SENDING = 400;
 
 // The sites a skill's page and requests reach in a test: answered from the fixtures the test gives, never from the network.
 // A page of such a site is fulfilled as if it came from there (its origin, its cookies, its storage), and each request it
@@ -42,7 +71,7 @@ const cors = (origin, requested) => (origin ? {
   'access-control-allow-headers': requested || '*',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
 } : {});
-await context.route((url) => !url.href.startsWith('http://127.0.0.1'), async (route) => {
+const answerFromFixtures = async (route) => {
   const request = route.request();
   const headers = await request.allHeaders();
   if (request.method() === 'OPTIONS') {
@@ -55,32 +84,55 @@ await context.route((url) => !url.href.startsWith('http://127.0.0.1'), async (ro
     await route.fulfill({ status: 404, body: `no fixture for ${request.method()} ${request.url()}` });
     return;
   }
+  if (fixture.delay) await after(fixture.delay);
   await route.fulfill({ status: fixture.status, contentType: fixture.contentType, headers: cors(headers.origin), body: fixture.body });
-});
+};
+if (!web) await context.route((url) => !url.href.startsWith('http://127.0.0.1'), answerFromFixtures);
 
 // The pages of sites kept out of sight for the skills, by origin.
 const sitePages = new Map();
 
 function tabOf(which) {
-  if (which === 'run') return run;
+  if (which === 'run') return tabs.here();
   const tab = research[which];
   if (!tab) throw new Error('No such page is read out of sight.');
   return tab;
 }
 
-// Goes to `url` as the window would: the page leaves the start page, and a load that fails says why.
+// Goes to `url` as the window would: the page leaves the start page, and a load that fails says why. A site that is slow to
+// answer holds up nothing else: the look waits for its page.
 async function go(tab, url) {
   tab.started = true;
-  const result = await tab.session.send('Page.navigate', { url });
-  tab.failure = result.errorText || null;
+  tab.failure = null;
+  const fail = (why) => { tab.failure = why; };
+  const answered = tab.session.send('Page.navigate', { url }).then(({ errorText, isDownload }) => {
+    if (errorText && !isDownload) fail(errorText);
+  }, (error) => fail(error.message));
+  await Promise.race([answered, after(5_000)]);
 }
 
 const commands = {
+  // Another tab comes to the front, and no page is told that it has the keyboard when it has not.
+  async behind() {
+    await tabOf('run').session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    await (await context.newPage()).bringToFront();
+    return {};
+  },
   async serve({ dir }) {
     const root = path.resolve(dir);
     const server = http.createServer(async (request, response) => {
       const name = decodeURIComponent(new URL(request.url, 'http://test').pathname).replace(/^\/+/, '');
       const file = path.resolve(root, name);
+      if (request.method === 'POST') {
+        const parts = [];
+        for await (const part of request) parts.push(part);
+        sent.push(Buffer.concat(parts).toString('utf8'));
+        const number = sent.length;
+        await after(SENDING);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ number }));
+        return;
+      }
       try {
         if (!file.startsWith(root + path.sep)) throw new Error('outside the test pages');
         const body = await readFile(file);
@@ -94,26 +146,55 @@ const commands = {
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     return { base: `http://127.0.0.1:${server.address().port}/` };
   },
+  async sent() {
+    return { sent };
+  },
+  async shared() {
+    return { shared };
+  },
   async frame({ page }) {
     const tab = tabOf(page);
     const tree = await tab.session.send('Page.getFrameTree');
+    tab.document = tree.frameTree.frame.loaderId;
     return { tree, startPage: !tab.started, loadFailure: tab.failure };
+  },
+  async asked({ page }) {
+    const tab = tabOf(page);
+    return { asked: tab.asked.list(tab.document) };
+  },
+  // A look begins: the frames of other origins are listed afresh.
+  async look({ page }) {
+    tabOf(page).frames = null;
+    return {};
+  },
+  async frames({ page }) {
+    return { frames: await listFrames(context, tabOf(page)) };
+  },
+  async frameScript({ page, frame, expression, awaitPromise }) {
+    return { value: await evaluateIn(tabOf(page), frame, expression, awaitPromise) };
+  },
+  async tabs() {
+    return { tabs: await tabs.list() };
+  },
+  async tab({ action }) {
+    return tabs.act(action);
   },
   async cdp({ page, method, params }) {
     return { result: await tabOf(page).session.send(method, params ?? {}) };
   },
   async navigate({ url }) {
-    await go(run, url);
+    await go(tabs.here(), url);
     return {};
   },
   async history({ delta }) {
-    const { currentIndex, entries } = await run.session.send('Page.getNavigationHistory');
+    const { session } = tabs.here();
+    const { currentIndex, entries } = await session.send('Page.getNavigationHistory');
     const entry = entries[currentIndex + delta];
-    if (entry) await run.session.send('Page.navigateToHistoryEntry', { entryId: entry.id });
+    if (entry) await session.send('Page.navigateToHistoryEntry', { entryId: entry.id });
     return {};
   },
   async key({ chord }) {
-    await run.page.keyboard.press(chord);
+    await tabs.here().page.keyboard.press(chord);
     return {};
   },
   async openResearch({ urls }) {
@@ -130,15 +211,20 @@ const commands = {
     research = [];
     return {};
   },
-  async fixture({ method, url, status, body, contentType }) {
-    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8' });
+  async fixture({ method, url, status, body, contentType, delay }) {
+    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8', delay });
     return {};
   },
   async served() {
     return { served };
   },
-  // A request of a session script with no page: answered from the fixtures alone.
+  // A request of a session script with no page: answered from the fixtures alone in a test, and sent with the browser's own
+  // cookies on the web.
   async sessionFetch({ url, method, headers, body }) {
+    if (web) {
+      const answer = await context.request.fetch(url, { method, headers: Object.fromEntries(headers || []), data: body || undefined, timeout: 30_000 });
+      return { status: answer.status(), text: await answer.text(), cut: false };
+    }
     served.push({ method, url, headers: Object.fromEntries((headers || []).map(([name, value]) => [name.toLowerCase(), value])), body: body || '' });
     const fixture = fixtureFor(method, url);
     if (!fixture) return { status: 404, text: `no fixture for ${method} ${url}`, cut: false };
@@ -162,8 +248,9 @@ const commands = {
     return { value: result.result.value ?? null };
   },
   async takeChooser() {
-    const chooser = run.chooser;
-    run.chooser = null;
+    const tab = tabs.here();
+    const { chooser } = tab;
+    tab.chooser = null;
     return { chooser };
   },
   async close() {
@@ -179,7 +266,10 @@ for await (const line of input) {
   if (!line.trim()) continue;
   const request = JSON.parse(line);
   try {
-    const reply = await commands[request.cmd](request);
+    const reply = await Promise.race([
+      commands[request.cmd](request),
+      after(ANSWER_WAIT).then(() => { throw new Error('Chromium gave no answer in time.'); }),
+    ]);
     process.stdout.write(`${JSON.stringify({ id: request.id, ok: true, ...reply })}\n`);
     if (request.cmd === 'close') break;
   } catch (error) {

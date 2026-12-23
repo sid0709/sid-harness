@@ -223,6 +223,9 @@ pub enum Item {
         via: Via,
         #[serde(default)]
         text: String,
+        /// The names of the files handed over with it, in the chat's folder of files.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
     },
     /// One call to a connected app, with what it returned.
     Tool {

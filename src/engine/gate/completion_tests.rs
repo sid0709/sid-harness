@@ -4,6 +4,7 @@ use super::*;
 
 use crate::profile::Profile;
 use crate::run::{Config, Step};
+use crate::task::Task;
 use crate::testing::{Chooses, Sequenced, look};
 
 /// A run with one requirement the checker could not confirm, read by a checker that picks `option` for what is shown against it;
@@ -42,8 +43,72 @@ fn a_rule_shown_broken_or_nothing_shown_lets_the_done_stand_named() {
         let (first, told) = done_read_as(option);
         assert_eq!(first.status, Status::Done, "{option}");
         assert!(told.is_none(), "{option}");
-        assert!(first.message.contains("Not confirmed on the page: \"each laptop with its specifications\"."), "{option}: {}", first.message);
+        assert_eq!(first.message, "Written.", "{option}: the model's own line stays as it is");
+        assert_eq!(first.report.unwrap().not_confirmed, ["each laptop with its specifications"], "{option}");
     }
+}
+
+/// A decision model that cannot be asked: what was asked of it is counted.
+struct Away(std::sync::Arc<std::sync::Mutex<usize>>);
+
+impl crate::ports::Decider for Away {
+    fn decide(&self, _: crate::ports::Decision) -> Result<crate::ports::Verdicts, crate::ports::Error> {
+        *self.0.lock().unwrap() += 1;
+        Err(crate::ports::Error::new(crate::ports::ErrorKind::Server, "the decision model is away"))
+    }
+    fn name(&self) -> &str {
+        "away"
+    }
+}
+
+/// A run whose model says "done" and then `said` to the questions put to it in words, with a decision model that is away.
+fn done_checked_in_words(said: &[&str]) -> (Step, usize, Vec<String>) {
+    let done = r#"{"status":"done","message":"Sent.","answer":"The form was sent.","actions":[]}"#;
+    let (model, seen) = Sequenced::new(&[&[done], said].concat());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(Box::new(Away(asked.clone())));
+    let mut task = Task::new("send the form with my name");
+    task.requirements = vec!["the form sent".to_string(), "with the person's name".to_string()];
+    let id = agent.start(task, Profile::default());
+    let step = agent.step(&id, look(false, &[])).unwrap();
+    let asked = *asked.lock().unwrap();
+    let seen = seen.lock().unwrap().clone();
+    (step, asked, seen)
+}
+
+/// One endpoint that is down is no reason to take a "done" unread: the driving model reads it against the request, in words. What
+/// it cannot confirm counts as the decision model's answer would.
+#[test]
+fn a_done_the_decision_model_cannot_read_is_read_by_the_driving_model() {
+    let met = r#"{"answers":{"r1":{"probability":0.95},"r2":{"probability":0.9}}}"#;
+    let (step, asked, seen) = done_checked_in_words(&[met]);
+    assert_eq!((step.status, asked), (Status::Done, 1));
+    assert!(seen[1].contains("- r2 (yes/no): The request asks for this: \"with the person's name\"."), "{}", seen[1]);
+    let report = step.report.unwrap();
+    assert!(report.not_confirmed.is_empty() && !report.unchecked);
+
+    let unmet = r#"{"answers":{"r1":{"probability":0.95},"r2":{"probability":0.1}}}"#;
+    let gap = r#"{"answers":{"g1":{"choice":"missing","probabilities":{"missing":0.9,"nothing":0.1}}}}"#;
+    let (step, asked, seen) = done_checked_in_words(&[unmet, gap]);
+    assert_eq!((step.status, step.message.as_str()), (Status::Working, DONE_PASS_MESSAGE), "sent back for what it leaves out");
+    assert_eq!((asked, seen.len()), (1, 3), "the checks rest: the second question goes to the driving model at once");
+}
+
+/// When no model can be asked the "done" stands as the word of the model that did the work, and its report says that it is only that.
+#[test]
+fn a_done_nobody_can_read_stands_and_says_it_was_not_checked() {
+    let (step, _, _) = done_checked_in_words(&["I cannot say."]);
+    assert_eq!((step.status, step.answer.as_deref()), (Status::Done, Some("The form was sent.")));
+    let report = step.report.unwrap();
+    assert!(report.unchecked && report.not_confirmed.is_empty());
+}
+
+/// A requirement the checker left out of its answer was counted as met. It is named as not confirmed, and is no work to send back.
+#[test]
+fn a_requirement_the_checker_leaves_out_is_not_confirmed_and_sends_nothing_back() {
+    let (step, _, seen) = done_checked_in_words(&[r#"{"answers":{"r1":{"probability":0.95}}}"#]);
+    assert_eq!((step.status, seen.len()), (Status::Done, 2), "no question what speaks against it");
+    assert_eq!(step.report.unwrap().not_confirmed, ["with the person's name"]);
 }
 
 /// A real Agent step with scripted planner and checker responses. The

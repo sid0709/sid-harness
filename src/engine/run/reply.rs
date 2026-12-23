@@ -24,8 +24,9 @@ impl Agent {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
             person, replay_origin, replay_origin_used, answer, calls, observed_map,
         } = step;
-        let content = answer.content.clone();
+        let content = answer.content;
         let mut reply = answer.reply;
+        s.unsaid.add(model::secrets(&mut reply.actions, obs.page.as_ref()));
         super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
         // A key's tool types its value on the page: its call is the click and the typing it comes to.
         let mut key_notes = Vec::new();
@@ -67,7 +68,7 @@ impl Agent {
         // this look, while the plan runs (`ask::start_audit`).
         let returned = std::mem::take(&mut s.tool_fresh);
         if reply.status == Status::Working {
-            self.start_audit(s, obs, &reply.observation, &earlier_memo, &returned);
+            self.start_audit(s, obs, &reply, &earlier_memo, &returned);
         }
         s.note_fields(&reply, obs);
         // What the model assumed is kept as it comes, and once the run ends the lines that answer the same question are merged.
@@ -123,8 +124,10 @@ impl Agent {
                 "read_pages" => capabilities.read_pages && (s.task.dom_mode() || capabilities.session),
                 "read_document" => capabilities.read_document,
                 "paste" => capabilities.paste && s.task.dom_mode(),
+                "fill" => s.task.dom_mode(),
                 "forward" | "reload" | "stop" | "find" => capabilities.chrome,
                 "eval" => capabilities.session,
+                "capture" | "download" => capabilities.files,
                 _ => true,
             };
             if !enabled {
@@ -158,6 +161,7 @@ impl Agent {
             Some(decider) if self.checks_on(s) => Box::new(crate::ask::LabelAsker::new(decider)),
             _ => Box::new(model::NoResolver),
         };
+        s.name_files(&mut reply.actions);
         let (planned, mut dropped) = model::check_actions(number, std::mem::take(&mut reply.actions), &obs.viewport, self.config.plan_limit(checks), &screens, obs.page.as_ref(), resolver.as_ref());
         // What of the plan cannot go out as written is told to the model at its next look, with why. Only the trace was told before,
         // and a run went on counting on a key action of thirteen keys that never went out (2026-12-10). A step held back for a
@@ -169,10 +173,9 @@ impl Agent {
             }
         }
         dropped.extend(unavailable);
-        // How many actions of the plan could not be carried out: the click that sends the page
-        // waits for them.
-        // A survey or a resume is a request the harness grants, not an action lost.
-        let mut lost = written.saturating_sub(planned.len());
+        // How many actions of the plan could not be carried out, an entry of a fill for each it holds: the click that sends the
+        // page waits for them. A survey or a resume is a request the harness grants, not an action lost.
+        let mut lost = dropped.len();
         let (mut planned, survey_asked) = without_survey(planned);
         // A saved answer the model asks to read comes with its next look.
         let (kept, recalls) = without_recall(planned);
@@ -249,7 +252,6 @@ impl Agent {
             s.sent_back = true;
         }
         s.message = reply.message.trim().to_string();
-        s.note_commit_planned(&planned, obs);
         s.note_fills_planned(&planned);
         // What this plan fills in, by zone, for the reviews of its zones.
         s.plan_gen += 1;
@@ -335,7 +337,7 @@ impl Agent {
             self.start_plan_chain(s, obs.page.as_ref());
             s.plan_origin = match replay_origin {
                 Some(origin) => Some(origin),
-                None if self.config.replay => obs.page.as_ref().and_then(|page| plans::origin_of(&site, &plans::page_key(page), &content, page, &s.profile, &s.task.resources)),
+                None if self.config.replay => obs.page.as_ref().and_then(|page| plans::origin_of(&site, &plans::page_key(page), &s.unsaid.out_of(&content), page, &s.profile, &s.task.resources)),
                 None => None,
             };
             self.take_plan(s, planned, dropped)
@@ -347,7 +349,7 @@ impl Agent {
         }
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
-        let remembered = crate::history::kept::without_repeated_data(answer.content, &s.memo, &actions);
+        let remembered = crate::history::kept::without_repeated_data(content, &s.memo, &actions);
         s.memory.record(Turn { number, text: kept_view, images, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 

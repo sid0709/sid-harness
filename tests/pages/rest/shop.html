@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- A made-up page that comes empty and fills itself from what it fetches. -->
+<title>Shop</title>
+<style>.spin { width: 30px; height: 30px; background: #88f; animation: turn 1s linear infinite } @keyframes turn { to { transform: rotate(360deg) } }</style>
+<h1>Shop</h1>
+<div id="goods"><div class="spin"></div></div>
+<script>
+  fetch("/" + location.search.slice(1) + "goods").then(answer => answer.text()).then(words => { document.getElementById("goods").innerHTML = `<h2>${words}</h2><button>Buy</button>` });
+</script>

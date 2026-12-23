@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{DONE, Nothing, Platform, Scripted, Seen, scratch};
+use super::{Nothing, Platform, Scripted, Seen, scratch};
 use crate::{
     browse::Pace,
     chat::Chat,
@@ -58,7 +58,7 @@ impl runs::Platform for Phone {
             let _ = hold.recv();
         }
         let (tools, catalog) = Toolbox::new(None, Box::new(Nothing));
-        let clients = Scripted { route: "talk", reply: REPLY, step: DONE, asked: Arc::default() };
+        let clients = Scripted::new("talk", REPLY, &Arc::default());
         Ok(Job {
             goal: goal.into(),
             chat,

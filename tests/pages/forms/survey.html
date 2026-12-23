@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<title>Join the river survey</title>
+<!-- A long form with a control of every kind. What the page knows of it is what its own listeners heard (`#heard`), as with a
+     page that keeps a form's state itself: a value that is only shown, and that no event told of, is not in it. -->
+<style>
+    body { font: 16px sans-serif; max-width: 640px; margin: 20px; }
+    label, fieldset, .field { display: block; margin: 0 0 26px; }
+    .hidden-box { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    [role=combobox], [role=textbox] { border: 1px solid #888; min-height: 24px; padding: 4px; }
+    .popup { position: absolute; z-index: 5; background: #fff; border: 1px solid #888; width: 300px; max-height: 130px; overflow: auto; }
+    [role=option] { height: 26px; }
+    .rows { position: relative; }
+</style>
+<h1>Join the river survey</h1>
+<form id="form" onsubmit="return false">
+    <label>First name <input name="first" required></label>
+    <label>Last name <input name="last" required></label>
+    <label>Email <input name="email" type="email"></label>
+    <label>Phone <input name="phone" type="tel"></label>
+    <label>Website <input name="site" type="url"></label>
+    <label>Years on the river <input name="years" type="number"></label>
+    <label>Expected distance <input name="distance"></label>
+    <label>Start date <input name="start" type="date"></label>
+    <label>First season <input name="season" type="month"></label>
+    <label>Best time <input name="time" type="time"></label>
+    <label>Colour of your boat <input name="colour" type="color"></label>
+    <label>Comfort in cold water <input name="cold" type="range" min="0" max="10"></label>
+    <label>About you <textarea name="about"></textarea></label>
+    <label>Motto <input name="motto" maxlength="20" value="Go with the flow"></label>
+    <label>Country <select name="country"><option value="">Choose one</option><option value="US">United States</option><option value="CA">Canada</option></select></label>
+    <label>State <select name="state" disabled><option value="">Choose a country first</option></select></label>
+    <label>Languages <select name="languages" multiple><option>English</option><option>French</option><option>Spanish</option></select></label>
+    <fieldset><legend>Boat</legend>
+        <label><input type="radio" name="boat" value="kayak"> Kayak</label>
+        <label><input type="radio" name="boat" value="canoe"> Canoe</label>
+        <label><input type="radio" name="boat" value="raft"> Raft</label>
+    </fieldset>
+    <label><input name="own" type="checkbox"> I own a boat</label>
+    <label><input name="weekend" type="checkbox" checked> Weekends only</label>
+    <label><input name="rules" type="checkbox" class="hidden-box"><span>I have read the rules</span></label>
+    <div class="field" role="radiogroup" aria-label="Do you swim well?" id="swims">
+        <div role="radio" aria-checked="false" tabindex="0">Yes, I swim well</div>
+        <div role="radio" aria-checked="false" tabindex="0">No</div>
+    </div>
+    <button type="button" role="switch" aria-checked="false" aria-label="Send me news" id="news">News</button>
+    <div class="field">Level <div role="combobox" aria-label="Level" aria-haspopup="listbox" aria-expanded="false" tabindex="0" id="level">Select…</div></div>
+    <div class="field">River <div class="control"><span id="river-shown"></span><input role="combobox" aria-label="River" aria-expanded="false" id="river"></div></div>
+    <div class="field">Home town <input role="combobox" aria-label="Home town" aria-expanded="false" id="town"></div>
+    <div class="field">Gauge <div role="combobox" aria-label="Gauge" aria-haspopup="listbox" aria-expanded="false" tabindex="0" id="gauge">Pick a gauge</div></div>
+    <div class="field">Story <div role="textbox" aria-label="Story" contenteditable="true" id="story"></div></div>
+    <button type="button" id="send">Send</button>
+</form>
+<pre id="heard" aria-label="heard"></pre>
+<script>
+    const heard = {};
+    const say = () => { document.getElementById("heard").textContent = JSON.stringify(heard); };
+    const form = document.getElementById("form");
+    for (const type of ["input", "change"]) {
+        form.addEventListener(type, ({target}) => {
+            if (!target.name) return;
+            heard[target.name] = target.type === "checkbox" ? target.checked
+                : target.multiple ? Array.from(target.selectedOptions, option => option.text) : target.value;
+            say();
+        });
+    }
+    // What a page checks when a field is left.
+    form.addEventListener("focusout", ({target}) => {
+        if (target.name) heard.left = [...new Set([...(heard.left || []), target.name])];
+        say();
+    });
+    // A mask: the telephone number is written the page's own way as it is typed.
+    form.phone.addEventListener("input", () => {
+        const digits = form.phone.value.replace(/\D/g, "").slice(0, 10);
+        form.phone.value = digits.length > 6 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : digits;
+    });
+    // The states come from the site a while after the country is known.
+    const states = {US: ["California", "Oregon"], CA: ["Alberta", "Yukon"]};
+    form.country.addEventListener("change", () => {
+        form.state.disabled = true;
+        form.state.innerHTML = "<option value=''>Loading</option>";
+        setTimeout(() => {
+            form.state.innerHTML = "<option value=''>Choose one</option>" + states[form.country.value].map(name => `<option>${name}</option>`).join("");
+            form.state.disabled = false;
+        }, 600);
+    });
+    for (const radio of document.querySelectorAll("#swims [role=radio]")) {
+        radio.addEventListener("click", () => {
+            for (const other of document.querySelectorAll("#swims [role=radio]")) other.setAttribute("aria-checked", String(other === radio));
+            heard.swims = radio.textContent;
+            say();
+        });
+    }
+    const news = document.getElementById("news");
+    news.addEventListener("click", () => {
+        news.setAttribute("aria-checked", String(news.getAttribute("aria-checked") !== "true"));
+        heard.news = news.getAttribute("aria-checked");
+        say();
+    });
+
+    // The lists the page draws. Each lies at the end of the document, as a page's own layer of popups does.
+    function popup(control, rows, choose) {
+        const list = document.createElement("div");
+        list.className = "popup";
+        list.setAttribute("role", "listbox");
+        const place = control.getBoundingClientRect();
+        list.style.left = `${place.x + scrollX}px`;
+        list.style.top = `${place.bottom + scrollY}px`;
+        document.body.append(list);
+        control.setAttribute("aria-expanded", "true");
+        const draw = names => {
+            list.replaceChildren(...names.map(name => {
+                const row = document.createElement("div");
+                row.setAttribute("role", "option");
+                row.textContent = name;
+                row.addEventListener("mousedown", event => event.preventDefault());
+                row.addEventListener("click", () => { close(); choose(name); });
+                return row;
+            }));
+        };
+        const close = () => {
+            list.remove();
+            control.setAttribute("aria-expanded", "false");
+        };
+        draw(rows);
+        return {draw, close, list};
+    }
+    // One that opens on the press, not on the click, and closes when the keyboard goes elsewhere.
+    const level = document.getElementById("level");
+    let levels = null;
+    level.addEventListener("mousedown", () => {
+        if (levels) { levels.close(); levels = null; return; }
+        levels = popup(level, ["Beginner", "Paddler", "Guide"], name => { level.textContent = name; heard.level = name; levels = null; say(); });
+    });
+    level.addEventListener("blur", () => { levels?.close(); levels = null; });
+    // One that is searched by typing and keeps only an option of its own.
+    const river = document.getElementById("river");
+    const rivers = Array.from({length: 180}, (_, at) => `River ${at + 1}`).concat("Snake River", "Salmon River");
+    let open = null;
+    river.addEventListener("mousedown", () => {
+        open ||= popup(river, rivers.slice(0, 30), name => { document.getElementById("river-shown").textContent = name; river.value = ""; heard.river = name; open = null; say(); });
+    });
+    river.addEventListener("input", () => open?.draw(rivers.filter(name => name.toLowerCase().includes(river.value.toLowerCase())).slice(0, 30)));
+    river.addEventListener("blur", () => { open?.close(); open = null; river.value = ""; });
+    // One whose options come from the site after a letter is typed, and which keeps the words typed there.
+    const town = document.getElementById("town");
+    let towns = null, asked = 0;
+    town.addEventListener("input", () => {
+        heard.town = town.value;
+        say();
+        clearTimeout(asked);
+        asked = setTimeout(() => {
+            towns?.close();
+            towns = popup(town, ["Mill Creek, Oregon, United States", "Mill Creek, Idaho, United States"].filter(name => name.toLowerCase().startsWith(town.value.toLowerCase())),
+                name => { town.value = name; heard.town = `chosen ${name}`; towns = null; say(); });
+        }, 300);
+    });
+    town.addEventListener("blur", () => { clearTimeout(asked); towns?.close(); towns = null; });
+    // A long one that draws only the rows that show.
+    const gauge = document.getElementById("gauge");
+    let gauges = null;
+    gauge.addEventListener("click", () => {
+        if (gauges) { gauges.remove(); gauges = null; gauge.setAttribute("aria-expanded", "false"); return; }
+        gauges = document.createElement("div");
+        gauges.className = "popup";
+        gauges.setAttribute("role", "listbox");
+        const place = gauge.getBoundingClientRect();
+        gauges.style.left = `${place.x + scrollX}px`;
+        gauges.style.top = `${place.bottom + scrollY}px`;
+        const rows = document.createElement("div");
+        rows.className = "rows";
+        rows.style.height = `${400 * 26}px`;
+        gauges.append(rows);
+        const draw = () => {
+            const first = Math.floor(gauges.scrollTop / 26);
+            rows.replaceChildren(...Array.from({length: 7}, (_, at) => first + at).filter(at => at < 400).map(at => {
+                const row = document.createElement("div");
+                row.setAttribute("role", "option");
+                row.style.cssText = `position:absolute;top:${at * 26}px`;
+                row.textContent = `Gauge ${at + 1}`;
+                row.addEventListener("click", () => {
+                    gauge.textContent = row.textContent;
+                    heard.gauge = row.textContent;
+                    gauges.remove();
+                    gauges = null;
+                    gauge.setAttribute("aria-expanded", "false");
+                    say();
+                });
+                return row;
+            }));
+        };
+        gauges.addEventListener("scroll", draw);
+        document.body.append(gauges);
+        gauge.setAttribute("aria-expanded", "true");
+        draw();
+    });
+    document.getElementById("story").addEventListener("input", ({target}) => { heard.story = target.innerText; say(); });
+    // The page takes the form once the required answers are in it, and says so in its place.
+    document.getElementById("send").addEventListener("click", () => {
+        if (heard.first && heard.last) form.outerHTML = `<h2>Thank you, ${heard.first}.</h2>`;
+    });
+</script>
+</html>

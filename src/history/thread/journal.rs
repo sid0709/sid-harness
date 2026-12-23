@@ -5,7 +5,7 @@ impl Item {
     pub fn capped(self) -> Item {
         match self {
             Item::Meta { thread, title } => Item::Meta { thread, title: cap(&title) },
-            Item::User { via, text } => Item::User { via, text: cap(&text) },
+            Item::User { via, text, files } => Item::User { via, text: cap(&text), files },
             Item::Summary { text, keep_from, covered, model } => Item::Summary { text: cap(&text), keep_from, covered, model },
             Item::Tool { name, conn, args, ok, mut digest } => {
                 digest.what = cap(&digest.what);

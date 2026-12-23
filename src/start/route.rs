@@ -10,6 +10,7 @@
 //! answered from what the agent already holds. And when the person has connected an app (Gmail,
 //! Google Calendar) and given it a permission, a request about their mail or calendar may be
 //! answered by asking the app directly: the route is offered only then, and no page is opened.
+//! Work on files and data the agent has or makes (`crate::work`) opens none either.
 //!
 //! The search sees the person's words, so a request that may be about their own mail,
 //! documents or accounts never goes to it: the decision model's weight for that route must be
@@ -74,6 +75,9 @@ pub enum Route {
     /// A picture to make: the image model draws it, and no page is opened. Offered only when the
     /// person chose an image model (`docs/settings-plan.md`, D).
     Image,
+    /// Work on files, documents, data or numbers that needs no website: the agent's own tools do it
+    /// (`crate::work`), and no page is opened.
+    Work,
 }
 
 impl Route {
@@ -86,11 +90,12 @@ impl Route {
             Route::Talk => "talk",
             Route::Apps => "apps",
             Route::Image => "image",
+            Route::Work => "work",
         }
     }
 
     fn of(key: &str) -> Option<Route> {
-        [Route::Fact, Route::Gather, Route::Act, Route::Personal, Route::Talk, Route::Apps, Route::Image].into_iter().find(|route| route.key() == key)
+        [Route::Fact, Route::Gather, Route::Act, Route::Personal, Route::Talk, Route::Apps, Route::Image, Route::Work].into_iter().find(|route| route.key() == key)
     }
 }
 
@@ -217,6 +222,10 @@ pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], br
     options.insert(
         Route::Talk.key().to_string(),
         "It is conversation with the agent itself, with no page to open and nothing to look up or do: a greeting, thanks, a question about what the agent knows or remembers of the person (their details, notes, files, résumés, what they saved), or about how the agent works. A request to read, find or fill something in on a site or in an account is not this.".to_string(),
+    );
+    options.insert(
+        Route::Work.key().to_string(),
+        "It asks for work the agent does by itself with files, documents, data or numbers, and needs no website for: to read, summarize, compare, translate or answer from a file handed over with the request or made earlier in this chat; to write a document, a table or a file of any kind, or turn one into another kind; to work something out, chart it, or write and run a program. A request that also asks for something to be looked up, collected or done on a website is not this.".to_string(),
     );
     if !apps.is_empty() {
         // Mail and calendar keep the words they have always had. A tool of any other kind (a server the person added) makes the

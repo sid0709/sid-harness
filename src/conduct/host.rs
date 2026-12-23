@@ -10,10 +10,11 @@ use std::{
 
 use crate::{
     chat::Chat,
-    mission::{RunCommand, Teller, Told},
+    mission::{PieceId, RunCommand, Teller, Told},
     ports::{Browser, Error, ToolPort},
     task::Resource,
     tools::Tool,
+    work::{Workshop, Workspace},
 };
 
 use super::options::RunOptions;
@@ -55,6 +56,31 @@ pub trait RunHost: Send {
     fn browser(&self, tabs: bool, read_only: bool) -> Box<dyn RunBrowser>;
     /// Whether `address` is on one of a scheduled task's `sites`, by the rule its browser is held to.
     fn on_sites(&self, sites: &[String], address: &str) -> bool;
+    /// What the platform does with files that the harness cannot do alone (`work::Workshop`).
+    fn workshop(&self) -> Option<Arc<dyn Workshop>> {
+        None
+    }
+    /// How many independent pieces of a task this device carries at the same time, each in a tab of its own (`beside`): as
+    /// many as its memory has room for. None where the platform has no such tabs.
+    fn carries(&self) -> usize {
+        0
+    }
+    /// The platform for one piece of the task, which a thread of its own works on while others go on: its browser works in a
+    /// new tab out of the person's sight, and is stopped with the run. `piece` is how the mission counts it (`mission::Crew`),
+    /// so that the person can open its tab from there; `title` is what to call it. None when no more tabs can be opened.
+    fn beside(&self, _piece: PieceId, _title: &str) -> Option<Beside> {
+        None
+    }
+    /// Said to the platform of a piece when the piece is over: its tab is closed, or left open for the person, who has
+    /// something to do there (`keep`).
+    fn over(&self, _keep: bool) {}
+}
+
+/// What the platform gives a piece of the task that is worked on beside others (`RunHost::beside`).
+pub struct Beside {
+    pub host: Box<dyn RunHost>,
+    /// The run's own tools, for this piece: one that asks something of the page in view asks the piece's page.
+    pub tools: Box<dyn RunTools>,
 }
 
 /// The browser a run works in: the step port (`ports::Browser`), and what the question loop does around a step.
@@ -67,8 +93,13 @@ pub trait RunBrowser: Browser {
     /// Deliver a batch to the task-local JS workspace without asking the model to transcribe it.
     fn stage_research(&mut self, _batch: serde_json::Value) -> bool { false }
 
+    /// Hands over the files of the chat: the ones a page may be given, and where what a page gives is kept.
+    fn work_with(&mut self, _files: Workspace) {}
+
     /// Tells the person what the run does, as the run's other parts tell it.
     fn tell(&self, told: Told);
+    /// Has `tell` go through `teller` from now on: a piece of a task tells what it does as a piece.
+    fn tell_through(&mut self, _teller: Teller) {}
     /// Whether the run may go on: an error once it was stopped, or once its tab is gone.
     fn check(&self) -> Result<(), String>;
     /// Waits for `duration`, and hears a stop meanwhile.

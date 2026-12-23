@@ -62,14 +62,23 @@ impl Model for Recording {
 /// keeps the text of the last message of each call.
 pub(crate) struct Sequenced {
     replies: Vec<String>,
-    calls: Mutex<usize>,
+    calls: Arc<Mutex<usize>>,
     pub seen: Arc<Mutex<Vec<String>>>,
 }
 
 impl Sequenced {
     pub fn new(replies: &[&str]) -> (Box<Sequenced>, Arc<Mutex<Vec<String>>>) {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        (Box::new(Sequenced { replies: replies.iter().map(|r| r.to_string()).collect(), calls: Mutex::new(0), seen: seen.clone() }), seen)
+        let [first, _] = Sequenced::two(replies);
+        first
+    }
+
+    /// Two models that answer in turn from the one list, whichever is asked, each with the texts it is sent.
+    pub fn two(replies: &[&str]) -> [(Box<Sequenced>, Arc<Mutex<Vec<String>>>); 2] {
+        let calls = Arc::new(Mutex::new(0));
+        [(), ()].map(|()| {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            (Box::new(Sequenced { replies: replies.iter().map(|r| r.to_string()).collect(), calls: calls.clone(), seen: seen.clone() }), seen)
+        })
     }
 }
 
@@ -141,6 +150,57 @@ impl Decider for Chooses {
     }
 }
 
+/// Answers each question by its key, with the next of the answers given for that key each time it is asked, and the last of them from then
+/// on: a choice with an option, named by its key or by words its text holds, and a yes/no question with a probability. A key it was given
+/// nothing for is answered with the option of nothing, or no. Keeps every decision it was asked for.
+pub(crate) struct Reads {
+    answers: BTreeMap<String, Vec<String>>,
+    times: Mutex<BTreeMap<String, usize>>,
+    pub asked: Arc<Mutex<Vec<Decision>>>,
+}
+
+impl Reads {
+    pub fn of(answers: &[(&str, &[&str])]) -> (Box<Reads>, Arc<Mutex<Vec<Decision>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let answers = answers.iter().map(|(key, given)| (key.to_string(), given.iter().map(|answer| answer.to_string()).collect())).collect();
+        (Box::new(Reads { answers, times: Mutex::default(), asked: asked.clone() }), asked)
+    }
+}
+
+impl Decider for Reads {
+    fn decide(&self, decision: Decision) -> Result<Verdicts, Error> {
+        use crate::ports::QuestionKind;
+        self.asked.lock().unwrap().push(decision.clone());
+        let mut times = self.times.lock().unwrap();
+        let mut answers = BTreeMap::new();
+        for (key, question) in &decision.questions {
+            let given = self.answers.get(key).filter(|given| !given.is_empty());
+            let time = times.entry(key.clone()).or_default();
+            let nothing = if question.options.contains_key("nothing") { "nothing" } else { "none" };
+            let said = given.map(|given| given[(*time).min(given.len() - 1)].as_str()).unwrap_or(nothing);
+            *time += 1;
+            if said == "fails" {
+                return Err(Error::new(crate::ports::ErrorKind::Server, "the decision model is down"));
+            }
+            let answer = match question.kind {
+                QuestionKind::YesNo => Answer { probability: Some(said.parse().unwrap_or(0.0)), ..Default::default() },
+                QuestionKind::Choice => {
+                    let named = question.options.keys().find(|option| *option == said);
+                    let worded = || question.options.iter().find(|(_, text)| text.contains(said)).map(|(option, _)| option);
+                    let option = named.or_else(worded).cloned().unwrap_or_else(|| panic!("no option of {key:?} is {said:?}: {:?}", question.options));
+                    Answer { choice: Some(option.clone()), probabilities: BTreeMap::from([(option, 0.9)]), ..Default::default() }
+                }
+            };
+            answers.insert(key.clone(), answer);
+        }
+        Ok(Verdicts { answers, ..Default::default() })
+    }
+
+    fn name(&self) -> &str {
+        "reads"
+    }
+}
+
 /// Answers as `Sure` does, and keeps the wording of every question it was asked, and what
 /// state each decision showed it (how many pictures, and its texts joined).
 pub(crate) struct Asked {
@@ -200,5 +260,27 @@ pub(crate) fn look(mark: bool, done: &[&str]) -> Observation {
         viewport: Viewport { width: 80, height: 60, page_width: 80.0, page_height: 60.0, ..Default::default() },
         results: done.iter().map(|id| ActionResult { id: id.to_string(), ok: true, ..Default::default() }).collect(),
         ..Default::default()
+    }
+}
+
+/// A folder of a test's own, taken away with it.
+pub(crate) struct Folder(std::path::PathBuf);
+
+impl Folder {
+    pub(crate) fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("sid-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a folder for the test");
+        Self(folder)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

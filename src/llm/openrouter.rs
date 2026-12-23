@@ -84,15 +84,39 @@ pub struct OpenRouter {
     reasons_always: AtomicBool,
     /// What the run that made the client counts its calls' cost on; none counts nothing.
     meter: Option<Meter>,
+    /// The name the client's calls go under: its own, or the run's (`in_session_of`). None for an endpoint that is not
+    /// OpenRouter's own, which may refuse a field it does not know.
+    session: Option<Session>,
+}
+
+/// The name calls go under at OpenRouter, which sends the calls of one name to one provider, whose cache holds what the
+/// call before sent. Without a name the calls are told apart by their first messages, which change with the second step
+/// of a run and with every fold of its history, and go to any provider again.
+///
+/// The clients of one run share a name, and so do those of the helpers it gives parts of its task to: their prompts
+/// begin with the same words, which the provider that has them reads back for each.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Session(String);
+
+impl Session {
+    /// A name of random bytes, which says nothing of the person or of what they asked. None when the system has no
+    /// random bytes to give.
+    pub fn new() -> Option<Session> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).ok()?;
+        Some(Session(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
+    }
 }
 
 impl OpenRouter {
     /// A client for `model` on `base_url`, using `transport` for the network.
     pub fn new(api_key: impl Into<String>, model: impl Into<String>, base_url: impl Into<String>, reasoning: impl Into<String>, transport: Box<dyn Transport + Send + Sync>) -> Self {
+        let base_url = base_url.into().trim_end_matches('/').to_string();
         OpenRouter {
             api_key: api_key.into().trim().to_string(),
             model: model.into(),
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            session: is_openrouter(&base_url).then(Session::new).flatten(),
+            base_url,
             reasoning: reasoning.into().trim().to_string(),
             openai: false,
             transport: Arc::from(transport),
@@ -119,6 +143,15 @@ impl OpenRouter {
     /// The same client for OpenAI's own chat API (`https://api.openai.com/v1`, an OpenAI key).
     pub fn for_openai(mut self) -> Self {
         self.openai = true;
+        self.session = None;
+        self
+    }
+
+    /// The same client, its calls under the name of the run it works for. One of another endpoint goes on without a name.
+    pub fn in_session_of(mut self, run: &Session) -> Self {
+        if self.session.is_some() {
+            self.session = Some(run.clone());
+        }
         self
     }
 
@@ -131,24 +164,26 @@ impl OpenRouter {
     /// One POST, sent again beside itself when no answer has come within the hedge: the first good answer of the two
     /// is taken, and the other request is let go (its thread ends with its own time limit, unread). An answer that
     /// comes before the hedge, good or not, is the answer, as it was; when both requests fail, the last failure is.
-    fn post_hedged(&self, url: &str, bearer: &str, body: &[u8]) -> Result<HttpResponse, Error> {
-        let Some(after) = self.hedge_after else { return self.transport.post(url, bearer, body) };
+    /// The second request sends `free`, the same body without the session: the provider that has not answered is not
+    /// the one to ask again.
+    fn post_hedged(&self, url: &str, bearer: &str, body: Vec<u8>, free: impl FnOnce() -> Result<Vec<u8>, Error>) -> Result<HttpResponse, Error> {
+        let Some(after) = self.hedge_after else { return self.transport.post(url, bearer, &body) };
         let (sent, got) = mpsc::channel::<Result<HttpResponse, Error>>();
-        let send = |sent: mpsc::Sender<Result<HttpResponse, Error>>| {
+        let send = |sent: mpsc::Sender<Result<HttpResponse, Error>>, body: Vec<u8>| {
             let transport = Arc::clone(&self.transport);
-            let (url, bearer, body) = (url.to_string(), bearer.to_string(), body.to_vec());
+            let (url, bearer) = (url.to_string(), bearer.to_string());
             std::thread::spawn(move || {
                 let _ = sent.send(transport.post(&url, &bearer, &body));
             });
         };
-        send(sent.clone());
+        send(sent.clone(), body);
         match got.recv_timeout(after) {
             Ok(answer) => return answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::new(ErrorKind::Transport, "call model: the request ended with no answer")),
         }
         // The last sender goes with the second request: the channel closes once both have answered.
-        send(sent);
+        send(sent, free()?);
         let mut last = None;
         for answer in got.iter() {
             if matches!(&answer, Ok(http) if (200..300).contains(&http.status)) {
@@ -168,6 +203,14 @@ impl OpenRouter {
         }
     }
 
+    /// `body` as it is sent, under the client's session.
+    fn in_session(&self, mut body: Value) -> Result<Vec<u8>, Error> {
+        if let Some(Session(name)) = &self.session {
+            body["session_id"] = json!(name);
+        }
+        encoded(&body)
+    }
+
     /// The reasoning effort to ask for: the one the client was made with, or the lowest one when the model has
     /// refused to reason less (`reasons_always`).
     fn effort(&self) -> &str {
@@ -185,7 +228,7 @@ impl OpenRouter {
     }
 
     fn call(&self, request: &ModelRequest, effort: &str) -> Result<ModelResponse, Error> {
-        let body = serde_json::to_vec(&self.body(request, effort)).map_err(|e| Error::new(ErrorKind::BadRequest, format!("encode model request: {e}")))?;
+        let body = self.in_session(self.body(request, effort))?;
         let url = format!("{}/chat/completions", self.base_url);
         let bearer = format!("Bearer {}", self.api_key);
         let started = Instant::now();
@@ -195,7 +238,7 @@ impl OpenRouter {
             recover::SLOW_ATTEMPT,
             || {
                 attempts += 1;
-                let http = self.post_hedged(&url, &bearer, &body)?;
+                let http = self.post_hedged(&url, &bearer, body.clone(), || encoded(&self.body(request, effort)))?;
                 // Carry the server's Retry-After onto a rate-limit error for the backoff.
                 parse_response(http.status, &http.body).map_err(|e| with_retry_after(e, http.retry_after.as_deref()))
             },
@@ -212,7 +255,7 @@ impl OpenRouter {
             // OpenAI sends the usage in a last chunk only when asked.
             body["stream_options"] = json!({"include_usage": true});
         }
-        let body = serde_json::to_vec(&body).map_err(|e| Error::new(ErrorKind::BadRequest, format!("encode model request: {e}")))?;
+        let body = self.in_session(body)?;
         let url = format!("{}/chat/completions", self.base_url);
         let bearer = format!("Bearer {}", self.api_key);
         let started = Instant::now();
@@ -265,6 +308,16 @@ impl Model for OpenRouter {
     fn name(&self) -> &str {
         &self.model
     }
+}
+
+fn encoded(body: &Value) -> Result<Vec<u8>, Error> {
+    serde_json::to_vec(body).map_err(|e| Error::new(ErrorKind::BadRequest, format!("encode model request: {e}")))
+}
+
+/// Whether an endpoint is OpenRouter's own.
+fn is_openrouter(base_url: &str) -> bool {
+    let host = url::Url::parse(base_url).ok().and_then(|url| url.host_str().map(str::to_owned));
+    host.is_some_and(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
 }
 
 /// Whether a provider's refusal says the model reasons whatever it is asked: OpenRouter's "Reasoning is mandatory for

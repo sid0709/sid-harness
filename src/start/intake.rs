@@ -162,7 +162,9 @@ pub fn understand_in_view(
     page: Option<(&str, &str)>,
 ) -> Result<Sheet, Error> {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
-    values.insert("tools", tools_text(tools));
+    let (own, connected): (Vec<Tool>, Vec<Tool>) = tools.iter().cloned().partition(crate::work::own);
+    values.insert("tools", tools_text(&connected));
+    values.insert("abilities", crate::work::abilities(&own));
     if let Some((address, title)) = page {
         values.insert("in_view", in_view::text(address, title));
     }
@@ -346,7 +348,7 @@ pub fn apply_checks(sheet: &Sheet, task: &mut Task) {
         task.watch_out = sheet.watch_out.clone();
     }
     // The one line of approach such a run takes from it: the tools that reach the site the request is about, told before the first step, so
-    // that the run does not begin by opening the site (it tried, with the tools listed at the end of its prompt, and was held back).
+    // that the run does not begin by opening the site (it tried, with the tools listed in its prompt, and was held back).
     if task.approach.is_empty()
         && let Some(line) = tools_first(&tools_reaching(task, sheet.start_url.as_deref()))
     {

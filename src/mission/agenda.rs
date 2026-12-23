@@ -253,6 +253,7 @@ fn of_mission(id: &str, mission: &MissionSnapshot) -> Option<Item> {
         .into_iter()
         .map(|need| match need {
             Need::Handoff(message) => (mission.updated_ms, Kind::Handoff, message),
+            Need::Part(piece) => (mission.updated_ms, Kind::Handoff, piece.said.as_str()),
             Need::Taken => (mission.updated_ms, Kind::TakenOver, ""),
             Need::Ask(ask) => {
                 let kind = match &ask.kind {

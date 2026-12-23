@@ -2,7 +2,7 @@
 //! platform knows how to do on its own engine; none says how a page is read or worked, which is the harness's. Sid's
 //! desktop answers on Chromium (CEF and its DevTools protocol), a phone on its web view.
 
-use std::{fmt, path::PathBuf};
+use std::{fmt, path::PathBuf, time::Duration};
 
 use serde_json::Value;
 
@@ -170,6 +170,41 @@ pub struct SitePage {
     pub timeout_ms: u64,
 }
 
+/// What of the run's page a picture kept as a file holds, beyond what shows of it, which `Page::picture` gives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shot {
+    /// This part of the page, whether it shows now or not, in CSS pixels from the document's top left. The picture may be
+    /// drawn smaller when the platform cannot draw one as large.
+    Part { x: f64, y: f64, w: f64, h: f64 },
+    /// The page as it prints, a PDF.
+    Print,
+}
+
+/// A file a page gave the browser, as the platform knows it (`Page::downloads`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Download {
+    /// The platform's name for it, the same at every ask.
+    pub id: String,
+    /// What the file is called.
+    pub name: String,
+    /// The address it came from.
+    pub url: String,
+    pub state: Fetched,
+}
+
+/// How far a download has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetched {
+    /// On its way, with the part of it that is there, in percent, when the platform knows.
+    Coming(Option<u8>),
+    /// Whole, at this place on the disk.
+    Kept(std::path::PathBuf),
+    /// It waits for the person to keep it or not: why, in words.
+    Held(String),
+    /// It ended without the file: why, in words.
+    Not(String),
+}
+
 /// A frame of the page that shows another site's document, which Chromium keeps in a process of its own: the page
 /// script of the main frame cannot enter it, and the platform runs the script there instead (`Page::frame_script`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -178,6 +213,20 @@ pub struct ChildFrame {
     pub id: String,
     /// The address of the frame's document, as the platform last heard it.
     pub url: String,
+}
+
+/// Something a page asked the network for that may change what it shows: a document, a script, a style sheet or data, or a channel
+/// it keeps open. Its pictures, fonts and films are none, nor what it only reports to somebody.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// How long ago it was asked for.
+    pub began: Duration,
+    /// How long ago it had come, or failed to. None while it is still to come.
+    pub ended: Option<Duration>,
+    /// It is the document the page itself goes to. A document has come when it is answered: the page says how much of it is there.
+    pub leaves: bool,
+    /// It is a channel (a socket, a stream of events): it stays open, and what it brings comes when it likes.
+    pub stays: bool,
 }
 
 /// The platform's page: one thing at a time, each answered or refused in its own words. Its answers that are no
@@ -191,6 +240,22 @@ pub trait Page: Send + Sync {
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError>;
     /// A JPEG of the page's viewport, as the platform takes it.
     fn picture(&self, page: PageId) -> Result<Vec<u8>, PageError>;
+    /// A picture of the run's page to keep as a file: a JPEG, or the PDF of `Shot::Print`. A platform that gives only what shows
+    /// of a page says so, and the harness keeps that.
+    fn shot(&self, shot: Shot) -> Result<Vec<u8>, PageError> {
+        let _ = shot;
+        Err(PageError::new("This browser keeps only what shows of a page."))
+    }
+    /// The files the run's page gave the browser, those of before the run too. A platform that keeps no list has none.
+    fn downloads(&self) -> Result<Vec<Download>, PageError> {
+        Ok(Vec::new())
+    }
+    /// Has the browser download the file at a web address from the run's page, with the person's sign-in. What becomes of it is
+    /// in `downloads`.
+    fn download(&self, url: &str) -> Result<(), PageError> {
+        let _ = url;
+        Err(PageError::new("This browser downloads a file only when it is clicked on its page."))
+    }
     /// Whether the platform gives real input (`input`).
     fn real_input(&self) -> bool;
     /// Real input on the run's page.
@@ -219,6 +284,12 @@ pub trait Page: Send + Sync {
     fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
         let _ = call;
         Err(PageError::new("This browser keeps no page of a site out of sight for a skill: use the site's own pages instead."))
+    }
+    /// What the page asked the network for in the last seconds (ten will do), and all of it that is still to come. A platform that
+    /// does not know says None, and a look then waits a little longer for the page to be still.
+    fn asked(&self, page: PageId) -> Option<Vec<Asked>> {
+        let _ = page;
+        None
     }
     /// The page's frames of other sites that the page script is ready in (`ready` makes it so in each). A platform that
     /// runs the script in every frame from the main one has none.

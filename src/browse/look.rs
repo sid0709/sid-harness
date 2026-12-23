@@ -14,7 +14,7 @@ use image::GenericImageView as _;
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
 
-use super::{BLANK, Pace, Page, PageError, PageId, web_address};
+use super::{BLANK, Pace, Page, PageError, PageId, rest::{self, Before, Rest, Touched}, web_address};
 use crate::{
     mission::Told,
     observe::{Observation, Shell, SurveyScreen, Viewport},
@@ -33,6 +33,8 @@ const PICTURE_PAUSE: Duration = Duration::from_secs(3);
 
 enum ObservationError {
     Retry(String),
+    /// The page is on its way to another document: there is nothing to see of it yet.
+    Leaving(String),
     LoadFailed(String),
 }
 
@@ -63,6 +65,9 @@ pub struct Look {
     survey_focus: Vec<f64>,
     /// Until when no picture is asked for, after one that did not come (`PICTURE_PAUSE`).
     pictures_paused: Mutex<Option<Instant>>,
+    /// What was done to the page and is not over yet, as far as the run knows, and when the run last looked.
+    touched: Option<Touched>,
+    looked: Option<Instant>,
 }
 
 impl Default for Look {
@@ -86,6 +91,8 @@ impl Look {
             started: time::OffsetDateTime::now_utc(),
             survey_focus: Vec::new(),
             pictures_paused: Mutex::new(None),
+            touched: None,
+            looked: None,
         }
     }
 
@@ -97,6 +104,8 @@ impl Look {
         self.last_document = None;
         self.waiting_for_document = false;
         self.layout_revision = 0;
+        self.touched = None;
+        self.looked = None;
     }
 
     /// Whether the page script is ready on the page: a look made it so.
@@ -131,6 +140,18 @@ impl Look {
     /// A navigation went out: the next look waits for the document it brings.
     pub fn navigated(&mut self) {
         self.waiting_for_document = true;
+    }
+
+    /// Something was done to the page since `began` that may show on it now or in a moment (`typed`: into a field of it): the next
+    /// look waits until the page is at rest.
+    pub(super) fn touched(&mut self, began: Instant, typed: bool) {
+        let first = self.touched.filter(|touched| !touched.seen).map_or(began, |touched| touched.first);
+        self.touched = Some(Touched { first, last: Instant::now(), typed, seen: false });
+    }
+
+    /// The page was given time since `began`: the next look is taken as soon as it is at rest, from what was done to it before.
+    pub(super) fn waited(&mut self, began: Instant) {
+        self.touched.get_or_insert(Touched { first: began, last: began, typed: false, seen: false });
     }
 
     /// The page script's layout revision at the last look.
@@ -196,18 +217,20 @@ impl Look {
         let mut screens = Vec::new();
         let result = (|| {
             for y in positions {
-                let screenshot = if (y - viewport.scroll_y).abs() < 8. && !base.screenshot.is_empty() {
-                    base.screenshot.clone()
+                // The picture there is shows the page where it stood, wherever the survey has scrolled it since.
+                let (screenshot, stood) = if (y - viewport.scroll_y).abs() < 8. && !base.screenshot.is_empty() {
+                    (base.screenshot.clone(), Some(viewport.scroll_y))
                 } else {
                     scroll(page, viewport.scroll_x, y, true, None)?;
                     pace.wait(Duration::from_millis(70))?;
-                    self.capture(page, viewport)?
+                    (self.capture(page, viewport)?, None)
                 };
                 let position = page.script(PageId::Run, "measure", Value::Null)?;
                 if position["url"].as_str() != Some(base.url.as_str()) {
                     return Err(t("The page navigated during the survey.").into());
                 }
-                screens.push(SurveyScreen { screenshot, scroll_y: position["viewport"]["scrollY"].as_f64().unwrap_or(y) });
+                let shown = stood.or_else(|| position["viewport"]["scrollY"].as_f64());
+                screens.push(SurveyScreen { screenshot, scroll_y: shown.unwrap_or(y) });
             }
             Ok(screens)
         })();
@@ -215,7 +238,31 @@ impl Look {
         result
     }
 
-    fn observe_once(&mut self, page: &dyn Page, pace: &Pace, survey: bool, settle: bool) -> Result<Observation, ObservationError> {
+    /// Waits until the page of the document `loader` is at rest (`rest.rs`).
+    fn rest(&mut self, page: &dyn Page, pace: &Pace, loader: &str, late: &mut dyn FnMut()) -> Result<Rest, ObservationError> {
+        self.phase = "rest";
+        let last = self.last_document.as_ref().filter(|(document, _)| document == loader);
+        if self.waiting_for_document && last.is_some() {
+            // The document before the one the run goes to: it is looked at only to see whether it is still that one.
+            let leaves = page.asked(PageId::Run).is_some_and(|asked| asked.iter().any(|one| one.leaves && one.ended.is_none()));
+            return if leaves { Err(ObservationError::Leaving(t("Waiting for the browser to commit the navigation.").into())) } else { Ok(Rest::default()) };
+        }
+        let rest = rest::come_to_rest(page, pace, &Before { touched: self.touched, looked: self.looked, new: last.is_none() }, late);
+        if let (Some(log), Ok(rest)) = (&self.diagnostics, &rest) {
+            log(json!({"phase": "observe.rest", "elapsedMs": rest.ms, "known": rest.known, "touched": self.touched.is_some(), "new": last.is_none()}));
+        }
+        pace.check()?;
+        let Err(_) = rest else { return Ok(rest?) };
+        // The page went elsewhere meanwhile, and the next try is of the page it went to; or it cannot be asked, and is looked at as it is.
+        let now = page.frame(PageId::Run)?;
+        match now.load_failure {
+            Some(reason) => Err(ObservationError::LoadFailed(reason)),
+            None if now.document != loader => Err(ObservationError::Leaving(t("The page is still loading.").into())),
+            None => Ok(Rest::default()),
+        }
+    }
+
+    fn observe_once(&mut self, page: &dyn Page, pace: &Pace, survey: bool, started: Instant, late: &mut dyn FnMut()) -> Result<Observation, ObservationError> {
         self.phase = "frame";
         self.hide_cursor(page);
         let frame = page.frame(PageId::Run)?;
@@ -254,11 +301,16 @@ impl Look {
         self.phase = "ready";
         page.ready(PageId::Run)?;
         self.ready = true;
+        let rest = self.rest(page, pace, &loader, late)?;
+        let settle = started.elapsed() < rest::WHOLE;
         let result: Result<Observation, String> = (|| {
             self.phase = "snapshot";
             let snapshot = page.script(PageId::Run, "snapshot", Value::Null)?;
             self.layout_revision = snapshot["revision"].as_u64().unwrap_or_default();
             let mut observation: Observation = serde_json::from_value(snapshot).map_err(|err| err.to_string())?;
+            if let Some(load) = &mut observation.load {
+                load.at_rest = rest.known;
+            }
             if self.waiting_for_document
                 && self.last_document.as_ref().is_some_and(|(previous_loader, url)| *previous_loader == loader && *url == observation.url)
             {
@@ -307,6 +359,8 @@ impl Look {
         if let Ok(look) = &result {
             self.last_document = Some((loader, look.url.clone()));
             self.waiting_for_document = false;
+            self.touched = self.touched.filter(|_| !rest.known).map(|touched| Touched { seen: true, ..touched });
+            self.looked = Some(Instant::now());
             let w = f64::from(look.viewport.width);
             let h = f64::from(look.viewport.height);
             let (x, y) = self.last_cursor.unwrap_or((w - 38., h - 42.));
@@ -321,19 +375,25 @@ impl Look {
     pub fn observe(&mut self, page: &dyn Page, pace: &Pace, survey: bool, tabs: bool, tell: &dyn Fn(Told)) -> Result<Observation, Error> {
         let started = Instant::now();
         let mut announced = false;
+        let mut late = || {
+            if !announced {
+                tell(Told::Progress(t("Waiting for the page to load").into()));
+                announced = true;
+            }
+        };
         let mut attempt=0;
         loop {
             attempt+=1;
             let start=Instant::now();
-            let result=self.observe_once(page, pace, survey, started.elapsed() < Duration::from_millis(1250));
+            let result=self.observe_once(page, pace, survey, started, &mut late);
             if let Some(log)=&self.diagnostics {
                 let failure=result.as_ref().err().map(|err| match err {
-                    ObservationError::LoadFailed(reason) | ObservationError::Retry(reason) => crate::conduct::diagnostics::reason(reason),
+                    ObservationError::LoadFailed(reason) | ObservationError::Leaving(reason) | ObservationError::Retry(reason) => crate::conduct::diagnostics::reason(reason),
                 });
                 log(json!({"phase":"observe.attempt","at":self.phase,"attempt":attempt,
                     "elapsedMs":start.elapsed().as_millis(),"failure":failure,"ok":result.is_ok()}));
             }
-            match result {
+            let pause = match result {
                 Ok(mut observation) => {
                     // The person's own clock beside UTC: a run that writes a time for them read it from a clock tool,
                     // a step of its own, twice in one run.
@@ -353,16 +413,16 @@ impl Look {
                 Err(ObservationError::LoadFailed(reason)) => {
                     return Err(browser_error(phrase("The browser could not open the page ({}).", &[&reason])));
                 }
-                Err(ObservationError::Retry(error)) if started.elapsed() >= Duration::from_secs(20) => {
+                Err(ObservationError::Retry(error) | ObservationError::Leaving(error)) if started.elapsed() >= Duration::from_secs(20) => {
                     return Err(Error::new(ErrorKind::Transport, phrase("Timed out waiting for a readable page. {}", &[&error])));
                 }
-                Err(ObservationError::Retry(_)) => {}
+                Err(ObservationError::Leaving(_)) => Duration::from_millis(50),
+                Err(ObservationError::Retry(_)) => Duration::from_millis(250),
+            };
+            if started.elapsed() >= Duration::from_secs(1) {
+                late();
             }
-            if !announced && started.elapsed() >= Duration::from_secs(1) {
-                tell(Told::Progress(t("Waiting for the page to load").into()));
-                announced = true;
-            }
-            pace.wait(Duration::from_millis(250)).map_err(browser_error)?;
+            pace.wait(pause).map_err(browser_error)?;
         }
     }
 
