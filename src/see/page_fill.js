@@ -199,7 +199,7 @@
     };
 
     const searches = el => el.type === "search" || !!el.closest("[role=search], search");
-    const lists = el => tag(el) === "select" || ["combobox", "listbox", "radiogroup"].includes(role(el)) && !editable(el);
+    const lists = el => tag(el) === "select" || ["combobox", "listbox", "radiogroup", "radio", "menuitemradio"].includes(role(el)) && !editable(el);
     const page = {wait, quiet, typeIn, changed: () => changed, over: () => taken || now() - began > most + 3500};
     // Whether a file the control was given is there: the control has it, or the page says its name. A page's own words may hold a part
     // of the name ("Attach your letter", for letter.pdf): how often they do is asked for before the file is given, with no `said`.

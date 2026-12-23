@@ -83,3 +83,34 @@ fn words_that_several_options_hold_choose_none() {
         assert_eq!(results[name].detail, format!("it took {picked:?}, the one option like it"));
     }
 }
+
+/// One of several boxes, given another's words, is that other one: the box that was named is not pressed for it.
+#[test]
+fn a_box_given_another_one_s_words_is_that_other_one() {
+    let boxes = |name: &str, drawn: bool, words: [&str; 3]| -> String {
+        words
+            .iter()
+            .map(|word| match drawn {
+                false => format!("<label><input type=\"radio\" name=\"{name}\" value=\"{word}\"> {word}</label>"),
+                true => format!("<div role=\"radio\" aria-checked=\"false\" tabindex=\"0\">{word}</div>"),
+            })
+            .collect()
+    };
+    let mut browser = browser(&format!(
+        r#"<form><fieldset><legend>Ferry</legend>{}</fieldset><div role="radiogroup" aria-label="Cabin">{}</div></form><pre id="heard">{{}}</pre><script>
+        const known = {{}}, tell = (name, value) => {{ known[name] = value; heard.textContent = JSON.stringify(known); }}, order = [];
+        document.addEventListener("change", ({{target}}) => {{ order.push(target.value); tell("ferry", order); }});
+        for (const one of document.querySelectorAll("[role=radio]")) one.addEventListener("click", () => {{
+            for (const other of document.querySelectorAll("[role=radio]")) other.setAttribute("aria-checked", other === one);
+            tell("cabin", one.textContent);
+        }});</script>"#,
+        boxes("ferry", false, ["Morning", "Noon", "Evening"]),
+        boxes("cabin", true, ["Inside", "Window", "Balcony"])
+    ));
+    let results = fill(&mut browser, &[("Morning", Pick("Evening")), ("Inside", Pick("Balcony"))]);
+    assert!(results.values().all(|result| result.ok), "{results:#?}");
+    assert_eq!(heard(&mut browser), json!({"ferry": ["Evening"], "cabin": "Balcony"}));
+    let results = fill(&mut browser, &[("Morning", Pick("Midnight"))]);
+    assert_eq!(results["Morning"].error, "no option of it is \"Midnight\"; it has \"Morning\", \"Noon\", \"Evening\"");
+    assert_eq!(heard(&mut browser)["ferry"], json!(["Evening"]));
+}

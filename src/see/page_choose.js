@@ -73,9 +73,20 @@
         return {holds: true, was, picked: names[at], near: meant([names[at], paths[at]], wanted, {codes: [codes[at]]}) < 0};
     };
 
-    const isGroup = el => ["radiogroup", "group", "listbox"].includes(el.getAttribute("role")) && !!el.querySelector(BOXES);
+    // A group of boxes, or one box of several to pick from, which stands for all of them: given words, it is the box that says them.
+    const ONE = "input[type=radio], [role=radio], [role=menuitemradio]";
+    const isGroup = el => el.matches(ONE) || ["radiogroup", "group", "listbox"].includes(el.getAttribute("role")) && !!el.querySelector(BOXES);
+    const boxesOf = el => {
+        if (!el.matches(ONE)) return Array.from(el.querySelectorAll(BOXES));
+        if (el.name) return Array.from(el.getRootNode().querySelectorAll("input[type=radio]")).filter(box => box.name === el.name && box.form === el.form);
+        for (let part = el.parentElement; part; part = part.parentElement) {
+            const boxes = part.querySelectorAll(ONE);
+            if (boxes.length > 1) return Array.from(boxes);
+        }
+        return [el];
+    };
     const inGroup = (el, wanted) => {
-        const boxes = Array.from(el.querySelectorAll(BOXES));
+        const boxes = boxesOf(el);
         const names = boxes.map(item => label(item));
         const at = meant(names, wanted, {loose: true});
         return at < 0 ? none(names, wanted) : {box: boxes[at], picked: names[at], near: meant([names[at]], wanted) < 0};
