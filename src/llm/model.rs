@@ -4,12 +4,14 @@
 mod checks;
 mod actions;
 mod entries;
+mod meant;
 mod schema;
 pub(crate) use schema::reply_schema_with_browser;
 pub use actions::is_action_kind;
 pub use entries::RawEntry;
 pub(crate) use entries::secrets;
-pub use checks::{LabelResolver, NoResolver, check_actions, check_typing_into_unreadable, clean_check};
+pub use meant::{LabelResolver, NoResolver};
+pub use checks::{check_actions, check_typing_into_unreadable, clean_check};
 use actions::{commit_of, kind_of, place_on_screen};
 pub use schema::{reply_schema, reply_schema_for, reply_schema_full, reply_schema_with};
 
