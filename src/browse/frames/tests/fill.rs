@@ -20,7 +20,7 @@ fn fill(framed: &Framed, ids: &[u32]) -> Value {
 fn each_document_fills_the_fields_it_holds() {
     let (page, asked) = Embedding::new();
     let framed = on_the_map(page, &asked);
-    let told = fill(&framed, &[5, 1, 4, 3]);
+    let told = fill(&framed, &[10_002, 1, 10_001, 3]);
     let was: Vec<&str> = told.as_array().unwrap().iter().map(|answer| answer["was"].as_str().unwrap()).collect();
     assert_eq!(was, ["F1 2", "page 1", "F1 1", "page 3"]);
     assert_eq!(
@@ -32,7 +32,7 @@ fn each_document_fills_the_fields_it_holds() {
     );
     // A document none of the fields is in is left alone.
     asked.lock().unwrap().clear();
-    fill(&framed, &[4]);
+    fill(&framed, &[10_001]);
     assert_eq!(*asked.lock().unwrap(), [r#"F1 fill {"entries":[{"id":1,"text":"x"}],"most":1500}"#]);
 }
 
@@ -42,7 +42,7 @@ fn the_frame_waits_until_the_page_is_done() {
     let (mut page, asked) = Embedding::new();
     page.busy = "page";
     let framed = on_the_map(page, &asked);
-    assert_eq!(fill(&framed, &[1, 4]), json!([{"more": true, "waited": 40}, {"more": true}]));
+    assert_eq!(fill(&framed, &[1, 10_001]), json!([{"more": true, "waited": 40}, {"more": true}]));
     assert_eq!(asked.lock().unwrap().len(), 1);
 }
 

@@ -25,21 +25,20 @@ const AROUND: usize = 120;
 pub fn tool(shop: &dyn Workshop, eyes: bool) -> Tool {
     let offers = shop.offers();
     let mut does = String::from(
-        "work with the files of this chat, the ones FILES lists: what the person gave, what you made, what a page saved. A file is known by its name. \
-         Arguments: \"do\" with one of these.\n\
-         \x20 read: file. The words of a document, table, page or program; of an archive, what is in it. A long one comes in parts: from (the character to start at), or all: true. source: true gives a web page as it is written.\n\
-         \x20 find: words, and file (none: in every file). Where they stand, to read from there.\n\
-         \x20 write: file, text, note (what it is, one line). add: true puts the text at the end of the file it has.\n\
-         \x20 change: file, old, new. Puts new in the place of old, which must stand there once; every: true for every place.\n",
+        "work with the files of this chat, as FILES lists them: what the person gave, what you made, what a page saved. Arguments: \"do\", and what goes with it.\n\
+         \x20 read: file. Its words; of an archive, what is in it. A long one comes in parts: from (a character), or all: true. source: true gives a web page as it is written.\n\
+         \x20 find: words, and file (none: in every file).\n\
+         \x20 write: file, text, note (what it is). add: true puts the text at its end.\n\
+         \x20 change: file, old, new. old must stand there once; every: true for every place.\n",
     );
     does.push_str(&format!("  convert: file, to (the new name, whose end says the kind). {}\n", convert::ways(shop)));
     if eyes {
-        does.push_str("  ask: file, question. Someone who sees and hears answers from a picture, a scan, a recording, a video, or the look of a document's page (page: which one).\n");
+        does.push_str("  ask: file, question, page. Someone who sees and hears answers from a picture, a scan, a recording, a video, or the look of a page.\n");
     }
     does.push_str("  unpack: file (a zip archive). list: every file.\n");
     does.push_str("  A document for a person: write it as a web page with its style in it (or as Markdown), convert it, and read what the answer says it holds");
     does.push_str(if eyes && offers.draws { "; ask how it looks before it goes to anyone. " } else { ". " });
-    does.push_str("Put in it what you were told and found, and nothing you made up. Give a page a file by its name, with an upload action.");
+    does.push_str("Nothing you made up goes in it. Give a page a file by its name, with an upload action.");
     Tool { id: TOOL_ID.into(), title: "Files".into(), description: does, kind: ResourceKind::Skill, reaches: Vec::new() }
 }
 
@@ -197,7 +196,21 @@ impl Files<'_> {
             Some(old) => self.workspace.write(&old.name, format!("{}{words}", self.kept_words(&old)?).as_bytes(), Origin::Made, &note)?,
             None => self.workspace.write(&name, words.as_bytes(), Origin::Made, &note)?,
         };
-        Ok(format!("Written: {}.", file.line()))
+        Ok(format!("Written: {}.{}", file.line(), self.out_of_place(&file)))
+    }
+
+    /// What is wrong with the rows of a table that was just written: a value with a comma in it that is in no quotes makes two of itself
+    /// and moves the ones after it. A run mended the document it made from such a table four times, and not the table (2026-12-23).
+    fn out_of_place(&self, file: &WorkFile) -> String {
+        if !matches!(kind::extension(&file.name).as_str(), "csv" | "tsv") {
+            return String::new();
+        }
+        let rows = self.workspace.rows(file).unwrap_or_default();
+        let columns = rows.first().map_or(0, Vec::len);
+        let wrong: Vec<String> = rows.iter().enumerate().filter(|(_, row)| columns > 1 && row.len() != columns && !(row.len() == 1 && row[0].is_empty())).map(|(at, row)| format!("row {} has {} values", at + 1, row.len())).collect();
+        let Some(first) = wrong.first() else { return String::new() };
+        let more = if wrong.len() > 1 { format!(" ({} rows in all)", wrong.len()) } else { String::new() };
+        format!("\nBut its rows do not fit its {columns} columns: {first}{more}. A value with a comma in it stands in double quotes: \"Seoul, Korea\". Mend the table before anything is made from it.")
     }
 
     /// What a file holds that is kept as words. A document or a picture written over with words would be neither.
@@ -222,7 +235,7 @@ impl Files<'_> {
             return Err(format!("{old:?} stands in {} {places} times: give more of the words around the one you mean, or every: true.", file.name));
         }
         let file = self.workspace.write(&file.name, words.replace(&old, &new).as_bytes(), Origin::Made, "")?;
-        Ok(format!("Changed in {places} place{}: {}.", if places == 1 { "" } else { "s" }, file.line()))
+        Ok(format!("Changed in {places} place{}: {}.", if places == 1 { "" } else { "s" }, file.line()) + &self.out_of_place(&file))
     }
 
     fn convert(&self, arguments: &Value) -> Result<String, String> {

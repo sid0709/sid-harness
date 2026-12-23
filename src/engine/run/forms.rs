@@ -1,7 +1,7 @@
 //! Fast, bounded decisions for an ordinary form. Keep the original map for the
 //! executor, checks, traces and rebinding. Condense only native option lists.
 use super::*;
-use crate::page::PageMap;
+use crate::page::{PageMap, Written};
 
 pub(super) fn ready(obs: &Observation, page: &PageMap) -> bool {
     if !obs
@@ -68,9 +68,9 @@ pub(super) fn shell(page: &PageMap) -> bool {
         })
 }
 
-pub(super) fn view(page: &PageMap, obs: &Observation) -> String {
+pub(super) fn view(page: &PageMap, obs: &Observation) -> Written {
     if !ready(obs, page) || !page.nodes.iter().any(|n| n.role == "option") {
-        return page.text(&obs.viewport);
+        return page.written(&obs.viewport);
     }
     let mut compact = PageMap::default();
     let mut nodes = page.nodes.iter().peekable();
@@ -104,7 +104,7 @@ pub(super) fn view(page: &PageMap, obs: &Observation) -> String {
         }
         compact.nodes.push(node);
     }
-    compact.text(&obs.viewport)
+    compact.written(&obs.viewport).cut_from(page)
 }
 
 #[cfg(test)]
@@ -170,7 +170,7 @@ mod tests {
         let obs = form();
         let mut page = obs.page.clone().unwrap();
         let full = page.text(&obs.viewport);
-        let small = view(&page, &obs);
+        let small = view(&page, &obs).text;
         assert!(small.len() < full.len(), "{small}");
         for n in &page.nodes {
             assert!(small.contains(&n.name));
@@ -178,10 +178,13 @@ mod tests {
         assert!(small.contains("selected"));
         assert_eq!(page.nodes.len(), 68);
         page.nodes[9].w = 45.;
-        assert!(view(&page, &obs).contains("option[10]"));
+        // The options are on the page still, whether they are listed under their field or in its own line.
+        let listed = page.written(&obs.viewport);
+        assert!(!view(&page, &obs).since(&listed).unwrap_or_default().contains("gone"));
+        assert!(view(&page, &obs).text.contains("option[10]"));
         page.nodes[0].states.push("invalid".into());
         assert!(!ready(&obs, &page));
-        assert_eq!(view(&page, &obs), page.text(&obs.viewport));
+        assert_eq!(view(&page, &obs).text, page.text(&obs.viewport));
         assert!(!shell(&page));
         eprintln!("form map {} -> {} bytes", full.len(), small.len());
     }

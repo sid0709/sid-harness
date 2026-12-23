@@ -2,7 +2,7 @@
 //! list. On a Mac Chromium shows a dropdown's list as a native menu: it ran its own loop on the app's main thread while
 //! it was open, took the keyboard from the app in front, and twice the window server took the app's windows out of
 //! every Space as one appeared (2026-12-20 and 2026-12-21; the app's `docs/diagnostics.md`). The model is told that a
-//! click on a dropdown gives it the focus and opens no list, and that "choose" picks the option (`system.md`): here the
+//! click on a dropdown gives it the focus and opens no list, and that "choose" picks the option (`prompts/image/actions.md`): here the
 //! click does what that says, by the page script (`page_input.js`, `dropdown`), in the frame that holds the node when
 //! the click names one (`frames.rs`). The keys that open the list on a Mac are not sent to a focused dropdown.
 

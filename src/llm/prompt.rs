@@ -1,6 +1,8 @@
 //! What the driving model reads: the standing instruction, and the text beside each screenshot.
 
+mod guides;
 mod observation;
+pub use guides::Guide;
 pub use observation::{MAP_NOT_KEPT, MapText, evidence_text, kept_text, observation_text, page_evidence};
 
 use std::collections::BTreeMap;
@@ -12,15 +14,33 @@ use crate::run::Config;
 use crate::task::{Allowance, Autonomy, Irreversible, Resource, StopReason, Task};
 
 /// The standing instruction, as a template: `{{key}}` is filled in, and `{{#if key}}...{{/if}}`
-/// stays only when the key has a value. One for each way of seeing the page.
-const SYSTEM_TEMPLATE: &str = include_str!("prompts/system.md");
-const SYSTEM_DOM_TEMPLATE: &str = include_str!("prompts/system-dom.md");
+/// stays only when the key has a value. One for each way of seeing the page, of parts that both share. It holds what every step
+/// needs, and nothing of one site or one kind of task; what only some pages need comes with them (`Guide`).
+const SYSTEM_TEMPLATE: &str = concat!(
+    include_str!("prompts/image/intro.md"),
+    include_str!("prompts/shared/done.md"),
+    include_str!("prompts/shared/fastest.md"),
+    include_str!("prompts/shared/reply.md"),
+    include_str!("prompts/shared/stop.md"),
+    include_str!("prompts/image/actions.md"),
+    include_str!("prompts/shared/task.md"),
+);
+const SYSTEM_DOM_TEMPLATE: &str = concat!(
+    include_str!("prompts/dom/intro.md"),
+    include_str!("prompts/shared/done.md"),
+    include_str!("prompts/shared/fastest.md"),
+    include_str!("prompts/dom/map.md"),
+    include_str!("prompts/shared/reply.md"),
+    include_str!("prompts/shared/stop.md"),
+    include_str!("prompts/dom/actions.md"),
+    include_str!("prompts/shared/task.md"),
+);
 
 /// How an answer is written for the person, the same wherever one is written: by the driving
 /// model at the end of a run, from a search's pages, or over a searching model's terse one.
 /// The person reads it first, before the page and its lines: it is the answer itself, in their
 /// language, with its cases as short lines, not a quotation of the page.
-pub const ANSWER_STYLE: &str = "Write it for the person who asked, in the language they wrote the request in. The first sentence is the answer itself; when it depends on something (a day, a place, a size, a plan), the first sentence says so. When part of what the request asked for could not be met as written (a date the site will not take because it has passed, an item that is gone), the first sentence says it: today's date, what the site accepts, what you used in its place, and how that differs. When the request asks for several things (a thing to find, then something of it), the answer gives each: what was found, by the name the page gives it, and what was asked of it. Then, when there are several cases, one short line for each, starting with \"- \": the case in plain words (not the page's label copied with its asterisks and brackets), then its figures. Eight lines at most. Use the page's own figures and units, with the figures that answer the question in **bold**; leave out what the question does not ask about (a footnote on another case, a fee); no citation marks, no table, no preamble, nothing the page does not say. For example: \"The library's opening hours depend on the day.\\n- Monday to Friday: **9:00 to 20:00**\\n- Saturday: **10:00 to 16:00**\\n- Sunday: **closed**\"";
+pub const ANSWER_STYLE: &str = "Write it for the person who asked, in the language they wrote the request in. The first sentence is the answer itself, with what it depends on (a day, a size, a plan) when it does. When part of the request could not be met as written, that sentence says so: what you used in its place, and how it differs. Give everything the request asks for: what was found, by the name the page gives it, and what was asked of it. Several cases get one short line each, starting with \"- \": the case in plain words, then its figures. Eight lines at most, with the page's own figures and units, those that answer the question in **bold**. Leave out what the question does not ask about, and write no citation marks, no table, no preamble, and nothing the page does not say.";
 
 /// How the answer is written (`ANSWER_STYLE`), in the language the person chose (`Task::language`, a name such as
 /// "Korean"), or, with none, in the language they wrote the request in: the words as they always were.
@@ -38,7 +58,17 @@ pub fn answer_style(language: &str) -> String {
 /// a yes of the person's, leave the rules before them read back; and so does the next run, which has the same rules and another
 /// task. `checks` is whether a decision model checks the screen between batches of a plan, for the whole run.
 pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bool) -> String {
-    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    render(if task.dom_mode() { SYSTEM_DOM_TEMPLATE } else { SYSTEM_TEMPLATE }, &values(task, profile, config, checks))
+}
+
+/// What the templates are filled with for one run.
+fn values(task: &Task, profile: &Profile, config: &Config, checks: bool) -> BTreeMap<&'static str, String> {
+    let mut values: BTreeMap<&'static str, String> = BTreeMap::new();
+    // What the run is shown at each step, and what only one way of seeing has.
+    let dom = task.dom_mode();
+    values.insert("dom", if dom { "yes".into() } else { String::new() });
+    values.insert("image", if dom { String::new() } else { "yes".into() });
+    values.insert("view", if dom { "map" } else { "screen" }.into());
     // One part of a larger task has the whole at the head, the same for every part, and its own after all else (`own_part`).
     values.insert("goal", task.whole.as_ref().map_or_else(|| task.goal.trim().to_string(), |whole| whole.about()));
     values.insert("done_when", task.done_when.trim().to_string());
@@ -82,15 +112,19 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("hybrid", if task.hybrid() { "yes".to_string() } else { String::new() });
     // A run that may have tabs is told of the tab actions and the list of tabs, for the whole run.
     values.insert("tabs", if task.tabs { "yes".to_string() } else { String::new() });
-    values.insert("side_by_side", if task.tools.iter().any(|tool| tool.id == crate::work::WORKERS) { "yes".into() } else { String::new() });
-    values.insert("read_pages", if task.browser.read_pages { "yes".into() } else { String::new() });
+    let side_by_side = task.tools.iter().any(|tool| tool.id == crate::work::WORKERS);
+    values.insert("tabs_alone", if task.tabs && !side_by_side { "yes".to_string() } else { String::new() });
+    values.insert("side_by_side", if side_by_side { "yes".into() } else { String::new() });
+    // As the reply's schema has it: a run that sees only pictures reads pages out of sight where their words can be kept for its scripts.
+    let read_pages = task.browser.read_pages && (dom || task.browser.session);
+    values.insert("read_pages", if read_pages { "yes".into() } else { String::new() });
+    values.insert("extract", if read_pages && task.browser.session { EXTRACT.into() } else { String::new() });
     values.insert("read_document", if task.browser.read_document { "yes".into() } else { String::new() });
     values.insert("paste", if task.browser.paste { "yes".into() } else { String::new() });
     values.insert("files", if task.browser.files { "yes".into() } else { String::new() });
     values.insert("with_tools", if task.tools.is_empty() { String::new() } else { "yes".into() });
     values.insert("tools", crate::tools::catalog_prompt(&task.tools).trim().to_string());
     values.insert("chrome", if task.browser.chrome { "yes".into() } else { String::new() });
-    values.insert("research", if task.browser.session && task.browser.read_pages { include_str!("prompts/research.md").into() } else { String::new() });
     values.insert("session", if task.browser.session { "yes".into() } else { String::new() });
     // A run that was given skills is told of the `skill` action and of each one's line, for the whole run; one given none is told
     // nothing of them, and its prompt is what it always was.
@@ -130,8 +164,11 @@ pub fn system_prompt(task: &Task, profile: &Profile, config: &Config, checks: bo
     values.insert("vault_refs", if profile.vault.has_references() { "yes".to_string() } else { String::new() });
     values.insert("vault_answers", if profile.vault.has_answers() { "yes".to_string() } else { String::new() });
     values.insert("today", today().unwrap_or_default());
-    render(if task.dom_mode() { SYSTEM_DOM_TEMPLATE } else { SYSTEM_TEMPLATE }, &values)
+    values
 }
+
+/// What `read_pages` can do for a run whose scripts keep what was read: a sentence of its line, which cannot be a block of its own.
+const EXTRACT: &str = "\"extract\": for a table made from many pages, its columns, in their final order and language, which readers then fill, a row a page; \"~\" before a column that is a judgement and not the page's words. Else null. ";
 
 /// The last of the instructions, after the list of tools: the run's own part of a task that is worked on in parts. All that comes
 /// before it is the same for every part, so a provider that has read it for one has it for the others too.
@@ -291,7 +328,7 @@ fn stop_reason_lines(task: &Task) -> String {
         .iter()
         .filter_map(|reason| stop_reason_text(*reason, task.autonomy, human_checks).map(|text| format!("- reason \"{}\": {text}", reason_name(*reason))))
         .collect();
-    lines.push("For any other reason, keep going: the harness sends such a stop back with a note.".to_string());
+    lines.push("For any other reason, keep going.".to_string());
     lines.join("\n")
 }
 
@@ -303,19 +340,19 @@ fn stop_reason_text(reason: StopReason, autonomy: Autonomy, human_checks: bool) 
         StopReason::VerificationLink => "a link in an e-mail they must open.",
         // In auto mode agreeing and signing in the person's name are the run's to do; it stops
         // only for a document, a number or a card it was not given.
-        StopReason::Identity if autonomy == Autonomy::Auto => "an identity number or document you do not have (a national ID, a passport, a driver's license).",
-        StopReason::Identity => "an identity number or document you do not have (a national ID, a passport, a driver's license), or a legal signature.",
+        StopReason::Identity if autonomy == Autonomy::Auto => "an identity number or document you do not have.",
+        StopReason::Identity => "an identity number or document you do not have, or a legal signature.",
         StopReason::Payment if autonomy == Autonomy::Auto => "a card or other payment detail you were not given.",
         StopReason::Payment => "money: a payment, a card, a subscription, unless the person allowed it below.",
-        StopReason::Credentials => "a sign-in that no saved sign-in of theirs covers and only they can complete (a password the harness does not hold, a passkey, a security key).",
+        StopReason::Credentials => "a sign-in only they can complete: no saved sign-in of theirs covers it, or it takes a passkey or a security key.",
         StopReason::AccountRejected => "an account the site will not accept: the sign-in, the sign-up, and the password reset all failed.",
-        StopReason::Unavailable => "the page makes clear the task cannot be done here (closed, offline only, the wrong page). Report this one as \"stuck\".",
+        StopReason::Unavailable => "the page makes clear the task cannot be done here. Report this one as \"stuck\".",
         StopReason::Decision => "a choice only the person can make, with real consequences either way, that nothing you know settles.",
         // In auto mode a yes or no, a choice or a preference is the run's to answer; it stops only
         // for what only the person can know, once it asked them for it. Where someone is there to
         // answer (the app), the stop waits for the answer (`gate::hold_for_answer`).
-        StopReason::MissingDetail if autonomy == Autonomy::Auto => "a field the page marks as required that asks for a value only the person has (a number or an address to reach them by, an identity, government, account or licence number, their date of birth, a payment detail), when nothing else is left to do. Name each such field in \"problem\". Never for a yes or no, a choice, a preference or an experience: those you answer yourself.",
-        StopReason::MissingDetail => "a field the page marks as required that the person's details do not answer and nothing you know lets you answer (a fact about them, a number, a date, a yes or no that is theirs), once you asked them for it with \"question\". Name each such field in \"problem\". Report this when nothing else is left to fill, never for a field the page does not require. The run waits for their answer.",
+        StopReason::MissingDetail if autonomy == Autonomy::Auto => "a required field that asks for a value only the person has, when nothing else is left to do. Name each such field in \"problem\". Never for a yes or no, a choice, a preference or an experience: those you answer yourself.",
+        StopReason::MissingDetail => "a required field that nothing you know answers, once you asked them for it with \"question\" and nothing else is left to fill. Name each such field in \"problem\". The run waits for their answer.",
         StopReason::Other => "something else that truly needs the person; say exactly what.",
         _ => return None,
     })
@@ -328,9 +365,12 @@ pub(crate) fn reason_name(reason: StopReason) -> String {
 
 /// What an auto-mode task is told before the lines of what it may do: the person handed over
 /// every decision, and their own words are the only limit.
-const AUTO_MODE: &str = "The person works in auto mode: they have handed you every decision this task involves, and what they wrote above is the only limit. Where the page asks you to agree, certify, consent, accept terms or sign in their name, do it for them, since the request is their permission, and say in your message that you did. A choice or an answer the page asks of you that the request and their details do not settle is yours: take the one most favorable to what the person is trying to do, note it in \"assumed\", and say in your last message that you chose it for them. Do not ask the person anything and do not wait for them: what only they have (a number to reach them by that their details lack, an identity or licence number) is left, as the form rules say. Do not stop to hand a decision back, or to wait for the person to confirm what their request already asked for. What they ruled out is marked never below.";
+const AUTO_MODE: &str = "The person works in auto mode: they have handed you every decision this task involves, and what they wrote above is the only limit. Where the page asks you to agree, certify, consent, accept terms or sign in their name, do it: the request is their permission. A choice or an answer that the request and their details do not settle is yours: take the one most favorable to what the person is trying to do, and note it in \"assumed\". Say in your last message what you agreed to and what you chose for them. Do not ask them anything, wait for them, hand a decision back, or have them confirm what they already asked for; a value only they have is left. What they ruled out is marked never below.";
 
-const STEP_MODE: &str = "The person follows this task step by step: they want to see each important step before you take it. Before you go to another site, begin a milestone, choose for them among options that change the result, or plan a click that commits beyond the page, ask them in \"question\" in one short sentence what you will do next and why, with \"about\" null and \"options\" offering that step (recommended) and the other ways worth choosing between. Until they answer, do only what can be undone (read, scroll, search, open a menu); their answer comes to you as a message. Do not ask about a step that can be undone, and never ask the same thing twice. A kind of click below that is asked first is asked every time: a yes from an earlier run does not count.";
+const STEP_MODE: &str = "The person follows this task step by step: they want to see each important step before you take it. Before you go to another site, begin a milestone, choose for them among options that change the result, or plan a click that commits beyond the page, ask them in \"question\", in one short sentence, what you will do next and why, with \"about\" null and \"options\" offering that step (recommended) and the other ways worth choosing between. Until they answer, do only what can be undone (read, scroll, search, open a menu), and do not ask about that. Never ask the same thing twice. A kind of click below that is asked first is asked every time: a yes from an earlier run does not count.";
+
+/// What the words of the list below mean, said once for all of its lines.
+const ALLOWANCES: &str = "Clicks that cannot be taken back. Allowed: go ahead when the task needs it. Ask first: the click is held and the person asked; go on with the rest meanwhile. Never: the click is held, and the run ends as ready for the person to do it.";
 
 /// One line per kind of irreversible action, saying what the person allows; in auto mode, after
 /// the words that say the person handed over every decision.
@@ -346,14 +386,15 @@ fn allowance_lines(task: &Task) -> String {
     .iter()
     .map(|(kind, name, examples)| {
         let rule = match task.allowance(*kind) {
-            Allowance::Auto => "allowed: go ahead when the task needs it",
-            Allowance::Ask => "ask first: the harness holds the click and asks the person; go on with the rest meanwhile",
-            Allowance::Never => "never: the harness holds the click, and the run ends as ready for the person to do it",
+            Allowance::Auto => "allowed",
+            Allowance::Ask => "ask first",
+            Allowance::Never => "never",
         };
-        format!("- {name} ({examples}): {rule}.")
+        format!("- {name} ({examples}): {rule}")
     })
     .collect::<Vec<_>>()
     .join("\n");
+    let lines = format!("{ALLOWANCES}\n{lines}");
     match task.autonomy {
         Autonomy::Ask => lines,
         Autonomy::Steps => format!("{STEP_MODE}\n\n{lines}"),

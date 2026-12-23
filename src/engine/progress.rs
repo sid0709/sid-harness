@@ -82,6 +82,9 @@ const WHY_CHARS: usize = 90;
 /// The run's record of what it did to each control.
 #[derive(Clone, Debug, Default)]
 pub struct Progress {
+    /// The page the run plans on, and the tab it is in: the same field of the same form is another control on another page, and a
+    /// run that fills in one form after the other does not go round in circles. One was ended at the fifth of six (2026-12-23).
+    page: String,
     controls: HashMap<String, Touched>,
     /// The control the last action took hold of, which the typing that follows goes to.
     holding: Option<String>,
@@ -90,9 +93,19 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// What is done from here on is done to this page.
+    pub fn on(&mut self, page: String) {
+        if self.page != page {
+            self.page = page;
+            self.holding = None;
+        }
+    }
+
     /// Takes in what the actions just done did. `warn` and `stop` are how many repeats of one thing
     /// on one control earn the model a word and end the run; 0 turns either off.
     pub fn note(&mut self, results: &[ActionResult], by_id: &HashMap<String, Action>, warn: u32, stop: u32) -> Vec<Trip> {
+        let page = self.page.clone();
+        let here = |control: String| format!("{page} {control}");
         let mut touched: Vec<String> = Vec::new();
         for result in results {
             let Some(action) = by_id.get(&result.id) else { continue };
@@ -104,7 +117,7 @@ impl Progress {
                     continue;
                 }
                 if action.target.is_none() && !action.label.is_empty() {
-                    let key = action.label.to_ascii_lowercase();
+                    let key = here(action.label.to_ascii_lowercase());
                     self.controls.entry(key.clone()).or_default().label = crate::act::fill::control_of(action);
                     self.holding = Some(key);
                 }
@@ -121,7 +134,7 @@ impl Progress {
                 if result.ok && OPTION_ROLES.contains(&target.role.as_str()) && !target.name.trim().is_empty() {
                     self.unmade.retain(|_, unmade| !crate::action::labels_overlap(&unmade.option, &target.name));
                 }
-                let key = target.identity();
+                let key = here(target.identity());
                 self.holding = Some(key.clone());
                 let entry = self.controls.entry(key.clone()).or_default();
                 if entry.label.is_empty() {
@@ -288,6 +301,25 @@ mod tests {
         assert!(Progress::default().note(&(1..=6).map(result).collect::<Vec<_>>(), &by_id, 0, 0).is_empty());
     }
 
+    /// One form after the other, each on a page of its own: the same name is typed into the same field of each. On one page it is a
+    /// circle, also when the run was on another page in between.
+    #[test]
+    fn the_same_field_of_another_page_is_another_field() {
+        let by_id = plan(vec![click("c", "Full name", ""), typing("t", "Ada Lamp")]);
+        let typed = [done("c", ""), done("t", "a control took the text")];
+        let mut progress = Progress::default();
+        for page in 1..=9 {
+            progress.on(format!("{page} https://garden.example/offer?of={page}"));
+            assert!(progress.note(&typed, &by_id, 3, 5).is_empty(), "page {page}");
+        }
+        let mut told = Vec::new();
+        for page in [1, 2, 1, 2, 1, 2, 1] {
+            progress.on(format!("{page} https://garden.example/offer?of={page}"));
+            told.extend(progress.note(&typed, &by_id, 3, 5));
+        }
+        assert!(matches!(told.as_slice(), [Trip::Warn { times: 3, .. }, Trip::Warn { times: 3, .. }, Trip::Stop { times: 5, .. }]), "{told:?}");
+    }
+
     #[test]
     fn typing_after_a_click_at_a_point_is_not_put_to_the_control_clicked_before() {
         let mut progress = Progress::default();
@@ -301,7 +333,7 @@ mod tests {
             trips.extend(progress.note(&[done("c", ""), done("p", ""), done("t", "a control took the text")], &by_id, 3, 5));
         }
         assert!(trips.is_empty(), "{trips:?}");
-        assert!(progress.of(&click("c", "Year", "From").target.unwrap().identity()).is_some_and(|touched| touched.typed.is_empty()));
+        assert!(progress.of(&format!(" {}", click("c", "Year", "From").target.unwrap().identity())).is_some_and(|touched| touched.typed.is_empty()));
     }
 
     #[test]

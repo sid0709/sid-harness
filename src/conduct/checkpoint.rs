@@ -55,7 +55,7 @@ impl Research {
         let ResearchWrite::Verified {
             url,
             rows,
-            company,
+            identity: told_by,
             gaps,
         } = event
         else {
@@ -68,7 +68,7 @@ impl Research {
         }
         let names: BTreeSet<_> = rows[1..]
             .iter()
-            .filter_map(|row| row.get(company))
+            .filter_map(|row| row.get(told_by))
             .map(|s| s.trim().to_lowercase())
             .collect();
         if names.len() != rows.len() - 1 {
@@ -92,7 +92,7 @@ impl Research {
             // reordered headers are allowed, so compare the entity's values.
             let retained = rows[1..].iter().all(|out| {
                 let Some(src) = batch.rows.values().find(|r| {
-                    r[identity].trim().to_lowercase() == out[company].trim().to_lowercase()
+                    r[identity].trim().to_lowercase() == out[told_by].trim().to_lowercase()
                 }) else {
                     return false;
                 };
@@ -140,11 +140,11 @@ impl Research {
         let r = self.receipt.as_ref()?;
         let mut text = if ko {
             format!(
-                "Google Sheets에서 데이터 {}행의 저장을 확인했습니다.",
+                "데이터 {}행이 저장된 것을 확인했습니다.",
                 r.count
             )
         } else {
-            format!("Verified {} data rows in Google Sheets.", r.count)
+            format!("Verified {} data rows where they were written.", r.count)
         };
         if !r.gaps.is_empty() {
             text.push_str(if ko {
@@ -196,9 +196,9 @@ impl Research {
             .filter(|(_, b)| !b.rows.is_empty())
             .max_by_key(|(_, b)| b.rows.len())?;
         let mut out = String::from(if ko {
-            "부분 조사 결과입니다. 시트 저장은 확인하지 못했습니다."
+            "부분 조사 결과입니다. 표가 저장된 것은 확인하지 못했습니다."
         } else {
-            "Partial research. Sheet delivery was not verified."
+            "Partial research. That the table was saved was not verified."
         });
         out.push_str("\n\n");
         let line = |row: &[String]| {
@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn a_failed_source_is_counted_and_a_retry_cannot_erase_a_supported_value() {
         let mut research = Research::default();
-        let columns = vec!["company".into(), "founded".into(), "website".into()];
+        let columns = vec!["garden".into(), "opened".into(), "website".into()];
         research.observe(
             &columns,
             "a".into(),
@@ -264,7 +264,7 @@ mod tests {
         research.observe(&columns, "b".into(), &json!({"error":"404"}));
         let table = |name: &str, year: &str| ResearchWrite::Verified {
             url: "https://docs.google.com/spreadsheets/d/test".into(),
-            company: 0,
+            identity: 0,
             rows: vec![
                 columns.clone(),
                 vec![name.into(), year.into(), "a.com".into()],

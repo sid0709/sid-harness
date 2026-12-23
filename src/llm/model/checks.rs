@@ -1,4 +1,5 @@
 use super::entries::{self, Single};
+use super::meant::{self, LabelResolver};
 use super::*;
 use crate::act::fill;
 use crate::action::Entry;
@@ -12,8 +13,8 @@ use crate::action::Entry;
 /// An action whose label may name another control than the node it points at is put to the `resolver` (the decision
 /// model, in the engine): the words of the label only find the controls it may mean, and which of them is meant is the
 /// resolver's to say. The control it names is the one clicked (the words are what the model read on the page, and a
-/// number is easily one off); when it names none, the number stands. No action is refused for its label, and no plan
-/// with it. A `fill` is spread into the single actions of its entries (`entries.rs`), and counts as the one action it is.
+/// number is easily one off); when it names none, the number stands, unless the action's own point lies elsewhere as well
+/// (`meant.rs`). No plan is refused with it. A `fill` is spread into the single actions of its entries (`entries.rs`), and counts as the one action it is.
 pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions: usize, screens: &[f64], page: Option<&PageMap>, resolver: &dyn LabelResolver) -> (Vec<Action>, Vec<String>) {
     let max_actions = if raw.iter().all(|a| a.kind == "read") {
         max_actions.max(crate::model::MAX_READ_PAGES)
@@ -82,31 +83,32 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
                 continue;
             }
         };
-        let says = match (&target, page) {
-            (Some((node, _)), Some(page)) => {
-                let candidates = label_candidates(&input, node, page);
-                if candidates.is_empty() { None } else { Some((node.id, candidates, page)) }
-            }
-            _ => None,
+        let numbered = target.as_ref().map(|(node, _)| node.id);
+        let meant = match (&target, page) {
+            (Some((node, _)), Some(page)) => meant::meant(&input, node, page, vp, resolver),
+            _ => Ok(None),
         };
-        if let Some((old, candidates, page)) = says
-            && let Some(numbered) = page.nodes.iter().find(|node| node.id == old)
-            && let Some(id) = resolver.which(input.label.as_deref().unwrap_or("").trim(), numbered, &candidates, page)
-            && id != old
-        {
+        match (meant, numbered) {
             // The words win over the number: the control the label names is the one clicked, and a check that named
             // the number names that control now. No look, no refusal and no second planning call are spent on it.
-            if let Some(check) = input.check.as_mut() {
-                *check = check.replace(&format!("[{old}]"), &format!("[{id}]"));
-            }
-            input.target = Some(id);
-            target = match aim(&input, vp, page.into()) {
-                Ok(target) => target,
-                Err(why) => {
-                    dropped.push(format!("{said}: {why}"));
-                    continue;
+            (Ok(Some(id)), Some(old)) => {
+                if let Some(check) = input.check.as_mut() {
+                    *check = check.replace(&format!("[{old}]"), &format!("[{id}]"));
                 }
-            };
+                input.target = Some(id);
+                target = match aim(&input, vp, page) {
+                    Ok(target) => target,
+                    Err(why) => {
+                        dropped.push(format!("{said}: {why}"));
+                        continue;
+                    }
+                };
+            }
+            (Err(why), _) => {
+                dropped.push(format!("{said}: {why}"));
+                continue;
+            }
+            _ => {}
         }
         // A click that names its control by the model's words alone. With nothing before it in the plan,
         // the map the plan was made on is the look it runs on: the one control of that name is it, and
@@ -187,7 +189,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         };
         action.label = clip_text(input.label.as_deref().unwrap_or("").trim(), MAX_LABEL_CHARS);
         action.commit = commit_of(&input, &action.kind);
-        if action.kind.is_tab() {
+        if action.kind.leaves_page() {
             tab_action = Some(n);
         }
         if action.kind.is_mail() {
@@ -339,57 +341,6 @@ pub fn check_typing_into_unreadable(actions: &mut [Action], page: &PageMap) {
 /// number nor a point.
 fn names_by_words(input: &RawAction) -> bool {
     input.target.is_none() && input.x.is_none() && input.y.is_none() && input.label.as_deref().is_some_and(|label| !label.trim().is_empty()) && matches!(input.kind.as_str(), "click" | "double_click" | "triple_click" | "right_click" | "hover")
-}
-
-/// What says which control an action's label names, when the label does not fit the control the number points at: the
-/// decision model, in the engine (`run.rs`). It is given the label, the control the number points at and the controls the
-/// words of the label may point at, and answers with the id of the control that is meant when that is another than the
-/// numbered one. The label's words are never compared here to decide: they only find the controls to put to it.
-pub trait LabelResolver {
-    fn which(&self, label: &str, numbered: &PageNode, candidates: &[&PageNode], page: &PageMap) -> Option<u32>;
-}
-
-/// A resolver that names none: the number is the control.
-pub struct NoResolver;
-
-impl LabelResolver for NoResolver {
-    fn which(&self, _label: &str, _numbered: &PageNode, _candidates: &[&PageNode], _page: &PageMap) -> Option<u32> {
-        None
-    }
-}
-
-/// The most controls put to the resolver for one label.
-pub const MAX_LABEL_CANDIDATES: usize = 4;
-
-/// The controls of the map other than the numbered one that the words of an action's label may point at: the controls
-/// with the label's very words, else, when the numbered node shares no word with the label (or has no name to share one
-/// with), the controls that agree with the label as a page's own label does (`labels_agree`). Nothing when the label is
-/// the numbered node's own words, or when the numbered node has a word in common with it and no other control has the
-/// label's very words, so that a label that merely words its control loosely ("the search box") goes through. This is a
-/// search for what to put to the resolver; what it finds is not taken for an answer.
-fn label_candidates<'a>(input: &RawAction, target: &Target, page: &'a PageMap) -> Vec<&'a PageNode> {
-    let label = input.label.as_deref().unwrap_or("").trim();
-    if label.is_empty() {
-        return Vec::new();
-    }
-    let wanted = crate::action::label_words(label);
-    let named = !target.name.trim().is_empty();
-    // The numbered node has the label's words: the number and the label say the same.
-    if named && !wanted.is_empty() && crate::action::label_words(&target.name) == wanted {
-        return Vec::new();
-    }
-    // A label next to an unnamed field can belong to an adjacent button.
-    let field = |role: &str| matches!(role, "textbox" | "searchbox" | "combobox" | "spinbutton");
-    let others = || page.nodes.iter().filter(|node| node.id != target.id && node.is_control()
-        && (named || !field(&target.role) || field(&node.role)));
-    let exact: Vec<&PageNode> = others().filter(|node| !wanted.is_empty() && crate::action::label_words(&node.name) == wanted).take(MAX_LABEL_CANDIDATES).collect();
-    if !exact.is_empty() {
-        return exact;
-    }
-    if named && crate::action::labels_overlap(label, &target.name) {
-        return Vec::new();
-    }
-    others().filter(|node| crate::action::labels_agree(label, &node.name)).take(MAX_LABEL_CANDIDATES).collect()
 }
 
 /// The node a check names by number when it is one that takes a choice: `[111] value="January"` on a combobox or a

@@ -138,6 +138,10 @@ const MAX_SHOWN_HEADINGS: usize = 12;
 const MAX_ACCOUNT_CHARS: usize = 400;
 const MAX_ANSWER_CHARS: usize = crate::TEXT_CHARS;
 
+/// What the person and the model are told when a check of an observation came in after the model had gone on from it.
+const AUDIT_PASS_MESSAGE: &str = "Checking what was read once more.";
+const AUDIT_CAME_LATE: &str = "Your last answer was not carried out: the check above, of the observation before it, came in only then. Put right what rests on it, or give the same answer again when nothing does.";
+
 /// Sends the model's reply back with a note: its plan becomes a pause, and the model looks again. That look is the
 /// harness's, not a step of the run's (`Session::sent_back`): it does not count toward a page that stopped changing.
 fn send_back(s: &mut Session, reply: &mut Reply, planned: &mut Vec<Action>, number: u32, message: &str, note: String) {
@@ -212,6 +216,14 @@ impl Agent {
     /// Applies the rules to the model's reply before its plan goes out. `number` names the step,
     /// for an action the gate puts in.
     pub(crate) fn gate(&self, s: &mut Session, obs: &Observation, reply: &mut Reply, planned: &mut Vec<Action>, dropped: &mut Vec<String>, number: u32, lost: usize) {
+        if reply.status == Status::Done {
+            s.audit_doubt |= self.settle_audit(s, true);
+        }
+        let commits = reply.status == Status::Working && planned.iter().any(|action| action.commit.irreversible().is_some());
+        if std::mem::take(&mut s.audit_doubt) && (reply.status == Status::Done || commits) {
+            self.log_event(s, "sent_back", serde_json::json!({"kind": "audit"}));
+            send_back(s, reply, planned, number, AUDIT_PASS_MESSAGE, AUDIT_CAME_LATE.to_string());
+        }
         if reply.status == Status::Working {
             self.read_effects(s, obs, planned);
             hold_vault(s, &obs.url, planned, dropped);

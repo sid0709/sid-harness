@@ -1,4 +1,5 @@
 use super::*;
+use crate::memory::Stands;
 
 /// The page map as the model reads it: the page in view, then the pages a `read_pages` read out
 /// of sight, which come below it.
@@ -6,6 +7,10 @@ use super::*;
 pub struct MapText<'a> {
     pub view: &'a str,
     pub read: &'a str,
+    /// The map in the history that still tells the page in view (`Memory::stands`), which is then not sent again: a run that worked with
+    /// its files for nineteen steps sent the same page of 65 KB with every one of them, and one that filled in a form sent all of it for
+    /// each field.
+    pub stands: Option<&'a Stands>,
 }
 
 impl MapText<'_> {
@@ -15,11 +20,11 @@ impl MapText<'_> {
     }
 }
 
-/// What stands in the place of a map in a step the model has already answered. A map is sent
-/// whole once, with the step it was made for: its numbers hold for that map only, so replaying it
-/// at every later step would tell the model nothing and would grow every request by up to the
-/// size of a page (`page::BUDGET`).
-pub const MAP_NOT_KEPT: &str = "(The map of that look is not kept: its numbers hold only for the step it was made for. The map you are given now is the one to act on.)";
+/// What stands in the place of a map in a step the model has already answered, once the page has another: replaying it at every
+/// later step would tell the model nothing and would grow every request by up to the size of a page (`page::BUDGET`). While the
+/// page is told by it the map stays where it was sent (`Turn::map`): the later steps point to it and say what has changed, and a
+/// provider bills what it has read before at a fraction of the price.
+pub const MAP_NOT_KEPT: &str = "(The map of that look is not kept: the newest one you are given is the one to act on.)";
 
 /// Which form of a step's text is built: the whole of it, for the step being asked, or what is
 /// kept of it in the history once it has been answered.
@@ -60,6 +65,16 @@ fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: 
     }
     out.push_str(&tabs_text(&obs.tabs));
     match (map, shown) {
+        (Some(MapText { stands: Some(Stands { step, changed }), read, .. }), _) => {
+            match (changed, shown) {
+                (None, _) => out.push_str(&format!("The page has not changed since step {step}: the map given whole at step {step} holds for this step too, numbers and all.\n")),
+                (Some(changed), Shown::Whole) => out.push_str(&format!("The page is as the map given whole at step {step} tells it, but for what has changed since. A line not named here holds, number and all, though it may stand elsewhere now.\n{changed}\n")),
+                (Some(_), Shown::Kept) => out.push_str(&format!("The page was as the map given whole at step {step} tells it, but for some lines, which the newest look tells.\n")),
+            }
+            if !read.is_empty() {
+                out.push_str(&format!("{read}\n"));
+            }
+        }
         (Some(map), Shown::Whole) => out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport), map.joined())),
         (Some(map), Shown::Kept) => {
             out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{MAP_NOT_KEPT}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport)));

@@ -31,9 +31,9 @@ fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {
         "record"
     );
     assert_eq!(conversation_for_browser(None, "record"), "record");
-    assert_eq!(history_budget("openai/gpt-6-luna"), 30_000);
-    assert_eq!(history_budget("anthropic/claude-opus-5-5"), 40_000);
-    assert_eq!(history_budget("google/gemini-3-pro"), 80_000);
+    assert_eq!(history_budget("openai/gpt-6-luna"), 20_000);
+    assert_eq!(history_budget("anthropic/claude-opus-5-5"), 30_000);
+    assert_eq!(history_budget("google/gemini-3-pro"), 70_000);
 }
 
 #[test]

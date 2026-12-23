@@ -139,7 +139,7 @@ fn verified_research_can_end_with_an_unavailable_detail_but_not_an_unfinished_ac
             s.research.observe(&columns,"a".into(),&json!({"values":["Acme","","a.example"]}));
             if verified {
                 s.research.record(ResearchWrite::Verified{
-                    url:"https://example.test/sheet".into(),company:0,
+                    url:"https://example.test/sheet".into(),identity:0,
                     rows:vec![columns,vec!["Acme".into(),"".into(),"a.example".into()]],
                     gaps:vec![json!({"entity":"Acme","field":"설립연도","cell":"B2"})],
                 });

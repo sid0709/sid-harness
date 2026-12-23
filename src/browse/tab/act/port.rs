@@ -168,7 +168,9 @@ impl Browser for Tab {
                     }
                     self.diagnostic(event);
                 }
-                match self.act_one(action, field, form::field_to_fill(actions, index), measured) {
+                if matches!(action.kind, Kind::Upload { .. }) && action.target.as_ref().is_some_and(|target| target.role != "seen") {
+                    self.give_file(action, &mut result);
+                } else { match self.act_one(action, field, form::field_to_fill(actions, index), measured) {
                     Ok(detail) => {
                         result.ok = true;
                         result.detail = detail;
@@ -180,7 +182,7 @@ impl Browser for Tab {
                         result.unreached = error == "No editable field has focus.";
                         result.error = error;
                     }
-                }
+                } }
                 result.ms = started.elapsed().as_millis() as u64;
                 match &action.kind {
                     Kind::Wait { .. } => self.look.waited(started),
@@ -188,7 +190,7 @@ impl Browser for Tab {
                     _ => {}
                 }
                 fresh_look = !result.ok
-                    || action.kind.is_tab()
+                    || action.kind.leaves_page()
                     || action.kind.needs_fresh_look()
                     || matches!(
                         action.kind,

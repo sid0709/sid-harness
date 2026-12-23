@@ -1,6 +1,6 @@
 ---
 name: password-managers
-description: Read this when the person uses another password manager in Sid (1Password, Bitwarden, Dashlane, LastPass, NordPass, Proton Pass): how its menu fills a sign-in.
+description: When the person uses another password manager as an extension: how its menu fills a sign-in.
 keywords: 1password, bitwarden, dashlane, lastpass, nordpass, proton pass, password manager, autofill, master password
 ---
 Sid's own saved sign-ins come first (the password-manager skill): use them when the look names one for the site. The person's own password manager is an extension of the browser, and you use it only through the menu it shows on the page.

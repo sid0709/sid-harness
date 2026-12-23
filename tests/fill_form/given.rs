@@ -43,6 +43,30 @@ fn a_file_goes_first_and_what_the_page_makes_of_it_is_put_right() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// A file handed to a control by itself, as after a fill, is read back as one of a fill is: the plan goes on, and the map names the file
+/// the control holds. It was said once not to have been read back, on a page that had it, and was handed over a second time.
+#[test]
+fn a_file_handed_over_by_itself_is_read_back_and_stands_on_the_map() {
+    let folder = std::env::temp_dir().join(format!("sid-form-alone-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("report.txt");
+    std::fs::write(&path, "a made-up file").unwrap();
+    let vault = RunVault { files: vec![("report".to_string(), path.clone()), ("other".to_string(), path)], resources: ["report", "other"].map(|id| Resource { id: id.into(), ..Resource::default() }).into(), ..RunVault::default() };
+    let page = chromium(r#"<form><label>Report <input type="file" id="report"></label><label>Other <input type="file" id="other"></label></form>
+        <script>other.addEventListener("change", () => { other.value = ""; });</script>"#);
+    let mut browser = tab(page).with_vault(vault, Secrets::default());
+    let seen = look(&mut browser);
+    assert_eq!(node(&seen, "Report").value, "");
+    let alone = |id: &str, name: &str, resource: &str| Action { id: id.into(), entry: None, ..upload(0, node(&seen, name), resource) };
+    let taken = browser.act(&[alone("s1a1", "Report", "report")]).unwrap();
+    assert!(taken[0].ok && taken[0].proved && taken[0].detail == "attached report.txt", "{taken:#?}");
+    let lost = browser.act(&[alone("s1a2", "Other", "other")]).unwrap();
+    assert!(lost[0].ok && !lost[0].proved && lost[0].detail.contains("the page does not show it"), "{lost:#?}");
+    let after = look(&mut browser);
+    assert_eq!((node(&after, "Report").value.as_str(), node(&after, "Other").value.as_str()), ("report.txt", ""));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 /// A private detail is typed by the browser's own input: no script is given its words, and what is told of it is that it stands there.
 #[test]
 fn no_script_is_given_the_words_of_a_private_detail() {

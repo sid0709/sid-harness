@@ -1,6 +1,6 @@
 ---
 name: visual-browse
-description: Read this when a control cannot be targeted from the page map (a canvas editor, a map, a slider, a drawing surface, a custom widget) and the screenshot is what you can work from.
+description: For what the page map does not hold: a canvas, a map, a slider, a drawing, a control of its own kind.
 keywords: canvas, coordinates, slider, map, drag, drawing, screenshot, visual
 ---
 Work by what the picture shows only while the task needs it. The page map and the focus information are better for ordinary buttons, links, fields and menus, and reading text is never a reason to use pixels.

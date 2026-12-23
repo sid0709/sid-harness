@@ -290,7 +290,8 @@ impl<'a> Going<'a> {
         let mut task = self.lead.clone();
         task.whole = Some(Whole { request: std::mem::replace(&mut task.goal, part.task.clone()), shared: self.order.together.clone(), tell: self.order.tell.clone() });
         task.start_url.clone_from(&part.url);
-        task.done_when.clone_from(&self.order.done_when);
+        // It is said of all of them as often as of each ("all five report the price"), and one part can answer only for itself.
+        task.done_when = if self.order.done_when.is_empty() { String::new() } else { format!("for the part {:?} alone, whatever becomes of the others: {}", part.title, self.order.done_when) };
         for lines in [&mut task.requirements, &mut task.approach, &mut task.watch_out, &mut task.web_results, &mut task.search_queries, &mut task.leads, &mut task.writes_with] {
             lines.clear();
         }

@@ -61,8 +61,8 @@ pub fn bytes(kept: &[KeptPage]) -> usize {
     kept.iter().map(|page| page.url.len() + page.text.len() + 4).sum()
 }
 
-/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text. A run reads few
-/// (`skill::MAX_READ`), so none is dropped.
+/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text; and the parts of the instruction it was
+/// given (`prompt::Guide`), the same way. A run reads few skills (`skill::MAX_READ`) and there are few such parts, so none is dropped.
 pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
     for skill in read {
         kept.retain(|old| old.name != skill.name);
@@ -73,6 +73,18 @@ pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
 /// What the kept skills take of the history, in bytes.
 pub fn skill_bytes(kept: &[KeptSkill]) -> usize {
     kept.iter().map(|skill| skill.name.len() + skill.text.len() + 4).sum()
+}
+
+/// How the parts of the instruction that came with a look stand in the history once its step is folded away: empty when there are none.
+pub fn guides_text(kept: &[KeptSkill]) -> String {
+    if kept.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("Your instructions that came with earlier looks, which still hold:");
+    for guide in kept {
+        out.push_str(&format!("\n{}", guide.text.trim()));
+    }
+    out
 }
 
 /// How the skills read stand in the history once their step is folded away: empty when there are none.
@@ -106,6 +118,23 @@ fn cut(text: &str, max: usize) -> String {
     }
     let end = text.char_indices().map(|(at, c)| at + c.len_utf8()).take_while(|end| *end <= max).last().unwrap_or(0);
     format!("{}\n(the rest of the document did not fit)", &text[..end])
+}
+
+/// How much of one answer of a tool is kept past a fold, and of all of them.
+const RETURNED_CHARS: usize = 1_500;
+const ALL_RETURNED_BYTES: usize = 9_000;
+
+/// Keeps what the tools returned in the turns that go: each once, clipped, and the oldest go first when there is too much of it.
+pub(super) fn keep_returned(kept: &mut Vec<String>, returned: Vec<String>) {
+    for answer in returned {
+        let answer = crate::model::clip_text(answer.trim(), RETURNED_CHARS);
+        kept.retain(|known| *known != answer);
+        kept.push(answer);
+    }
+    let mut all: usize = kept.iter().map(String::len).sum();
+    while all > ALL_RETURNED_BYTES && kept.len() > 1 {
+        all -= kept.remove(0).len();
+    }
 }
 
 #[cfg(test)]

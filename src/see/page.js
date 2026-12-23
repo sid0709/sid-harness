@@ -36,7 +36,8 @@
             || el.getAttribute("title") || (tag(el) === "input" && el.type === "submit" ? "Submit" : ""));
     };
     const value = el => {
-        if (tag(el) === "input" && ["password", "hidden", "file"].includes(el.type)) return "";
+        if (tag(el) === "input" && ["password", "hidden"].includes(el.type)) return "";
+        if (tag(el) === "input" && el.type === "file") return clean(Array.from(el.files || [], file => file.name).join(", "));
         if (tag(el) === "select") return clean(Array.from(el.selectedOptions, option => option.text).join(", "));
         if (el.isContentEditable) return clean(el.innerText);
         return clean(el.value || el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow"));
@@ -102,6 +103,7 @@
     });
 
     if (operation === "measure") return measure();
+    const pressing = press({role, label, box, linkDestination});
     // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function, as the others).
     if (operation === "input") return input(args, {active, tag, role, label, editable, secretField, ...events(active)});
     if (operation === "fill") {
@@ -109,7 +111,7 @@
         return fillIn(args, {...kit, ...chooseIn(kit)});
     }
     if (operation === "rest") return resting().rest(args);
-    if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
+    if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active, standsIn: pressing.standsIn});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);
         let cursor = globalThis.sidCursor;
@@ -292,56 +294,7 @@
             const href = node.nodeType === Node.ELEMENT_NODE ? linkDestination(node) : "";
             return href ? {text, href} : text;
         }
-        const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-        if (!el) return null;
-        const viewportBox = shown => {
-            const b = box(shown);
-            return {
-                left: Math.max(0, b.x), top: Math.max(0, b.y),
-                right: Math.min(innerWidth, b.x + b.w), bottom: Math.min(innerHeight, b.y + b.h),
-            };
-        };
-        const visible = ({left, top, right, bottom}) => left < right && top < bottom;
-        const identity = {role: role(el), name: label(el)};
-        // A click on its label works a control as one on itself does, but for a link or another control inside the label.
-        const labels = Array.from(el.labels || []);
-        const reaches = hit => el.contains(hit)
-            || labels.some(item => item.contains(hit)) && [null, el].includes(hit.closest("a[href], button, input, select, textarea"));
-        // A disabled control takes no click, wherever it is hit. One only marked as disabled may answer a click that reaches it.
-        const off = marks => el.matches(marks) ? {disabled: true} : {};
-        let seen = false;
-        search: for (const shown of [el, ...labels]) {
-            let area = viewportBox(shown);
-            if (reveal && !visible(area)) {
-                shown.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
-                area = viewportBox(shown);
-            }
-            if (!visible(area)) continue;
-            // Validate the hit in the element's own root and in each enclosing frame or shadow root.
-            const layers = [];
-            for (let current = shown; current;) {
-                const root = current.getRootNode();
-                const rect = current.getBoundingClientRect(), offset = box(current);
-                layers.push({ current, root, dx: rect.x - offset.x, dy: rect.y - offset.y });
-                if (root === document) break;
-                current = root.host || root.defaultView?.frameElement;
-                if (!current) continue search;
-            }
-            seen = true;
-            const {left, top, right, bottom} = area;
-            // A sticky header can cover the center without covering the whole target.
-            for (const [across, down] of [[.5, .5], [.5, .85], [.5, .15], [.15, .5], [.85, .5],
-                [.15, .85], [.85, .85], [.15, .15], [.85, .15]]) {
-                const x = left + (right - left) * across, y = top + (bottom - top) * down;
-                if (layers.every(({current, root, dx, dy}) => {
-                    const hit = root.elementFromPoint?.(x + dx, y + dy);
-                    return hit && (current === shown ? reaches(hit) : current.contains(hit));
-                })) {
-                    return {...identity, x, y, ...off(":disabled")};
-                }
-            }
-        }
-        return seen ? {...identity, covered: true, href: linkDestination(el), ...off(":disabled,[aria-disabled=true]")} : identity;
+        return pressing.target(node, reveal);
     }
     // Where a node is on the screen, in view or not: a text, which has no box of its own, by the lines it is written in.
     if (operation === "box") {
@@ -403,6 +356,9 @@
     const focused = active();
     const result = measure();
     const nodes = [];
+    // A thing keeps its number for as long as the page holds it, so that what a run was told of it by number stays so and only what
+    // differs has to be told again. What is new gets a number no other had; a page loaded again begins anew.
+    const numbers = globalThis.sidNumbers ||= {of: new WeakMap(), last: 0};
     globalThis.sidNodes = [null];
     globalThis.sidMap = nodes;
     const required = [];
@@ -410,9 +366,10 @@
     let frameCount = 0;
     function add(node, name, semantic, b, depth, frame, extra = {}) {
         const {x, y, w, h} = b;
-        const id = nodes.length + 1;
+        let id = numbers.of.get(node);
+        if (!id) numbers.of.set(node, id = ++numbers.last);
         nodes.push({id, role: semantic, name, x: x + scrollX, y: y + scrollY, w, h, depth, frame, ...extra});
-        globalThis.sidNodes.push(node);
+        globalThis.sidNodes[id] = node;
     }
     function walk(node, depth, frame, inControl = false) {
         if (nodes.length >= 1600 || visited.size >= 18000 || depth > 80 || visited.has(node)) return;

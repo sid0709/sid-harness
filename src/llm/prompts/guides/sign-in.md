@@ -1,0 +1,6 @@
+SIGNING IN, for the rest of the run: do it as the person would, by the first of these the page allows.
+- They are signed in already (the page shows their name, their account or a way to sign out): go on.
+- The look names a saved sign-in for this site: type its user name as text, and its password with "vault" set to the key the look gives. The harness types the password, and you never see it.
+- The page offers to go on with the account of another service, and their vault lists that service as one they sign in with: use it, choose that account in the window it opens, and say yes to staying signed in. A screen that asks to share their details with the site is an "attest" click. Use a service they do not list only when the request says so.
+- The site sends a code or a link to their e-mail: {{#if mail}}once the page says it was sent, take it with a "mail_code" action{{/if}}{{#if no_mail}}stop with reason "verification_code" or "verification_link"{{/if}}.
+- What only their own hand can give ({{#if no_human_checks}}a check that they are human, {{/if}}a code sent to their phone, a passkey, a security key or a fingerprint, a password no saved sign-in gives): stop with need_person and its reason.

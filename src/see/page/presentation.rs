@@ -137,6 +137,11 @@ impl PageMap {
         self.text_within(viewport, BUDGET)
     }
 
+    /// The same, with what it says of each node, for a later look to be told by what differs (`Written::since`).
+    pub fn written(&self, viewport: &Viewport) -> Written {
+        self.written_within(viewport, BUDGET)
+    }
+
     /// The map as the model reads it, within `budget` bytes: the view, then the rest of the
     /// page in the same form (BELOW THE SCREEN, then ABOVE THE SCREEN), so a page that fits is
     /// read whole without a scroll and any node of it acted on by number; what does not fit
@@ -145,6 +150,10 @@ impl PageMap {
     /// then the text lines of the view from its bottom up, then the minimap is cut short;
     /// controls in view are always kept.
     pub fn text_within(&self, viewport: &Viewport, budget: usize) -> String {
+        self.written_within(viewport, budget).text
+    }
+
+    pub(super) fn written_within(&self, viewport: &Viewport, budget: usize) -> Written {
         let places = self.placements(viewport);
         let top = viewport.scroll_y;
         let bottom = viewport.scroll_y + viewport.height as f64;
@@ -154,7 +163,7 @@ impl PageMap {
         // What the screen shows that the map has no node for, after the page's own lines of the view, top to bottom.
         let mut on_screen: Vec<&PageNode> = self.nodes.iter().filter(|node| node.is_seen()).collect();
         on_screen.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
-        let seen: Vec<Line> = on_screen.iter().map(|node| Line { text: false, line: node.line(), y: node.y }).collect();
+        let seen: Vec<Line> = on_screen.iter().map(|node| Line { text: false, line: node.line(), y: node.y, of: vec![node.id], whole: true }).collect();
         let mut above = fold(&of(Place::Above), viewport);
         let mut below = fold(&of(Place::Below), viewport);
         // Nodes above `above_from`, and from `below_to` down, are not listed and go to the minimap.
@@ -185,7 +194,7 @@ impl PageMap {
             }
             left_out += 1;
         }
-        let mut out = header;
+        let mut out = header.clone();
         for line in &view {
             out.push('\n');
             out.push_str(&line.line);
@@ -219,11 +228,14 @@ impl PageMap {
         if left_out > 0 {
             out.push_str(&format!("\n({left_out} lines left out for room)"));
         }
-        for note in self.unlisted_panes(viewport) {
+        let panes = self.unlisted_panes(viewport);
+        for note in &panes {
             out.push('\n');
-            out.push_str(&note);
+            out.push_str(note);
         }
-        out
+        let on_view = view.iter().chain(&seen).flat_map(|line| line.of.iter().copied()).collect();
+        let lines = view.into_iter().chain(seen).chain(below).chain(above).map(|line| (line.of, line.whole, line.line)).collect();
+        Written::new(self, out, header, lines, on_view, [minimap, panes].concat())
     }
 
     /// One line per screen's worth of the page for the nodes the map does not list: those above
@@ -318,6 +330,10 @@ struct Line {
     text: bool,
     line: String,
     y: f64,
+    /// The nodes it is of: one, or those of a block folded into it.
+    of: Vec<u32>,
+    /// Whether it says all there is to say of its node.
+    whole: bool,
 }
 
 /// The lines of the view, with runs of blocks of the same shape folded: a list of results is
@@ -328,7 +344,7 @@ fn fold(nodes: &[&PageNode], viewport: &Viewport) -> Vec<Line> {
     let blocks = blocks_of(nodes);
     let mut out = Vec::new();
     let mut i = 0;
-    let whole = |block: &Block| -> Vec<Line> { block.nodes.iter().map(|node| Line { text: node.is_text(), line: node.line_in(viewport), y: node.y }).collect() };
+    let whole = |block: &Block| -> Vec<Line> { block.nodes.iter().map(|node| Line { text: node.is_text(), line: node.line_in(viewport), y: node.y, of: vec![node.id], whole: true }).collect() };
     while i < blocks.len() {
         // How many blocks from here have the same shape as this one; a table's parts are
         // never folded (`TABLE_ROLES`).
@@ -347,7 +363,7 @@ fn fold(nodes: &[&PageNode], viewport: &Viewport) -> Vec<Line> {
                 if k < FULL_BLOCKS || block.holds_set_control() {
                     out.extend(whole(block));
                 } else {
-                    out.push(Line { text: false, line: block.folded(), y: block.nodes[0].y });
+                    out.push(Line { text: false, line: block.folded(), y: block.nodes[0].y, of: block.nodes.iter().map(|node| node.id).collect(), whole: false });
                 }
             }
         }

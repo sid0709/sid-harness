@@ -156,10 +156,15 @@ impl Journey {
         with_files(text, &files)
     }
 
+    /// Whether what the person says next comes with files, which the run has not seen.
+    pub(super) fn brings_files(&self) -> bool {
+        self.chat.as_ref().is_some_and(|(chat, _)| !chat.handed_over().is_empty())
+    }
+
     /// The person answered a question of the run, which the run keeps; the chat keeps it when files came with it.
     pub(super) fn answered(&self, text: String) -> String {
         match &self.chat {
-            Some((chat, _)) if !chat.handed_over().is_empty() => self.heard(&text),
+            Some(_) if self.brings_files() => self.heard(&text),
             _ => text,
         }
     }

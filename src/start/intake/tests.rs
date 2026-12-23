@@ -7,7 +7,12 @@ fn a_request_with_no_conversation_is_read_with_the_prompt_it_always_had() {
     values.insert("request", "Find the opening hours of the town library".to_string());
     values.insert("profile", "Name: B.".to_string());
     values.insert("site_notes", notes_text(&["library.example:".to_string(), "  The hours are on /visit/hours.html.".to_string()]));
-    assert!(render(INTAKE_TEMPLATE, &values) == include_str!("../fixtures/prompt-intake.txt"));
+    let alone = render(INTAKE_TEMPLATE, &values);
+    // After a change that is meant: SID_WRITE_PROMPTS=1 cargo test a_request_with_no_conversation
+    if std::env::var_os("SID_WRITE_PROMPTS").is_some() {
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/start/fixtures/prompt-intake.txt"), &alone).unwrap();
+    }
+    assert!(alone == include_str!("../fixtures/prompt-intake.txt"));
     // With a conversation, it is told before the request.
     values.insert("conversation", "Person: read my mail".to_string());
     let told = render(INTAKE_TEMPLATE, &values);

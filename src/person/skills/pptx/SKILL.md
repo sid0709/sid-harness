@@ -1,14 +1,17 @@
 ---
 name: pptx
-description: Read this when a task makes or edits a PowerPoint (.pptx) deck: in the browser that is a web slides editor, and the slides are a canvas.
+description: For a PowerPoint (.pptx) deck to be read, made or changed.
 keywords: powerpoint, pptx, slides, deck, presentation, slide deck
 ---
-You have no file editor: a deck is made or changed in a web slides editor in a tab (the person's own, already signed in).
+Reading
+- files, "read": the words of every slide. A deck behind a link, in a mail or on a drive becomes a file with a download action first.
 
-1. Plan before you click: one line for each slide (its one main point), the order, and what the person gave you to put on it. Supporting detail goes in the speaker notes, not on the slide. Never invent figures or quotes.
-2. Open a new presentation. A slide's text goes in its boxes: click the box and type the text whole (new lines as "\n"). New slide: Meta+m. Duplicate a slide: Meta+d. Present from the start: Meta+Enter. Speaker notes are the box under the slide.
-3. The slide is a canvas. Use the side panel and the menus for layout, theme and slide order; use the visual-browse skill to place or resize an object, and prefer a layout from the menu to a drag.
-4. Sizes that read well: a slide title 36 to 44 points and bold, a section heading 20 to 24, body text 14 to 18, a caption or a source 10 to 12. Keep half an inch clear at the edges and some space between blocks. Put a figure's source on the slide when the task gives one.
-5. Editing an existing deck: work in a copy (File > Make a copy) unless the person asked you to change the original, and keep its notes, images, charts and layouts as they are unless the task removes them.
-6. Before you say it is done, look at every slide: the text fits its box, the order is right, and no placeholder text is left ("Click to add title", lorem ipsum, xxxx).
-7. To get a file: File > Download > Microsoft PowerPoint (.pptx). Name the presentation as the task asks first.
+Making or changing one
+- When a PDF of the slides will do: write them as a web page, one page to a slide, and convert that with the files tool.
+- A .pptx is made and changed in the web slides editor the person is signed in to, for the files tool makes none. Work in a copy of a deck that is there already, unless they asked for the original to be changed, and keep its notes, pictures and layouts. Get the file with File > Download.
+
+What makes it good
+1. Plan first: one line for each slide, its one main point, in order. Detail goes in the speaker notes. Never make up a figure or a quote.
+2. Text goes in the boxes of the slide's layout: click the box and type it whole. The slide is a canvas: place and size things with the menus and the side panel (visual-browse skill).
+3. Sizes that read well: a title 36 to 44 points and bold, a heading 20 to 24, body text 14 to 18, a source 10 to 12. Keep the edges clear.
+4. In the end look at every slide: the text fits its box, the order is right, and no placeholder text is left.

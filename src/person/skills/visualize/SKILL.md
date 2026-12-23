@@ -1,6 +1,6 @@
 ---
 name: visualize
-description: Read this before answering with a table, comparison, timeline or simple chart: the chat shows text, so build the visual from plain text, well.
+description: Before an answer with a table, a comparison, a timeline or a chart.
 keywords: table, chart, comparison, timeline, diagram, graph, visual
 ---
 The chat shows text: no HTML, no images, no scripts. Do not announce a visual you cannot show.
@@ -11,4 +11,4 @@ The chat shows text: no HTML, no images, no scripts. Do not announce a visual yo
 - A diagram: a short indented list or arrows in text (A -> B -> C). Do not draw boxes with characters.
 - After the visual, one sentence on what it says. Do not read out each value again.
 - Say where each figure was read, as the answer rules require: the page and the line.
-- When the person wants a real chart, slide or picture as a file, make it in a web spreadsheet or slides editor in a tab, only when they ask for that file. Otherwise give the table.
+- When the person wants a real chart or a picture as a file, make it with python or as a web page the files tool converts, only when they ask for that file. Otherwise give the table.

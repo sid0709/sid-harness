@@ -10,6 +10,7 @@
 //! `events.jsonl`, each with a code.
 
 mod decisions;
+mod same_wish;
 mod surely;
 
 use std::collections::BTreeMap;
@@ -264,6 +265,10 @@ const ASK_CONFLATED: &str = "conflated";
 /// words a note quotes back.
 const AUDIT_TEXT_BYTES: usize = crate::TEXT_BYTES;
 const AUDIT_WAIT_MS: u64 = 2_500;
+/// How long a look at which nothing is decided on it waits for it.
+const AUDIT_GRACE_MS: u64 = 100;
+/// How much of a page it has read before the audit is given.
+const AUDIT_LINES_BYTES: usize = 6_000;
 const AUDIT_QUOTE_CHARS: usize = 240;
 /// The most characters of an earlier look's tool result the audit is given, as context.
 const AUDIT_EARLIER_CHARS: usize = 700;
@@ -338,11 +343,10 @@ fn same_lines(decider: &dyn Decider, kept: &[String], fresh: &[String]) -> Vec<O
 }
 
 /// Asks the decision model whether the page is still loading, or blank, as a person looking at it would say, with what the browser
-/// reports of it (`PageLoad::in_words`): the page map as text first, and when that says it may be, the picture too (`picture` is empty
-/// outside hybrid mode), whose answer is the last word: a page drawn on a canvas has next to no map and a screen full of words. The
-/// picture comes second because it takes three times as long to answer, at every look (1.6 s against 0.5 s). A page the browser says
-/// drew nothing has no map to read, so the picture is asked at once: it shows whether the page is blank, or lives in what the
-/// browser's word does not cover (a frame of another site). A picture that cannot be asked leaves the answer on the map.
+/// reports of it (`PageLoad::in_words`): by the picture where there is one (`picture` is empty outside hybrid mode), else by the page
+/// map. The map was asked first once, being quicker to read when it is short; of a long page it took as long as the picture, cost
+/// thirteen times as much, and said "loading" of pages that were done (four of five on 2026-12-23), so that the picture had to be asked
+/// after all. A picture that cannot be asked leaves the map.
 fn ask_loading(decider: &(dyn Decider + Send + Sync), map: &str, picture: &str, load: Option<&crate::observe::PageLoad>) -> Result<(f64, Verdicts), Error> {
     let put = |state: Vec<Part>| -> Result<(f64, Verdicts), Error> {
         let mut questions = BTreeMap::new();
@@ -352,23 +356,35 @@ fn ask_loading(decider: &(dyn Decider + Send + Sync), map: &str, picture: &str, 
         Ok((loading, verdicts))
     };
     let reported = load.map(crate::observe::PageLoad::in_words).unwrap_or_default();
-    let shot = || put(vec![Part::Text(format!("A screenshot of a web page the browser is on.{reported}")), Part::Image(picture.to_string())]);
-    if !picture.is_empty() && load.is_some_and(|load| !load.drawn) {
-        return shot();
+    if !picture.is_empty()
+        && let Ok(seen) = put(vec![Part::Text(format!("A screenshot of a web page the browser is on.{reported}")), Part::Image(picture.to_string())])
+    {
+        return Ok(seen);
     }
-    let (loading, verdicts) = put(vec![Part::Text(format!("The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state; what is on the screen now first. Read it as you would a screenshot.\n{map}{reported}"))])?;
-    if picture.is_empty() || loading < LOADING_AT {
-        return Ok((loading, verdicts));
-    }
-    match shot() {
-        Ok((seen, mut answered)) => {
-            answered.usage.add(verdicts.usage);
-            answered.latency += verdicts.latency;
-            answered.attempts += verdicts.attempts;
-            Ok((seen, answered))
-        }
-        Err(_) => Ok((loading, verdicts)),
-    }
+    put(vec![Part::Text(format!("The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state; what is on the screen now first. Read it as you would a screenshot.\n{map}{reported}"))])
+}
+
+/// Of the text of a page the audit has read before, the lines that hold something of what the model `said`: a figure of it, or two of its
+/// words. The best come first, up to `AUDIT_LINES_BYTES`, and stand in the order of the page.
+fn audit_lines(map: &str, said: &str) -> String {
+    let words = |text: &str| -> std::collections::BTreeSet<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().count() > 2 || word.chars().any(|c| c.is_ascii_digit())).map(str::to_lowercase).collect()
+    };
+    let wanted = words(said);
+    let worth = |line: &str| -> usize {
+        // The number, the place and the address of a control are nothing the model says it saw.
+        let line: String = line.split_whitespace().filter(|part| !part.starts_with(['@', '#']) && !part.starts_with("href=")).collect::<Vec<_>>().join(" ");
+        let line = line.split_once(']').map_or(line.as_str(), |(_, rest)| rest);
+        words(line).intersection(&wanted).map(|word| if word.chars().any(|c| c.is_ascii_digit()) { 2 } else { 1 }).sum()
+    };
+    let lines: Vec<&str> = map.lines().collect();
+    let mut best: Vec<(usize, usize)> = lines.iter().enumerate().map(|(at, line)| (worth(line), at)).filter(|(worth, _)| *worth >= 2).collect();
+    best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut room = AUDIT_LINES_BYTES;
+    let mut kept: Vec<usize> = best.into_iter().take_while(|(_, at)| { room = room.saturating_sub(lines[*at].len() + 1); room > 0 }).map(|(_, at)| at).collect();
+    kept.sort_unstable();
+    let listing: String = kept.into_iter().map(|at| format!("{}\n", lines[at])).collect();
+    format!("(The page is as it was at the look before, where it was read whole. These are the lines of it that share words or figures with what the helper says now; a line that is not here may still be on the page.)\n{listing}")
 }
 
 /// What the connected tools returned, as the audit is given it: the results at this look whole, as the model was shown them (what it

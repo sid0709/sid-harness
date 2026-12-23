@@ -164,7 +164,7 @@ pub(super) fn summarize(
 }
 
 /// How many tokens of history a run keeps before it folds the oldest, by the model that drives
-/// it: a fifth of the model's window, within 30 000 and 80 000.
+/// it: a fifth of the model's window, within 30 000 and 80 000, less the 10 000 its instruction takes.
 pub(super) fn history_budget(model: &str) -> usize {
     let name = model.to_lowercase();
     let window: usize = if name.contains("gemini") {
@@ -174,7 +174,7 @@ pub(super) fn history_budget(model: &str) -> usize {
     } else {
         128_000
     };
-    (window / 5).clamp(30_000, 80_000)
+    (window / 5).clamp(30_000, 80_000) - 10_000
 }
 
 /// A new folder for this run, named by the time it began, holding the request as it was typed.

@@ -33,12 +33,12 @@ pub struct Behind {
 impl Agent {
     /// Folds the history when it passes its budget, and begins the summary of the next fold when
     /// it is near. Counts the turns folded for the trace.
-    pub(crate) fn compact(&self, s: &mut Session, system_tokens: usize) {
+    pub(crate) fn compact(&self, s: &mut Session) {
         let config = &self.config;
         self.settle_behind(s);
-        let count = s.memory.fold_count(config.keep_turns, config.history_tokens, config.history_headroom, system_tokens);
+        let count = s.memory.fold_count(config.keep_turns, config.history_tokens, config.history_headroom);
         if count == 0 {
-            self.prepare_summary(s, system_tokens);
+            self.prepare_summary(s);
             return;
         }
         if config.summary_fold
@@ -124,7 +124,7 @@ impl Agent {
 
     /// Begins the summary of the turns the next fold will take, when the history is near its
     /// budget and none is being written.
-    fn prepare_summary(&self, s: &mut Session, system_tokens: usize) {
+    fn prepare_summary(&self, s: &mut Session) {
         let config = &self.config;
         if !config.summary_fold || s.prepared.is_some() || s.summary_behind.is_some() {
             return;
@@ -132,7 +132,7 @@ impl Agent {
         // The pages kept past earlier folds are paid for on top of the budget, as `fold_count` pays for them.
         let near = (config.history_tokens as f64 * config.summary_ahead) as usize + s.memory.kept_tokens();
         let count = s.memory.len().saturating_sub(config.keep_turns);
-        if count == 0 || s.memory.budget_used(system_tokens) < near {
+        if count == 0 || s.memory.budget_used() < near {
             return;
         }
         let turns = s.memory.oldest(count).to_vec();
@@ -201,8 +201,7 @@ mod tests {
     }
 
     fn config() -> Config {
-        let system = crate::prompt::system_prompt(&Task::new("apply"), &Profile::default(), &Config::default(), false).len() / 4;
-        Config { history_tokens: system + 2400, keep_turns: 2, summary_ahead: 0.9, max_stale: 100, ..Config::default() }
+        Config { history_tokens: 2400, keep_turns: 2, summary_ahead: 0.9, max_stale: 100, ..Config::default() }
     }
 
     fn run_steps(agent: &Agent, id: &str, steps: u32) {

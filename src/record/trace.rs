@@ -200,6 +200,9 @@ pub struct ModelCall {
     pub finish_reason: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub model: String,
+    /// Who ran the model (`ModelResponse::provider`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
     pub usage: Usage,
     pub latency_ms: i64,
     /// The history's estimated size when the request was built, against the size past which the
@@ -269,6 +272,7 @@ impl ModelCall {
                 out.content = response.content.clone();
                 out.finish_reason = response.finish_reason.clone();
                 out.model = response.model.clone();
+                out.provider = response.provider.clone();
                 out.usage = response.usage;
                 out.latency_ms = response.latency.as_millis() as i64;
                 out.http_attempts = response.attempts.max(1);
@@ -321,6 +325,7 @@ impl ModelCall {
                 out.content = response.content.clone();
                 out.finish_reason = response.finish_reason.clone();
                 out.model = response.model.clone();
+                out.provider = response.provider.clone();
                 out.usage = response.usage;
                 out.latency_ms = response.latency.as_millis() as i64;
                 out.http_attempts = response.attempts.max(1);

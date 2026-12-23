@@ -7,6 +7,7 @@ mod drafts;
 mod filled;
 mod finish;
 mod forms;
+mod guides;
 mod keyed;
 mod limits;
 mod look;

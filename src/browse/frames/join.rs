@@ -27,9 +27,13 @@ struct Host {
     origin: String,
 }
 
+/// Where the numbers of a frame's nodes may begin: at a round one past the page's own, so that they stay as they are while the page, or a
+/// frame before it, gets new things (`page.js` numbers a thing once).
+const NUMBERS: u32 = 10_000;
+
 /// Joins the maps of `frames`, each measured (its size and address) and read by `read`, to the page's own `map`: each
 /// under the frame element whose box fits it (the same size, of the same site when several do), its nodes moved to
-/// where the frame is on the page, numbered after the page's own, and cut to the frame's box; the fields it requires
+/// where the frame is on the page, numbered well after the page's own (`NUMBERS`), and cut to the frame's box; the fields it requires
 /// join the page's, and the control that has the keyboard in it becomes the page's focus when the page passed the
 /// keyboard on to it. A frame that fits no frame element (one the page hides, one of a frame of another site) is left
 /// out, and so are all but the `MOST_JOINED` biggest.
@@ -86,6 +90,7 @@ pub(super) fn join(map: &mut Value, frames: &[(ChildFrame, Value)], read: impl F
         let count = own.iter().filter_map(|node| number(&node["id"])).max().unwrap_or(0);
         let frames_inside = own.iter().filter_map(|node| number(&node["frame"])).max().unwrap_or(0);
         let (dx, dy) = (host.x - at(&child["viewport"], "scrollX"), host.y - at(&child["viewport"], "scrollY"));
+        next = next.next_multiple_of(NUMBERS);
         let mut kept = Vec::new();
         for mut node in own {
             let (x, y, w, h) = (at(&node, "x") + dx, at(&node, "y") + dy, at(&node, "w"), at(&node, "h"));

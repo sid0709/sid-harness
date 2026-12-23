@@ -9,7 +9,7 @@ fn aimed(y: f64, reveal: bool) -> (Value, Vec<String>) {
     let framed = Framed::new(Box::new(page));
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     asked.lock().unwrap().clear();
-    let found = framed.script(PageId::Run, "target", json!([5, reveal])).unwrap();
+    let found = framed.script(PageId::Run, "target", json!([10_002, reveal])).unwrap();
     let scrolled = asked.lock().unwrap().iter().filter(|line| line.starts_with("page scroll")).cloned().collect();
     (found, scrolled)
 }
@@ -38,7 +38,7 @@ fn a_node_beyond_the_box_of_its_frame_has_no_point() {
         *page.place.lock().unwrap() = (x, y);
         let framed = Framed::new(Box::new(page));
         framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
-        framed.script(PageId::Run, "target", json!([5, false])).unwrap()["x"].is_number()
+        framed.script(PageId::Run, "target", json!([10_002, false])).unwrap()["x"].is_number()
     };
     // The point is 80 to the right and 120 down in the frame, the screen 1200 by 800.
     assert!(shown(-79.0, 0.0) && shown(1_119.0, 0.0) && shown(0.0, -119.0) && shown(0.0, 679.0));

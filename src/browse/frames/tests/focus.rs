@@ -56,20 +56,20 @@ fn a_number_beyond_the_frames_map_is_none_of_its_controls() {
         let (framed, _) = seen(page, &asked);
         framed.script(PageId::Run, "measure", Value::Null).unwrap()["focusId"].clone()
     };
-    assert_eq!([focus(1), focus(4), focus(5), focus(0)], [4, 7, 0, 0]);
+    assert_eq!([focus(1), focus(4), focus(5), focus(0)], [10_001, 10_004, 0, 0]);
     let (page, asked) = Embedding::new();
     let (framed, _) = seen(page, &asked);
-    for id in [3, 4, 7, 8] {
+    for id in [3, 10_001, 10_004, 10_005] {
         framed.script(PageId::Run, "read", json!(id)).unwrap();
     }
-    assert_eq!(*asked.lock().unwrap(), ["page read 3", "F1 read 1", "F1 read 4", "page read 8"]);
+    assert_eq!(*asked.lock().unwrap(), ["page read 3", "F1 read 1", "F1 read 4", "page read 10005"]);
 }
 
 #[test]
 fn what_is_pasted_onto_a_control_of_the_frame_is_pasted_there() {
     let (page, asked) = Embedding::new();
     let (framed, _) = seen(page, &asked);
-    framed.script(PageId::Run, "paste", json!({"target": {"id": 4}, "name": "plan.txt"})).unwrap();
+    framed.script(PageId::Run, "paste", json!({"target": {"id": 10_001}, "name": "plan.txt"})).unwrap();
     assert_eq!(*asked.lock().unwrap(), [r#"F1 paste {"target":{"id":1},"name":"plan.txt"}"#]);
 }
 
@@ -84,11 +84,11 @@ fn a_field_is_given_the_keyboard_in_the_document_that_holds_it() {
         asked.lock().unwrap().last().unwrap().clone()
     };
     for kind in ["refocus", "focusField"] {
-        assert_eq!(given(kind, 5), format!(r#"F1 input {{"type":"{kind}","id":2,"x":80.0,"y":120.0}}"#));
+        assert_eq!(given(kind, 10_002), format!(r#"F1 input {{"type":"{kind}","id":2,"x":80.0,"y":120.0}}"#));
         assert_eq!(given(kind, 3), format!(r#"page input {{"type":"{kind}","id":3,"x":182,"y":323}}"#));
     }
     // What else is put in at a place goes to the page as it came.
-    assert_eq!(given("move", 5), r#"page input {"type":"move","id":5,"x":182,"y":323}"#);
+    assert_eq!(given("move", 10_002), r#"page input {"type":"move","id":10002,"x":182,"y":323}"#);
     framed.looked();
     assert_eq!(asked.lock().unwrap().last().unwrap(), "looked", "the page is told that it was looked at");
 }

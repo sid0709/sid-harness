@@ -22,10 +22,11 @@
 /// the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
 /// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
-/// `page_fill.js`, the choosing in a list of `page_choose.js` and the page's rest of `page_rest.js` it calls, put together here as
+/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js` and where a control is pressed of
+/// `page_press.js` it calls, put together here as
 /// `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -43,6 +44,8 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_choose.js"),
     ", ",
     include_str!("page_rest.js"),
+    ", ",
+    include_str!("page_press.js"),
     ")"
 );
 
@@ -53,6 +56,8 @@ pub fn answers_later(operation: &str) -> bool {
 
 mod panes;
 mod presentation;
+mod written;
+pub use written::Written;
 
 use serde::{Deserialize, Serialize};
 
@@ -112,7 +117,8 @@ const SEEN_HEADER: &str = "SEEN ON THE SCREEN (read off the picture, where the m
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageMap {
-    /// Depth first, numbered from 1 in this order.
+    /// Depth first. A node has its number for as long as the page holds it (`page.js`): on a page just loaded they count up from 1 in this
+    /// order, and what comes later has a higher one, wherever it stands.
     #[serde(default)]
     pub nodes: Vec<PageNode>,
 }
@@ -328,8 +334,14 @@ impl PageNode {
 
     /// The line the model reads. Text has no number, since it is not acted on.
     fn line(&self) -> String {
+        let place = if self.is_text() || self.boxless() { String::new() } else { format!(" @{:.0},{:.0} {:.0}x{:.0}", self.x, self.y, self.w, self.h) };
+        format!("{}{}{place}", indent(self.depth), self.said(&self.states))
+    }
+
+    /// What the line says of the node, with these of its states: all but where it stands.
+    fn said(&self, states: &[String]) -> String {
         if self.is_text() {
-            return format!("{}\"{}\"", indent(self.depth), self.name);
+            return format!("\"{}\"", self.name);
         }
         let mut parts = vec![format!("{}[{}]", self.role, self.id)];
         if !self.name.is_empty() {
@@ -353,8 +365,8 @@ impl PageNode {
         if !self.value.is_empty() {
             parts.push(format!("value=\"{}\"", self.value));
         }
-        if !self.states.is_empty() {
-            parts.push(self.states.join(" "));
+        if !states.is_empty() {
+            parts.push(states.join(" "));
         }
         if !self.hint.is_empty() {
             parts.push(format!("class={}", self.hint));
@@ -366,10 +378,7 @@ impl PageNode {
             }
             parts.push(text);
         }
-        if !self.boxless() {
-            parts.push(format!("@{:.0},{:.0} {:.0}x{:.0}", self.x, self.y, self.w, self.h));
-        }
-        format!("{}{}", indent(self.depth), parts.join(" "))
+        parts.join(" ")
     }
 }
 

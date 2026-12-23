@@ -202,14 +202,8 @@ pub(super) fn run_heard(
             Status::Working | Status::NeedPerson => {}
         }
         if step.status == Status::Working && !step.waiting_for_tool {
-            // An instruction arriving during a model call takes priority over its pending batch.
-            match commands.try_recv() {
-                Ok(command) => {
-                    apply(agent, id, command, &mut asked, tools, browser, journey)?;
-                    continue;
-                }
-                Err(TryRecvError::Disconnected) => return Err("Stopped.".into()),
-                Err(TryRecvError::Empty) => {}
+            if !still_goes_out(agent, id, &step, commands, &mut asked, tools, browser, journey)? {
+                continue;
             }
             let started = Instant::now();
             agent.diagnostic(id, serde_json::json!({"phase":"actions.start","requested":step.actions.len(),
@@ -404,6 +398,40 @@ fn stopped_on_fact(step: &Step) -> Option<String> {
         .rev()
         .find(|question| question.answer.is_none())?;
     (open.about.is_empty() && crate::run::is_yes_no(&open.text)).then(|| open.text.clone())
+}
+
+/// Takes what came from the person during a model call, and says whether the batch it planned still goes out. What they
+/// said takes priority over it, unless they ask for just what it does: the run reads it with the next look all the same.
+#[allow(clippy::too_many_arguments)]
+fn still_goes_out(
+    agent: &Agent,
+    id: &str,
+    step: &Step,
+    commands: &Inbox<'_>,
+    asked: &mut Asked,
+    tools: &dyn ToolPort,
+    browser: &dyn RunBrowser,
+    journey: &Journey,
+) -> Result<bool, String> {
+    let (mut heard, mut goes_out) = (false, true);
+    loop {
+        let command = match commands.try_recv() {
+            Ok(command) => command,
+            Err(TryRecvError::Disconnected) if !heard => return Err("Stopped.".into()),
+            Err(_) => return Ok(goes_out),
+        };
+        heard = true;
+        let wish = match &command {
+            RunCommand::Message { text } if goes_out && !journey.brings_files() => Some(text.clone()),
+            _ => None,
+        };
+        // Asked while the message is taken in, which asks the decision model as well.
+        goes_out = std::thread::scope(|scope| {
+            let same = wish.as_deref().map(|text| scope.spawn(move || agent.asks_for_just_that(id, text, step)));
+            apply(agent, id, command, asked, tools, browser, journey)?;
+            Ok::<bool, String>(same.is_some_and(|same| same.join().unwrap_or(false)))
+        })?;
+    }
 }
 
 fn apply(

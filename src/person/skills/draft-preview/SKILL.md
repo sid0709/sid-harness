@@ -1,6 +1,6 @@
 ---
 name: draft-preview
-description: Read this when the person asks you to draft, write, reword or reply to something (an email, a message, a post, an invite) and not to send it: show the whole draft, then wait for their word.
+description: When the person asks for a draft (a message, a reply, a post, an invite) and not for it to be sent.
 keywords: draft, reply, rewrite, write an email, message, post, invite, wording
 ---
 Use this only when the person asks for a draft (draft, write, reword, reply, "what should I say"). A task that says to send it is not a draft: its send is stopped by the gate as usual.

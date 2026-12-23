@@ -251,6 +251,8 @@ pub struct Session {
     /// The skills whose text the next look puts in front of the model (`read_skill`): the turn of that look keeps them, and a fold
     /// keeps them past it (`kept`).
     pub skills_due: Vec<String>,
+    /// The parts of the instruction the run was given with a look (`prompt::Guide`), by name: each is told once.
+    pub guides_given: Vec<String>,
     pub(crate) reported_resource_actions: BTreeSet<String>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,
@@ -323,6 +325,10 @@ pub struct Session {
     /// The check of what the model said it saw on its last look against the text of that page, made on a thread of its own while the plan
     /// runs (`ask::start_audit`); taken in at the next look.
     pub pending_audit: Option<crate::ask::PendingAudit>,
+    /// The text of the page the last audit read, whole.
+    pub audited_map: Option<String>,
+    /// An audit that came in after the model had answered the look after it found something wrong.
+    pub audit_doubt: bool,
     /// A plan was just made on this look and has not been sent: its numbers are exact on the map it
     /// runs on (`anchor::bind_exact`).
     pub plan_fresh: bool,

@@ -198,3 +198,94 @@ fn a_control_the_page_hides_to_draw_its_own_is_on_the_map_and_takes_a_click() {
     assert!(node(&seen, "button", "Bold").states.iter().any(|state| state == "pressed"));
     assert!(!seen.page.unwrap().nodes.iter().any(|node| node.name == "Kept out of sight"));
 }
+
+/// A button of a page's own drawing with the one that works laid over it, clear: how a site gives another's sign-in button its own
+/// look. `over` is what is laid over it, `after` what else the page has.
+fn drawn_button(over: &str, after: &str) -> Tab {
+    browser(&format!(
+        r#"<style>
+            .drawn {{ position: relative; width: 424px; height: 48px; border: 1px solid; }}
+            .drawn h3 {{ position: absolute; inset: 12px 0; margin: 0; pointer-events: none; }}
+            .over {{ position: absolute; inset: 0; }} .over > * {{ display: block; width: 100%; height: 100%; }} .clear {{ opacity: 0; }}
+        </style>
+        <a href="{FORM}companies">Companies</a>
+        <div class="drawn">{over}<h3><img alt="mark" width="16" height="16"> Sign in with Harbour</h3></div>{after} <p></p>
+        <script>
+            const say = text => {{ document.querySelector("p").textContent = text; }};
+            document.querySelector(".works")?.addEventListener("click", () => say("Harbour asks who you are."));
+            addEventListener("message", event => say(event.data));
+        </script>"#
+    ))
+}
+
+const CLEAR: &str = r#"<div class="over clear"><div class="works" role="button" tabindex="0"><span>Continue with Harbour</span></div></div>"#;
+
+#[test]
+fn a_clear_control_laid_over_a_drawn_button_takes_the_click_at_it() {
+    let clear_frame = r#"<div class="over clear"><iframe srcdoc="<body style='margin:0;height:100vh' onclick='parent.postMessage(`The frame was pressed.`, `*`)'>Continue</body>"></iframe></div>"#;
+    let other_site = r#"<div class="over clear"><iframe sandbox="allow-scripts" srcdoc="<body style='margin:0;height:100vh' onclick='parent.postMessage(`The frame was pressed.`, `*`)'>Continue</body>"></iframe></div>"#;
+    for (over, came) in [(CLEAR, "Harbour asks who you are."), (clear_frame, "The frame was pressed."), (other_site, "The frame was pressed.")] {
+        let mut browser = drawn_button(over, "");
+        let seen = look(&mut browser);
+        let results = browser.act(&[click(node(&seen, "heading", "Sign in with Harbour"))]).unwrap();
+        assert!(results[0].ok, "{over}: {results:?}");
+        node(&look(&mut browser), "text", came);
+    }
+}
+
+#[test]
+fn what_hides_a_button_or_lies_over_more_than_it_still_covers_it() {
+    let seen_over = CLEAR.replace("over clear", "over");
+    let disabled = CLEAR.replace("tabindex=\"0\"", "aria-disabled=\"true\"");
+    let no_control = r#"<div class="over clear"></div>"#;
+    let sheet = r#"<button class="works clear" style="position:fixed;inset:0"></button><button>Read the timetable</button>"#;
+    for (over, after) in [(seen_over.as_str(), ""), (disabled.as_str(), ""), (no_control, ""), ("", sheet)] {
+        let mut browser = drawn_button(over, after);
+        let seen = look(&mut browser);
+        let results = browser.act(&[click(node(&seen, "heading", "Sign in with Harbour"))]).unwrap();
+        assert!(!results[0].ok && results[0].error.contains("covered"), "{over}{after}: {results:?}");
+    }
+}
+
+/// A thing keeps its number while the page holds it, whatever comes before it on the page, so that a run is told by number what has changed.
+/// What takes the place of a thing that went is a new one.
+#[test]
+fn a_thing_keeps_its_number_and_a_run_is_told_only_what_has_changed() {
+    let rows: String = (1..=30).map(|n| format!("<li><a href=\"/part/{n}\">Part number {n} of the list, with a name of its own</a> <button>Add part {n}</button></li>")).collect();
+    let mut browser = browser(&format!(
+        r#"<h1>Parts</h1> <label>Name <input id="name"></label> <button id="go">Show the offer</button> <p id="count">No offer</p> <ul>{rows}</ul>
+        <script>
+            document.getElementById("go").onclick = () => {{
+                document.querySelector("h1").insertAdjacentHTML("afterend", "<section aria-label='Offer'><h2>Two for one</h2><button>Take it</button></section>");
+                document.getElementById("count").textContent = "1 offer";
+                document.querySelectorAll("li")[4].remove();
+                const sixth = document.querySelectorAll("li")[4];
+                sixth.replaceWith(sixth.cloneNode(true));
+            }};
+        </script>"#
+    ));
+    let before = look(&mut browser);
+    let results = browser.act(&[click(node(&before, "textbox", "Name")), typed("Ada"), click(node(&before, "button", "Show the offer"))]).unwrap();
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
+    let after = look(&mut browser);
+    for (role, name) in [("textbox", "Name"), ("button", "Show the offer"), ("button", "Add part 4"), ("link", "Part number 30 of the list, with a name of its own")] {
+        assert_eq!(node(&before, role, name).id, node(&after, role, name).id, "{name}");
+    }
+    let highest = before.page.as_ref().unwrap().nodes.iter().map(|node| node.id).max().unwrap();
+    for (role, name) in [("button", "Take it"), ("button", "Add part 6")] {
+        assert!(node(&after, role, name).id > highest, "{name}");
+    }
+    let written = |look: &Observation| look.page.as_ref().unwrap().written(&look.viewport);
+    let told = written(&after).since(&written(&before)).expect("most of the page is as it was");
+    for (mark, words) in [("~ ", "value=\"Ada\""), ("+ ", "button[") , ("+ ", "\"Two for one\""), ("gone: ", "\"No offer\"")] {
+        assert!(told.lines().any(|line| line.starts_with(mark) && line.contains(words)), "{mark}{words}\n{told}");
+    }
+    assert!(!told.lines().any(|line| line.contains("Part number 2") && !line.starts_with("after ")) && told.len() * 3 < written(&after).text.len(), "{told}");
+    // Its number is what an action finds it by.
+    let results = browser.act(&[click(node(&after, "button", "Take it"))]).unwrap();
+    assert!(results[0].ok, "{results:?}");
+    // Loaded again, the page is numbered anew.
+    browser.open(FORM).unwrap();
+    let anew = look(&mut browser);
+    assert_eq!(node(&anew, "heading", "Parts").id, node(&before, "heading", "Parts").id);
+}

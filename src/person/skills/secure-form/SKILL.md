@@ -1,6 +1,6 @@
 ---
 name: secure-form
-description: Read this when a task needs a login, a card, an address or an API key the person has not saved, or reaches a step only they can do (a code, a passkey, a human check).
+description: When a login, a card, an address or an API key is needed that the person has not saved.
 keywords: password, login, sign in, api key, card, upload, private, secret, 비밀번호, 로그인, 카드, 업로드
 ---
 Never ask for a password, an API key, a card number, an identity number or a file in chat, and never type one the person did not give through Sid's vault.

@@ -35,6 +35,12 @@ impl MadeFile {
         }
     }
 
+    /// Whether these words name the file, by its own name without the folder it is in.
+    pub fn is_named_in(&self, words: &str) -> bool {
+        let own = self.name.rsplit('/').next().unwrap_or_default();
+        !own.is_empty() && words.contains(own)
+    }
+
     /// What the person is about to hand over, as it is shown before it is a file of the chat: where it is now, when it is a file
     /// already. Read off the disk, which takes a while for a large archive.
     pub fn seen(handed: &Handed) -> Result<Self, Unfit> {

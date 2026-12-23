@@ -48,6 +48,31 @@ impl ToolHost for Platform {
     }
 }
 
+/// All a run of the app is told at every step, with every tool of its own and every skill that is on: its rules, and what it can do.
+#[test]
+fn a_run_with_every_tool_and_skill_is_told_no_more_than_it_needs() {
+    let (mut tools, mut catalog) = Toolbox::new(Some(Vec::new()), Box::new(Platform::default()));
+    catalog.push(tools.with_clock());
+    catalog.extend(tools.with_site());
+    catalog.extend(tools.with_browser());
+    catalog.push(crate::work::tool::tool(&crate::work::Nothing, true));
+    catalog.push(crate::work::code::tool("Python 3"));
+    catalog.push(crate::conduct::workers::tool(12));
+    let mut task = crate::task::Task::new("Find the hours.").with_autonomy(crate::task::Autonomy::Auto);
+    task.mode = crate::task::Mode::Hybrid;
+    task.tabs = true;
+    task.browser = crate::task::BrowserActions { read_pages: true, read_document: true, paste: true, files: true, chrome: true, session: true };
+    task.skills = crate::skill::load_list(std::path::Path::new("no such list")).0;
+    task.tools = catalog;
+    let told = crate::prompt::system_prompt(&task, &Default::default(), &Default::default(), true);
+    let (rules, rest) = told.split_once("# Skills").unwrap();
+    let (skills, tools) = rest.split_once("Connected tools available").unwrap();
+    let sizes = [rules, skills, tools].map(|part| part.chars().count());
+    println!("rules {}, {} skills {}, {} tools and the task {}", sizes[0], task.skills.len(), sizes[1], task.tools.len(), sizes[2]);
+    assert!(task.tools.len() == 12 && task.skills.len() > 30, "{} tools, {} skills", task.tools.len(), task.skills.len());
+    assert!(sizes.iter().sum::<usize>() < 31_000, "{sizes:?}");
+}
+
 fn tool(id: &str) -> Tool {
     Tool { id: id.into(), title: id.into(), description: String::new(), kind: ResourceKind::App, reaches: Vec::new() }
 }

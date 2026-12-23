@@ -221,7 +221,7 @@ impl Tab {
     }
 
     /// Hands the page a file, and sees whether it says that it has it, which it may have said in part before.
-    fn give_file(&mut self, action: &Action, result: &mut ActionResult) {
+    pub(super) fn give_file(&mut self, action: &Action, result: &mut ActionResult) {
         let Kind::Upload { x, y, resource, .. } = &action.kind else { return };
         let name = self.path_of(resource).and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
         let mut asked = control(action, "file");

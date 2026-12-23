@@ -45,7 +45,9 @@ pub struct Config {
     pub keep_images: usize,
     /// How many of the newest turns stay in full when the history is compacted.
     pub keep_turns: usize,
-    /// The token budget the history is compacted to stay under.
+    /// The token budget the history is compacted to stay under: the history's own, whatever the instruction, the person's files and the
+    /// tools take beside it. Counted together, an instruction that had grown past the half a fold goes down to left each fold one turn of
+    /// the `keep_turns` it was to leave (28 of the 29 folds of 2026-12-19 to 23).
     pub history_tokens: usize,
     /// How far below the budget a compaction folds, as a fraction of it. A fold that stopped just
     /// under the budget would be followed by another at the next step, and each fold changes the
@@ -111,7 +113,7 @@ impl Default for Config {
             review_wait: Duration::from_secs(6),
             keep_images: 0,
             keep_turns: 8,
-            history_tokens: 30_000,
+            history_tokens: 20_000,
             history_headroom: 0.5,
             summary_fold: true,
             summary_ahead: 0.85,

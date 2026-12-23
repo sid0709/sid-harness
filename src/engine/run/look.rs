@@ -82,7 +82,9 @@ impl Agent {
         // The check of the batch before, made while this one ran, is taken in: a "no" ends the plan here.
         self.settle_check(s);
         // So is the check of what the model said it saw on its last look, made against that page's text: what it found is a note.
-        self.settle_audit(s);
+        // While the page stands by a refusal it is waited for: the cause the model gave is told back with it.
+        let refused = s.refusal_here(obs).is_some();
+        self.settle_audit(s, refused);
         // So is the check of the milestone the model last said was done: one the page does not show done is "now" again.
         if let Some(note) = self.settle_stage(s, crate::milestones::STAGE_LOOK_WAIT, false) {
             self.abandon(s, "The milestone you reported done is not shown done on the page, so the rest of your plan did not run.");

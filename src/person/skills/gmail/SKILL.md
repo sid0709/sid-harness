@@ -1,6 +1,6 @@
 ---
 name: gmail
-description: Read this when a task needs the person's Gmail: search and read their mail with their own login and no Gmail tab, and write or reply in a compose window.
+description: For the person's Gmail: search, read, write and reply, with no tab.
 keywords: gmail, email, mail, inbox, unread, reply, compose, send an email, 메일, 지메일
 ---
 Use the `gmail` functions in an eval (no origin needed). They read Gmail with the person's own login, from a Gmail page Sid keeps out of sight: no tab opens, and you see the mail, never a cookie.

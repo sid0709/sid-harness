@@ -13,7 +13,7 @@
 //! [12] value="laptop"   url~="/results"        exists "Thank you"
 //! ```
 //!
-//! A number is only good on the map it came from: the next look numbers the page afresh. So
+//! A number is good for as long as the page has the thing: one it draws anew, or loads again, has another. So
 //! before the plan goes out, `bind` turns the number into the node's role and name
 //! (`[radio "Work, academic visit or business"] checked`), which the next map is searched for, to be shown to the
 //! decision model beside the check. Nodes alike (the eight unnamed boxes of a code, the checkbox of each of three jobs)

@@ -86,13 +86,13 @@ fn the_pages_kept_are_paid_for_on_top_of_the_budget() {
     for number in 2..=4 {
         memory.record(Turn { text: "y".repeat(400), ..turn(number, Vec::new()) });
     }
-    assert_eq!(memory.fold_count(1, 1_000, 0.5, 0), 0, "the steps are within the budget");
+    assert_eq!(memory.fold_count(1, 1_000, 0.5), 0, "the steps are within the budget");
     for number in 5..=12 {
         memory.record(Turn { text: "y".repeat(400), ..turn(number, Vec::new()) });
     }
     // Past it, the steps are folded down to the three kept whole, which are within half of it; counted inside, the pages had every step
     // but the last folded.
-    assert_eq!(memory.fold_count(3, 1_000, 0.5, 0), 8);
+    assert_eq!(memory.fold_count(3, 1_000, 0.5), 8);
 }
 
 /// The same run read the Notion skill at its first look and had folded it away by its seventh, when it meant to write with the skill's
@@ -116,4 +116,29 @@ fn a_skill_read_at_the_first_look_stays_past_its_fold() {
     let folded = &last[1].text;
     assert!(folded.starts_with("Earlier in this run") && folded.contains("SKILLS YOU READ IN THIS RUN") && folded.contains("== notion\n"), "{folded}");
     assert_eq!(last.iter().filter(|message| message.text.contains("Writing (only the page the task names")).count(), 1, "once, in the folded part");
+}
+
+/// What a tool returned outlives the step that had it: a figure a program worked out is on no page, and was made up once it was gone.
+#[test]
+fn what_the_tools_returned_stays_past_the_fold_the_newest_of_it() {
+    let mut memory = Memory::default();
+    memory.record(Turn { returned: vec!["Python returned data: Birch 1629, Heron 1645".into()], ..turn(1, Vec::new()) });
+    memory.record(Turn { returned: vec!["Python returned data: Birch 1629, Heron 1645".into(), "Files returned data: Written.".into()], ..turn(2, Vec::new()) });
+    assert_eq!(memory.fold_to(1), 1);
+    let told = |memory: &Memory| memory.history(0)[0].text.clone();
+    assert!(told(&memory).contains("- Python returned data: Birch 1629, Heron 1645") && told(&memory).contains("never write it from memory"));
+    assert_eq!(memory.fold_into_summary(1, "Six gardens were asked.".into()), 1);
+    assert_eq!(told(&memory).matches("Heron 1645").count(), 1, "once, however often it was returned");
+    // It is no part of what is folded for, and is taken up again with the run.
+    assert_eq!(memory.fold_count(1, 60, 0.5), 0);
+    let taken_up: Memory = serde_json::from_str(&serde_json::to_string(&memory).unwrap()).unwrap();
+    assert!(told(&taken_up).contains("Heron 1645"));
+    // The oldest go when there is too much of it, and a long one is clipped.
+    for n in 3..=20 {
+        memory.record(Turn { returned: vec![format!("Files returned data: page {n} {}", "x".repeat(4_000))], ..turn(n, Vec::new()) });
+    }
+    memory.fold_to(0);
+    let told = told(&memory);
+    assert!(!told.contains("Heron") && !told.contains("page 3 ") && told.contains("page 20 "));
+    assert!(told.len() < 12_000, "{}", told.len());
 }

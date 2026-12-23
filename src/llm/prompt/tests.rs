@@ -85,9 +85,9 @@ fn the_prompt_follows_the_task_and_the_template_blocks_follow_their_keys() {
     let prompt = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), false);
     assert!(prompt.contains("Buy a kettle."));
     assert!(prompt.contains("What the request asks for, one requirement a line, each to be met by the end, on the page or in your answer:\n- a kettle\n- bought\n"), "{prompt}");
-    assert!(prompt.contains("How to go about it, as read from the request before the run (the site itself was not seen; what the screen shows comes first):\n1. If a sort control is in view, sort by price first.\n2. Open the top row.\n"));
+    assert!(prompt.contains("How to go about it, read from the request before the run (the site was not seen: what the screen shows comes first):\n1. If a sort control is in view, sort by price first.\n2. Open the top row.\n"));
     assert!(prompt.contains("Watch out for:\n- A filter left at a default.\n"));
-    assert!(prompt.contains("What earlier runs learned of this site (use it, and trust the screen over it when they differ):\n- The kettles are under Home > Kitchen.\n"), "{prompt}");
+    assert!(prompt.contains("What earlier runs learned of this site (use it, and trust the page over it when they differ):\n- The kettles are under Home > Kitchen.\n"), "{prompt}");
     assert!(prompt.contains("\"proof\""));
     assert!(prompt.contains("\"learned\""));
     assert!(prompt.contains("- choose:"));
@@ -118,7 +118,9 @@ fn the_prompt_follows_the_task_and_the_template_blocks_follow_their_keys() {
     let prompt = system_prompt(&task, &Profile::default(), &Config::default(), true);
     assert!(prompt.contains("# The map") && prompt.contains("\"target\"") && prompt.contains("[12] checked"), "{prompt}");
     assert!(!prompt.contains("# Seeing the whole page") && !prompt.contains("{{"), "{prompt}");
-    let text = observation_text(1, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "VIEW y=0..600 of 600\nbutton[1] \"Go\"", read: "" }), "");
+    let text = observation_text(1, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "VIEW y=0..600 of 600\nbutton[1] \"Go\"", read: "", stands: None }), "");
+    let again = observation_text(3, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "button[1] \"Go\"", read: "PAGES READ", stands: Some(&crate::memory::Stands { step: 1, changed: None }) }), "");
+    assert!(again.contains("has not changed since step 1") && again.contains("PAGES READ") && !again.contains("button[1]"), "{again}");
     assert!(text.contains("The map of the page") && text.contains("button[1] \"Go\"") && !text.contains("Screenshot:"), "{text}");
 }
 
@@ -167,29 +169,28 @@ fn a_fact_the_details_lack_is_asked_in_ask_mode_and_answered_with_the_most_favor
     for dom in [false, true] {
         let mut task = Task::new("Apply.");
         task.mode = if dom { crate::task::Mode::Dom } else { crate::task::Mode::Image };
-        let ask = system_prompt(&task, &profile, &Config::default(), false);
+        // What a run is told of forms: the standing instruction, and the guide that comes with the first form.
+        let told = |task: &Task| format!("{}\n{}", system_prompt(task, &profile, &Config::default(), false), Guide::Form.text(task, &profile, &Config::default()));
+        let ask = told(&task);
         assert!(ask.contains("do not guess a fact about the person and do not leave it: ask for it with \"question\", with \"about\" naming it"), "{ask}");
-        assert!(ask.contains("Never invent a fact about the person, and never type") && ask.contains("A choice the task cannot go on without is a stop with reason \"decision\""), "{ask}");
-        assert!(!ask.contains("answer it yourself with the answer most favorable") && !ask.contains("In auto mode do not ask at all"), "{ask}");
-        let auto = system_prompt(&task.with_autonomy(Autonomy::Auto), &profile, &Config::default(), false);
+        assert!(ask.contains("Never invent a fact about the person") && ask.contains("A choice the task cannot go on without is a stop with reason \"decision\""), "{ask}");
+        assert!(!ask.contains("answer it yourself with the answer most favorable") && !ask.contains("auto mode"), "{ask}");
+        let auto = told(&task.with_autonomy(Autonomy::Auto));
         assert!(auto.contains("answer it yourself with the answer most favorable to what the person is trying to do"), "{auto}");
         // The favorable answer is a form's, never a fact the task asks to find.
         assert!(auto.contains("never for a fact the task asks you to find, which is read from a page or reported as not found"), "{auto}");
-        assert!(!auto.contains("among those that could be true"), "{auto}");
         // An experience, a skill or a qualification is answered with the favorable answer, not refused for want of a detail.
-        assert!(auto.contains("or an experience, a skill or a qualification"), "{auto}");
-        assert!(!auto.contains("Nor do you make up a qualification") && !auto.contains("Never invent a record or a qualification") && !auto.contains("that their details do not show"), "{auto}");
-        assert!(!auto.contains("which you never make up") && !auto.contains("A fact the details answer by what they leave out"), "{auto}");
+        assert!(auto.contains("an experience, a skill or a qualification"), "{auto}");
         // The person takes no part in auto mode: a value only they have is left, never asked for and never made up.
         assert!(auto.contains("is never made up and never asked for: leave the field") && auto.contains("do not ask them anything"), "{auto}");
-        assert!(auto.contains("Never type into a field a statement about something you did"), "{auto}");
-        assert!(!auto.contains("ask them for it with \"question\"") && !auto.contains("Any other choice is yours to make: do not ask it."), "{auto}");
-        assert!(!auto.contains("do not guess a fact about the person") && !auto.contains("a yes or no that is theirs") && !auto.contains("reason \"decision\""), "{auto}");
+        assert!(!auto.contains("ask for it with \"question\"") && !auto.contains("do not guess a fact about the person") && !auto.contains("reason \"decision\""), "{auto}");
         // Nor is a stop for a missing detail a reason for an auto run to stop; ask mode keeps its rules for it.
         assert!(!auto.contains("reason \"missing_detail\""), "{auto}");
-        assert!(ask.contains("When it is optional and you have no detail for it, leave it empty") && ask.contains("A fact the details answer by what they leave out counts as known"), "{ask}");
-        assert!(!auto.contains("When it is optional and you have no detail for it, leave it empty"), "{auto}");
-        assert!(!auto.contains("{{"), "{auto}");
+        assert!(ask.contains("When an optional field does, leave it empty") && ask.contains("is known too: the answer is no"), "{ask}");
+        assert!(!auto.contains("When an optional field does, leave it empty") && !auto.contains("is known too: the answer is no"), "{auto}");
+        for text in [&ask, &auto] {
+            assert!(text.contains("Never write in a field that you did, sent or attached something unless it is true on the page") && !text.contains("{{"), "{text}");
+        }
     }
 }
 
@@ -225,6 +226,11 @@ fn a_task_with_no_conversation_has_the_prompt_it_always_had() {
     let undated = |text: &str| text.lines().map(|line| if line.starts_with("Today's date is ") { "Today's date is (the day)." } else { line }).collect::<Vec<_>>().join("\n");
     for (name, dom, golden) in [("image", false, include_str!("../fixtures/prompt-image.txt")), ("dom", true, include_str!("../fixtures/prompt-dom.txt"))] {
         let prompt = system_prompt(&golden_task(dom), &Profile::new("Name: B."), &Config::default(), true);
+        // After a change that is meant: SID_WRITE_PROMPTS=1 cargo test a_task_with_no_conversation
+        if std::env::var_os("SID_WRITE_PROMPTS").is_some() {
+            std::fs::write(format!("{}/src/llm/fixtures/prompt-{name}.txt", env!("CARGO_MANIFEST_DIR")), &prompt).unwrap();
+            continue;
+        }
         assert!(undated(&prompt) == undated(golden), "the {name} prompt changed for a task with no conversation");
         assert!(prompt.contains("Today's date is 20"), "the prompt still tells the day");
     }
@@ -238,7 +244,7 @@ fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
         system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true)
     };
     let (hybrid, dom) = (say(crate::task::Mode::Hybrid), say(crate::task::Mode::Dom));
-    for text in ["can be named by its label alone", "the picture shows it, and typing into one", "told to you, with the picture, and you leave it", "A picture of the screen comes with every map", "The picture shows the screen as a person sees it"] {
+    for text in ["has no number yet: name it by \"label\"", "A control with no number yet has \"label\" and \"in\"", "A picture of the screen comes with it", "The picture is the screen at the page's own size"] {
         assert!(hybrid.contains(text) && !dom.contains(text), "{text}");
     }
     // A run that gets no picture is told so, and one that does is not told it gets none.
@@ -247,7 +253,7 @@ fn what_only_hybrid_mode_can_do_is_told_in_hybrid_mode_alone() {
     let filled = "- fill: what controls of this page are to hold, a whole form in one action";
     assert!(hybrid.contains(filled) && dom.contains(filled) && !say(crate::task::Mode::Image).contains("- fill:"));
     // Everything else the map's lines say is told to both.
-    for text in ["A control that appears more than once is listed with the part of the page it is in", "A line marked `unreadable`", "SEEN ON THE SCREEN", "\"Category > Item\"", "take the closest it has"] {
+    for text in ["Things that look alike are told apart by their part of the page", "\"Category > Item\"", "MINIMAP sums up what did not fit", "scrolls on its own", "to be chosen and not clicked"] {
         assert!(hybrid.contains(text) && dom.contains(text), "{text}");
     }
 }
@@ -306,7 +312,7 @@ fn a_vault_is_not_a_person_who_gave_no_details() {
 fn the_history_keeps_a_step_without_its_map_and_its_table_of_filled_fields() {
     let obs = Observation { title: "Apply".into(), url: "https://jobs.test/apply".into(), viewport: Viewport { width: 800, height: 600, ..Default::default() }, ..Default::default() };
     let view = format!("VIEW y=0..600 of 600\ntextbox[3] \"First name\"\n{}", "text line of a long page\n".repeat(60));
-    let map = MapText { view: &view, read: "PAGES READ OUT OF SIGHT:\n== Other (https://jobs.test/other)\n\"Salary 85000\"" };
+    let map = MapText { view: &view, read: "PAGES READ OUT OF SIGHT:\n== Other (https://jobs.test/other)\n\"Salary 85000\"", stands: None };
     let ledger = "Filled in so far:\n- First name: Jane\n";
     let results = vec![ActionResult { id: "s1a1".into(), ok: true, ..Default::default() }];
     let whole = observation_text(2, 150, &obs, &results, &["a note".to_string()], &["use my work email".to_string()], "first name done", 0, Some(map), ledger);
@@ -333,17 +339,16 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
     task.tabs = true;
     let with = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
     for text in [
-        "# The fastest way to what you need",
-        "A page that is driven is the slowest way to anything",
-        "Direct access: a connected tool, or a site's own API through a tool",
-        "keep the request's way only when the way is the point",
-        "Pages read out of sight (read_pages): up to 40 at once, whole",
-        "All the addresses go in one read_pages.",
-        "Pages that need clicks each go in a tab of their own, opened together with new_tab",
-        "gather first, then write once, finished",
-        "What says how the work ended (a summary, a status, a mark of done, a score) is written last",
-        "mended where it stands",
-        "not left as it was with a correction added beside it",
+        "# The fastest way",
+        "Driving a page is the slowest way to anything",
+        "- A connected tool, or a site's own API through one",
+        "Keep its way only when the way is the point",
+        "- read_pages: up to 40 pages at once, whole, out of sight",
+        "all the addresses in one read_pages",
+        "pages that need clicks each in a background tab of its own",
+        "Gather first, then write once, finished",
+        "Write what says how the work ended (a summary, a status, a score) last",
+        "Mend what turns out wrong where it stands",
     ] {
         assert!(with.contains(text), "{text}");
     }
@@ -351,27 +356,32 @@ fn the_prompt_tells_the_fastest_way_first_and_its_parts_that_need_an_action_only
     task.browser.read_pages = false;
     task.tabs = false;
     let without = system_prompt(&task, &Profile::new("Name: B."), &Config::default(), true);
-    assert!(without.contains("The independent searches go in one answer"));
-    assert!(!without.contains("All the addresses go") && !without.contains("Pages read out of sight (read_pages)") && !without.contains("tab of their own"));
+    assert!(without.contains("all the independent searches in one answer"));
+    assert!(!without.contains("read_pages") && !without.contains("tab of its own"));
     // The prompt of a run that reads a picture says it as well, and has no read_pages to say.
     let image = system_prompt(&golden_task(false), &Profile::new("Name: B."), &Config::default(), true);
-    assert!(image.contains("# The fastest way to what you need") && image.contains("Direct access: a connected tool"));
+    assert!(image.contains("# The fastest way") && image.contains("- A connected tool, or a site's own API"));
     assert!(!image.contains("read_pages"));
 }
 
 #[test]
 fn parallel_research_instructions_require_a_session_and_background_pages() {
-    for dom in [true,false] {
+    for dom in [true, false] {
         let mut task = golden_task(dom);
         task.browser.session = true;
         task.browser.read_pages = true;
-        let prompt = system_prompt(&task,&Profile::default(),&Config::default(),true);
-        for text in ["sessionFetchAll(", "sid.check()", "sid.table()", "\"extract\"", "40 complete URLs"] {
-            assert!(prompt.contains(text), "missing {text}");
+        let told = |task: &Task| system_prompt(task, &Profile::default(), &Config::default(), true);
+        let prompt = told(&task);
+        for text in ["\"extract\": for a table made from many pages", "one to 40 whole addresses", "- eval: \"source\""] {
+            assert!(prompt.contains(text) && !prompt.contains("{{"), "missing {text}");
         }
-        assert!(!prompt.contains("{{"));
-        task.browser.read_pages = false;
-        assert!(!system_prompt(&task,&Profile::default(),&Config::default(),true).contains("sid.check()"));
+        // How a script asks a site, and what the readers left for it, come once there is one to write.
+        let guides = [Guide::Script, Guide::Table].map(|guide| guide.text(&task, &Profile::default(), &Config::default()));
+        for (guide, text) in [(0, "sessionFetchAll("), (0, "try the other addresses"), (1, "sid.check()"), (1, "sid.report(options)")] {
+            assert!(guides[guide].contains(text) && !prompt.contains(text), "{text}");
+        }
+        task.browser.session = false;
+        assert!(!told(&task).contains("\"extract\"") && !told(&task).contains("- eval:"));
     }
 }
 
@@ -381,10 +391,12 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
         let mut task = Task::new("Apply.");
         task.mode = if dom { crate::task::Mode::Dom } else { crate::task::Mode::Image };
         task.skills = vec![crate::skill::built_in(crate::skill::HCAPTCHA).unwrap()];
-        let ask = system_prompt(&task, &Profile::default(), &Config::default(), false);
+        // What a run is told of such checks: the standing instruction, and the guide that comes with the first sign-in.
+        let told = |task: &Task, config: &Config| format!("{}\n{}", system_prompt(task, &Profile::default(), config, false), Guide::SignIn.text(task, &Profile::default(), config));
+        let ask = told(&task, &Config::default());
         assert!(ask.contains("a check that they are human, a code sent to their phone"), "{ask}");
         assert!(!ask.contains("solve it yourself as that skill says"), "{ask}");
-        let auto = system_prompt(&task.clone().with_autonomy(Autonomy::Auto), &Profile::default(), &Config::default(), false);
+        let auto = told(&task.clone().with_autonomy(Autonomy::Auto), &Config::default());
         assert!(auto.contains("when the skill for its provider is listed under Skills (captcha, hcaptcha or cloudflare-turnstile): solve it yourself as that skill says"), "{auto}");
         assert!(auto.contains("reason \"captcha\" only when the check will not pass or you cannot solve it"), "{auto}");
         assert!(auto.contains("that you could not solve yourself after following the verification skill that is on"), "{auto}");
@@ -395,14 +407,38 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
         // A skill that is not for a human check does not tell the model to solve one.
         let mut other_task = task.clone();
         other_task.skills = vec![crate::skill::built_in("gmail").unwrap()];
-        let other = system_prompt(&other_task.with_autonomy(Autonomy::Auto), &Profile::default(), &Config::default(), false);
+        let other = told(&other_task.with_autonomy(Autonomy::Auto), &Config::default());
         assert!(!other.contains("solve it yourself as that skill says"), "{other}");
         // While the run waits for a person's hand, the hand paragraph no longer names the check as theirs.
         let hands = Config { answer_waits: true, ..Config::default() };
-        let waited = system_prompt(&task.clone().with_autonomy(Autonomy::Auto), &Profile::default(), &hands, false);
+        let waited = told(&task.clone().with_autonomy(Autonomy::Auto), &hands);
         assert!(!waited.contains("a check that they are a person, a code sent to them"), "{waited}");
         assert!(waited.contains("a code sent to them, a sign-in only they can complete"), "{waited}");
-        let ask_waited = system_prompt(&task, &Profile::default(), &hands, false);
+        let ask_waited = told(&task, &hands);
         assert!(ask_waited.contains("a check that they are a person, a code sent to them"), "{ask_waited}");
+    }
+}
+
+/// What every step of every run is told is what every step needs. It had grown by a half in twenty days, one case at a time, until it left
+/// no room for what the run itself had seen (`Config::history_tokens`). A rule that only some pages need goes into a guide; one that a note
+/// can say when it happens goes into the note.
+#[test]
+fn what_every_step_is_told_stays_short() {
+    for (mode, most) in [(crate::task::Mode::Hybrid, 22_000), (crate::task::Mode::Dom, 21_000), (crate::task::Mode::Image, 24_000)] {
+        for autonomy in [Autonomy::Ask, Autonomy::Auto] {
+            let mut task = Task::new("Find the hours.").with_autonomy(autonomy);
+            task.mode = mode;
+            task.tabs = true;
+            task.browser = crate::task::BrowserActions { read_pages: true, read_document: true, paste: true, files: true, chrome: true, session: true };
+            let told = system_prompt(&task, &Profile::default(), &Config::default(), true).chars().count();
+            let form = crate::model::reply_schema_with_browser(false, true, task.dom_mode(), task.hybrid(), &Default::default(), true, false, true, task.browser).to_string().len();
+            println!("{mode:?}, {autonomy:?}: {told} characters, and {form} of the reply's form");
+            assert!(told <= most, "{mode:?}, {autonomy:?}: {told} characters");
+        }
+    }
+    for guide in Guide::ALL {
+        let told = guide.text(&Task::new("Find the hours."), &Profile::default(), &Config::default());
+        println!("{guide:?}: {} characters", told.chars().count());
+        assert!(!told.contains("{{") && told.chars().count() <= 2_600, "{guide:?}: {} characters", told.chars().count());
     }
 }

@@ -1,5 +1,5 @@
 //! A guarded table write, verified against a fresh server read.
-mod schema;
+mod identity;
 use super::*;
 use std::{
     thread,
@@ -13,8 +13,12 @@ struct Table {
     rows: Vec<Vec<String>>,
     row: usize,
     col: usize,
-    company: Option<usize>,
+    /// The column that tells its rows from one another, when one does.
+    identity: Option<usize>,
 }
+
+/// How many blank cells the script is told by name; the count of them all goes with it.
+const BLANKS_TOLD: usize = 60;
 
 impl Table {
     fn new(start: &str, rows: Option<&Value>) -> Result<Self, String> {
@@ -48,8 +52,8 @@ impl Table {
             }
             rows.push(values);
         }
-        let company = schema::validate(&mut rows)?;
-        Ok(Self { rows, row, col, company })
+        let identity = identity::of(&rows, row);
+        Ok(Self { rows, row, col, identity })
     }
 
     // Only called after a full server comparison. Neither return values nor
@@ -59,22 +63,25 @@ impl Table {
             "columns":self.rows[0].len(),"changed":changed});
         if route == "api" { result["method"] = json!(route); }
         let mut gaps = vec![];
-        if let Some(company) = self.company && self.rows.len() > 1 {
+        if let Some(identity) = self.identity {
             for (r, row) in self.rows.iter().enumerate().skip(1) {
                 for (c, cell) in row.iter().enumerate() {
                     if cell.is_empty() {
-                        gaps.push(json!({"cell":self.cell(r,c),"entity":row[company],"field":self.rows[0][c]}));
+                        gaps.push(json!({"cell":self.cell(r,c),"entity":row[identity],"field":self.rows[0][c]}));
                     }
                 }
             }
-            result["missing"] = json!(gaps);
+            result["missing"] = json!(gaps.iter().take(BLANKS_TOLD).collect::<Vec<_>>());
+            if gaps.len() > BLANKS_TOLD {
+                result["missingInAll"] = json!(gaps.len());
+            }
             result["dataRows"] = json!(self.rows.len()-1);
             let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Verified {
-                url:url.to_owned(), rows:self.rows.clone(), company, gaps:gaps.clone(),
+                url:url.to_owned(), rows:self.rows.clone(), identity, gaps:gaps.clone(),
             }));
         }
         ctx.diagnostic(json!({"phase":"sheets.verified","route":route,"changed":changed,
-            "rows":self.rows.len(),"columns":self.rows[0].len(),"research":self.company.is_some(),
+            "rows":self.rows.len(),"columns":self.rows[0].len(),"research":self.identity.is_some(),
             "missingCells":gaps.iter().map(|g|&g["cell"]).collect::<Vec<_>>() }));
         result
     }
@@ -234,10 +241,7 @@ fn prepare(ctx: &mut Ctx<'_>, start: &str, rows: Option<&Value>) -> Result<Table
     ctx.diagnostic(json!({"phase":"sheets.validate","ok":data.is_ok(),
     "rows":rows.and_then(Value::as_array).map(Vec::len),
     "columns":data.as_ref().ok().map(|table|table.rows[0].len()),
-    "failure":data.as_ref().err().map(|e|match e.split_once(':') {
-        Some((code @ ("column_mismatch"|"invalid_year"|"missing_value"|"duplicate_company"),_))=>code,
-        _=>"shape"
-    })}));
+    "failure":data.as_ref().err().map(|_|"shape")}));
     data
 }
 

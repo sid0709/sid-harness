@@ -1,6 +1,6 @@
 ---
 name: notion
-description: Read this when a task uses Notion the person is signed in to: find, read, or add to pages and databases, with no Notion tab.
+description: For the person's Notion: find, read and add to pages and databases, with no tab.
 keywords: notion, notes, wiki, page, database, workspace, 노션
 ---
 Use the `notion` functions in an eval (no origin needed). They call Notion's own API with the person's login in Sid (at app.notion.com or www.notion.so, whichever holds it): no tab opens and you never see a cookie. Reads go at once; the first write of a task is held until the person allows Notion changes, then run the same eval again.

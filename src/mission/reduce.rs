@@ -191,6 +191,15 @@ impl MissionSnapshot {
         self.lines.push(Line::Fact { question: question.to_owned() });
     }
 
+    /// The files the run made and its answer names stand right under the answer: the first line of one that was made over and over is
+    /// far above it, and was not found there.
+    fn files_under(&mut self, answer: &str) {
+        let since = self.lines.iter().rposition(|line| matches!(line, Line::Took { .. })).map_or(0, |at| at + 1);
+        let of_run = self.lines.split_off(since);
+        let (named, others): (Vec<Line>, Vec<Line>) = of_run.into_iter().partition(|line| matches!(line, Line::File { file } if file.is_named_in(answer)));
+        self.lines.extend(others.into_iter().chain(named));
+    }
+
     /// A file made anew in the same run stands where it stood, as it is now.
     fn made(&mut self, file: &MadeFile) {
         let since = self.lines.iter().rposition(|line| matches!(line, Line::Took { .. })).map_or(0, |at| at + 1);
@@ -269,6 +278,7 @@ impl MissionSnapshot {
         if !sources.is_empty() {
             self.lines.push(Line::Sources { sources: sources.to_vec() });
         }
+        self.files_under(text);
         let how = if answered { How::Done } else { How::Failed };
         self.took(how, at_ms);
         self.ended = Some(Ending { how, text: text.to_owned() });

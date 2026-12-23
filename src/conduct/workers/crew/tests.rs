@@ -255,7 +255,7 @@ fn a_part_has_the_task_of_the_run_without_its_way_through_it() {
     lead.tools = vec![super::super::tool(2), other];
     room.with_lead(lead, |going| {
         let task = going.task(1);
-        assert_eq!((task.goal.as_str(), task.done_when.as_str(), task.start_url.as_deref(), task.language.as_str()), ("Ask B", "the price is read", Some(SOUTH), "Korean"));
+        assert_eq!((task.goal.as_str(), task.done_when.as_str(), task.start_url.as_deref(), task.language.as_str()), ("Ask B", "for the part \"B\" alone, whatever becomes of the others: the price is read", Some(SOUTH), "Korean"));
         assert_eq!(task.whole, Some(Whole { request: "Ask each shop".into(), shared: "Ask for the price.".into(), tell: vec!["price".into()] }));
         assert!([&task.requirements, &task.approach, &task.watch_out].iter().all(|lines| lines.is_empty()), "{task:?}");
         assert!(task.milestones.is_empty() && !task.show_screen);

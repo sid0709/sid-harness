@@ -3,6 +3,7 @@
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
 mod files;
+mod heard;
 mod missions;
 mod programs;
 mod side_by_side;
@@ -58,11 +59,13 @@ pub(super) struct Scripted {
     before: Arc<Mutex<VecDeque<String>>>,
     shown: Arc<Mutex<Vec<String>>>,
     instructions: Arc<Mutex<Vec<String>>>,
+    /// What the decision model is sure of; every other question is no.
+    sure: &'static [(&'static str, f64)],
 }
 
 impl Scripted {
     pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
-        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default() }
+        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[] }
     }
 }
 
@@ -107,7 +110,7 @@ impl Clients for Scripted {
         Decisions::new(false, zeroize::Zeroizing::new("key".into()), model)
     }
     fn decider(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
-        Box::new(Keeps { asked: self.asked.clone(), sure: *Sure::of(&[]) })
+        Box::new(Keeps { asked: self.asked.clone(), sure: *Sure::of(self.sure) })
     }
     fn router(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
         Chooses::of(self.route)
@@ -161,6 +164,8 @@ pub(super) struct Seen {
     pub(super) told: Arc<Mutex<Vec<Told>>>,
     /// What the person does when the run at work tells them something.
     hears: Arc<Mutex<Option<Hears>>>,
+    /// What the run did on the page.
+    acted: Arc<Mutex<Vec<String>>>,
     /// The stop of the run, which the browser hears.
     stopped: Arc<AtomicBool>,
     /// Where the files are that the browser was given to work with.
@@ -201,6 +206,7 @@ impl Browser for Page {
         Ok(look)
     }
     fn act(&mut self, actions: &[Action]) -> Result<Vec<ActionResult>, Error> {
+        self.seen.acted.lock().unwrap().extend(actions.iter().map(|action| crate::memory::describe(action)));
         Ok(actions.iter().map(|action| ActionResult { id: action.id.clone(), ok: true, ..Default::default() }).collect())
     }
 }

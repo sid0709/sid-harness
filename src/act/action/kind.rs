@@ -269,9 +269,15 @@ impl Kind {
     }
 
     /// Whether the action is about the run's tabs rather than a page: the runner's desk carries it
-    /// out, and a plan ends at it, since what comes after was planned for the page the run is leaving.
+    /// out. A plan ends at one that leaves the page (`leaves_page`).
     pub fn is_tab(&self) -> bool {
         matches!(self, Kind::SwitchTab { .. } | Kind::NewTab { .. } | Kind::CloseTab { .. } | Kind::ParkTab { .. })
+    }
+
+    /// Whether the run is on another page after it. A tab opened alongside leaves the run where it is, and what was planned after it
+    /// holds: six tabs planned together took six steps (2026-12-23).
+    pub fn leaves_page(&self) -> bool {
+        self.is_tab() && !matches!(self, Kind::NewTab { background: true, .. })
     }
 
     /// A browser action whose result must be observed before another action is planned.

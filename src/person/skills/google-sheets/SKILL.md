@@ -1,6 +1,6 @@
 ---
 name: google-sheets
-description: Read this when a task reads or fills a Google Sheet: create a spreadsheet, write and verify a table, or read cells with the signed-in account.
+description: For a Google Sheet: make one, write and check a table, or read cells, with no tab.
 keywords: google sheets, spreadsheet, sheet, cells, docs.google.com/spreadsheets, 스프레드시트, 구글 시트, 구글시트
 ---
 Which account: keep the /u/N/ of the address, or pass `{spreadsheetId, uid}` with the uid googleAccounts.list gives (google-accounts skill).
@@ -18,14 +18,13 @@ return sheet.cells.slice(0, 50);
 - Values are what the sheet shows (Sheets' own export, formatted as on the screen). Only cells that hold something are listed. Formulas, notes, comments and formats are not: open the sheet in a tab for those.
 - Print what the task needs (a few rows, totals you computed), not every cell. When a read fails for want of access, try the other uids.
 
-Writing in eval with null origin
-- Use these functions first for any table. They prefer connected Sheets access for the matching signed-in account, otherwise use the session, and verify the saved values on the server. Do not open a new tab, type TSV or drive the grid manually.
-- For parallel research, ask for extract columns in the desired final order and language. After extraction, write all supported rows together, even with unavailable details. Do not re-query the same sources, write headers separately, or transcribe rows. Leave unknowns blank. Use strict:true only for an explicit no-gaps requirement. sid.report() uses the extraction headers. Group only when requested and use actual header names.
+Writing (an eval with "origin" null)
 ```js
-return await googleSheets.create("Company research", sid.report({uniqueBy:"회사명",groupBy:"제품 카테고리"}), 0);
+return await googleSheets.create("Title", sid.report(), 0);          // a new spreadsheet: its title, the rows with the headers first, the uid
+return await googleSheets.writeRange(url, "B2", rows);               // into one there is, from this cell on; true as a fourth argument writes over what stands there
 ```
-- A verified result already includes a server comparison. Report the link, actual count and missing cells, then finish if this was the last deliverable. Never fabricate missing details.
-- For an existing sheet or a partial result use its exact URL with gid and the first cell, e.g. `return await googleSheets.writeRange(url, "B2", sid.table())`. For intentional replacement only, inspect the old values first and pass true as the fourth argument. Formulas require a separate editing workflow.
-- A change may be held for approval. Repeat the same call when approved. Only report success with verified:true and include the returned URL. If a file was created but verification failed, keep its URL and read the sheet again. Never repeat creation after an uncertain response.
-
-- The latest write input stays in sid.finalTable. After interruption inspect sid.lastSheet and sid.pendingSheet. After a confirmed creation and failed paste, read the existing file and use googleSheets.writeRange(sid.lastSheet, "A1", sid.finalTable). Never retype the rows or retry a write with an uncertain result before checking the server. If the editor remains unavailable, explain the specific failure and how to opt in to Google Sheets under Connected accounts.
+- Use these first for any table, and write all rows in one call: no tab, no typing into the grid. sid.report() is the table that readers filled in from many pages; any rows of your own do as well.
+- They write with the person's login and read the saved values back. verified:true is the proof: answer with the address it gives, how many rows there are, and which cells are blank. Look at the old values before you write over them.
+- What was written stays in sid.finalTable, and the file in sid.lastSheet or sid.pendingSheet. When a write is cut short or its result is not sure, read the file before anything else, then go on in it with writeRange: never make it a second time, and never type the rows again.
+- When the person's leave is asked for, run the same call again once they gave it. When the editor cannot be reached at all, say what failed, and that they can connect Google Sheets under Connected accounts.
+- Formulas are typed in the sheet, in a tab.

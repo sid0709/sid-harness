@@ -44,10 +44,10 @@ fn each_frame_is_put_under_its_own_element() {
     });
     assert_eq!(
         names(&map),
-        ["1 0 Checkout", "2 0 frame", "5 1 Card number", "3 0 frame", "6 2 Street", "7 3 Town", "4 0 frame", "8 4 Name on card"]
+        ["1 0 Checkout", "2 0 frame", "10001 1 Card number", "3 0 frame", "20001 2 Street", "20002 3 Town", "4 0 frame", "30001 4 Name on card"]
     );
     let part = |frame: &str, host, base, count| Part { frame: frame.into(), host, base, count };
-    assert_eq!(parts, [part("card", 2, 4, 1), part("post", 3, 5, 2), part("name", 4, 7, 1)]);
+    assert_eq!(parts, [part("card", 2, 10_000, 1), part("post", 3, 20_000, 2), part("name", 4, 30_000, 1)]);
     let town = &map["page"]["nodes"][5];
     assert_eq!((town["x"].as_f64(), town["y"].as_f64(), town["depth"].as_u64()), (Some(10.0), Some(220.0), Some(5)));
 }
@@ -58,7 +58,7 @@ fn no_element_shows_two_documents() {
     let mut map = page(&[((300, 90), "https://card.example/a"), ((300, 90), "https://card.example/b")]);
     let frames = [frame("a", "https://card.example/a", (300, 90)), frame("b", "https://card.example/b", (300, 90)), frame("c", "https://card.example/c", (300, 90))];
     let parts = join::join(&mut map, &frames, |frame| Some(document(&[&frame.id])));
-    assert_eq!(names(&map), ["1 0 Checkout", "2 0 frame", "4 1 a", "3 0 frame", "5 2 b"]);
+    assert_eq!(names(&map), ["1 0 Checkout", "2 0 frame", "10001 1 a", "3 0 frame", "20001 2 b"]);
     assert_eq!(parts.len(), 2);
 }
 
