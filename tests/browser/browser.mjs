@@ -132,10 +132,12 @@ const commands = {
   async frame({ page }) {
     const tab = tabOf(page);
     const tree = await tab.session.send('Page.getFrameTree');
+    tab.document = tree.frameTree.frame.loaderId;
     return { tree, startPage: !tab.started, loadFailure: tab.failure };
   },
   async asked({ page }) {
-    return { asked: tabOf(page).asked.list() };
+    const tab = tabOf(page);
+    return { asked: tab.asked.list(tab.document) };
   },
   // A look begins: the frames of other origins are listed afresh.
   async look({ page }) {

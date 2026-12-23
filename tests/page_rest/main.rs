@@ -212,6 +212,17 @@ fn a_page_whose_requests_nobody_knows_is_given_a_little_longer() {
     }
 }
 
+/// A request that nobody answers goes with the page that made it, and the browser may never tell its end.
+#[test]
+fn what_the_page_before_it_asked_for_is_not_waited_for() {
+    let mut desk = Desk::on(&format!("{DESK}?does=waits"));
+    assert!(!at_rest(&desk.look()), "an answer may still come to it");
+    desk.tab.open("https://bank.example/").unwrap();
+    let seen = desk.look();
+    assert!(shows(&seen, "Ask the bank"), "{:?}", seen.page);
+    assert!(at_rest(&seen));
+}
+
 #[test]
 fn a_page_that_builds_itself_is_looked_at_when_it_is_there() {
     let mut desk = Desk::on(&format!("{DESK}shop"));
