@@ -7,6 +7,7 @@
 pub mod code;
 mod convert;
 mod copy;
+mod docx;
 mod given;
 mod kind;
 mod lent;

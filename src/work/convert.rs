@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use image::ImageFormat;
 
 use super::{
-    Origin, Shape, WorkFile, Workspace,
+    Origin, Shape, WorkFile, Workspace, docx,
     kind::{self, extension},
     office::{self, Office},
     read, sheets, text,
@@ -57,6 +57,11 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
             let missing = on_page(files, shop, file, |page| shop.print(page, &pdf))?;
             files.wrote(&name, Origin::Made, &without(note, &missing))
         }
+        "docx" => {
+            let page = page_of(files, shop, file)?;
+            let made = docx::written(&page, &|name| named_beside(files, file, name), &|picture, end, size| as_png(shop, &from, picture, end, size).ok());
+            files.write(&to, &made.bytes, Origin::Made, &without(note, &made.missing))
+        }
         _ if shop.offers().writes.contains(&end) => {
             let (name, document) = files.place(&to)?;
             on_page(files, shop, file, |page| shop.rewrite(page, &document))?;
@@ -73,7 +78,8 @@ pub(super) fn ways(shop: &dyn Workshop) -> String {
     if offers.prints {
         ends.push("pdf");
     }
-    ends.extend(offers.writes.iter().map(String::as_str));
+    ends.push("docx");
+    ends.extend(offers.writes.iter().map(String::as_str).filter(|end| *end != "docx"));
     ends.extend(["html", "txt", "csv", "xlsx", "png", "jpg"]);
     format!("Files are made here as: {}.", ends.join(", "))
 }
@@ -119,6 +125,49 @@ fn on_page<T>(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, work: imp
 fn beside(file: &Path, end: &str) -> PathBuf {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     file.with_file_name(format!(".{name}.{:?}.{end}", std::thread::current().id()))
+}
+
+/// The file that a page names, from the folder the page is in: one of the chat's files and nothing else.
+fn named_beside(files: &Workspace, page: &WorkFile, name: &str) -> Option<Vec<u8>> {
+    let name = docx::named(name.split(['?', '#']).next().unwrap_or(name));
+    let mut path: Vec<&str> = page.name.split('/').collect();
+    path.pop();
+    for part in name.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(path.pop()?),
+            part => path.push(part),
+        }
+    }
+    // An address of another place has no file here, whatever it is called.
+    if name.starts_with('/') || name.contains(':') {
+        return None;
+    }
+    let file = files.find(&path.join("/"))?;
+    std::fs::read(files.folder().join(file.name)).ok()
+}
+
+/// A picture of a kind that a document does not take, as a PNG. A drawing is printed first, large enough to stay sharp on paper;
+/// `size` is its size in points.
+fn as_png(shop: &dyn Workshop, from: &Path, picture: &[u8], end: &str, size: [f32; 2]) -> Result<Vec<u8>, String> {
+    let drawing = end == "svg";
+    let kept = beside(from, if drawing { "html" } else { end });
+    let page = || {
+        let [width, height] = size.map(|side| side * (1_200. / size[0].max(size[1])).clamp(1., 4.));
+        let look = format!("@page{{size:{width}pt {height}pt;margin:0}}html,body{{margin:0}}svg{{display:block;width:{width}pt;height:{height}pt}}");
+        format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>{look}</style></head><body>{}</body></html>", text::decode(picture)).into_bytes()
+    };
+    std::fs::write(&kept, if drawing { page() } else { picture.to_vec() }).map_err(|error| error.to_string())?;
+    let drawn = if drawing {
+        let pdf = beside(from, "pdf");
+        let drawn = shop.print(&kept, &pdf).and_then(|_| shop.draw(&pdf, 1));
+        let _ = std::fs::remove_file(&pdf);
+        drawn
+    } else {
+        shop.draw(&kept, 1)
+    };
+    let _ = std::fs::remove_file(&kept);
+    drawn
 }
 
 /// The file as a web page's HTML.

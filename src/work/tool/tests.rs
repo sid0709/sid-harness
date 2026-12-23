@@ -19,11 +19,11 @@ fn drawing() -> Vec<u8> {
 
 impl Workshop for Desk {
     fn offers(&self) -> Offers {
-        Offers { reads: true, draws: true, prints: true, writes: vec!["docx".into()], python: None }
+        Offers { reads: true, draws: true, prints: true, writes: vec!["docx".into(), "rtf".into()], python: None }
     }
     fn read(&self, document: &Path) -> Result<Document, String> {
         let words = String::from_utf8(std::fs::read(document).unwrap()).unwrap();
-        Ok(Document { words: words.trim_start_matches("%PDF-").to_owned(), pages: 1 })
+        Ok(Document { words: words.trim_start_matches("%PDF-").trim_start_matches("{\\rtf1 ").to_owned(), pages: 1 })
     }
     fn draw(&self, _: &Path, page: usize) -> Result<Vec<u8>, String> {
         if page == 1 { Ok(drawing()) } else { Err(format!("There is no page {page}.")) }
@@ -34,9 +34,11 @@ impl Workshop for Desk {
         Ok(if source.contains("lost.png") { vec!["lost.png".into()] } else { Vec::new() })
     }
     fn rewrite(&self, from: &Path, to: &Path) -> Result<(), String> {
+        if to.extension().is_some_and(|end| end == "docx") || !from.extension().is_some_and(|end| end == "html") {
+            return Err("a Word document is no work of the platform's".into());
+        }
         let words = crate::work::markup::words_of_html(&std::fs::read_to_string(from).unwrap());
-        let body: String = words.lines().map(|line| format!("<w:p><w:r><w:t>{}</w:t></w:r></w:p>", crate::browse::markdown::escape(line))).collect();
-        std::fs::write(to, pack(&[("word/document.xml", format!("<w:document>{body}</w:document>").as_bytes())])).map_err(|error| error.to_string())
+        std::fs::write(to, format!("{{\\rtf1 {words}")).map_err(|error| error.to_string())
     }
 }
 
@@ -89,7 +91,11 @@ fn a_document_is_written_corrected_converted_and_read_back() {
     assert!(word.starts_with("Not done: There is no one file \"plan\". The files: plan.html, plan.pdf."), "{word}");
     let word = bench.call(json!({"do": "convert", "file": "plan.html", "to": "for Ada/plan.docx"}));
     assert!(word.contains("for Ada/plan.docx — Word document") && word.ends_with("# Plan\nStart on Monday."), "{word}");
-    assert_eq!(bench.names(), ["plan.html", "plan.pdf", "for Ada/plan.docx"]);
+    let other = bench.call(json!({"do": "convert", "file": "plan.html", "to": "rtf"}));
+    assert!(other.starts_with("Made: plan.rtf — ") && other.ends_with("# Plan\nStart on Monday."), "what the harness does not write itself is the platform's to write: {other}");
+    let look = |file: &str| bench.call(json!({"do": "ask", "file": file, "question": "Does it look well?"}));
+    assert_eq!([look("plan.pdf"), look("for Ada/plan.docx")], ["Of plan.pdf: A cat on a chair.".to_owned(), format!("Of for Ada/plan.docx: A cat on a chair.{ROUGH}")]);
+    assert_eq!(bench.names(), ["plan.html", "plan.pdf", "for Ada/plan.docx", "plan.rtf"]);
     assert!(std::fs::read_dir(bench.files.folder()).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with(".plan")), "no page of a step in the middle is left");
 }
 
@@ -169,7 +175,7 @@ fn what_cannot_be_done_is_said_with_what_can_be() {
     assert!(bench.call(json!({"do": "write", "file": "cv.pdf", "text": "x"})).contains("convert that to cv.pdf"));
     assert!(bench.call(json!({"do": "write", "file": "../x.txt", "text": "x"})).contains("goes out of the folder"));
     bench.call(json!({"do": "write", "file": "a.txt", "text": "one one"}));
-    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "a.key"})).contains("Files are made here as: pdf, docx, html, txt, csv, xlsx, png, jpg."));
+    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "a.key"})).contains("Files are made here as: pdf, docx, rtf, html, txt, csv, xlsx, png, jpg."));
     assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "something nice"})).contains("does not say what kind"));
     assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "b.txt"})).contains("a.txt is text already"));
     assert!(bench.call(json!({"do": "change", "file": "a.txt", "old": "one", "new": "two"})).contains("2 times"));
@@ -191,7 +197,7 @@ fn an_archive_is_listed_and_unpacked_and_no_file_of_it_gets_out_of_the_folder() 
 #[test]
 fn the_run_is_told_of_what_the_platform_does_and_of_nothing_else() {
     let full = tool(&Desk, true).description;
-    assert!(full.contains("Files are made here as: pdf, docx, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
+    assert!(full.contains("Files are made here as: pdf, docx, rtf, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
     let bare = tool(&crate::work::Nothing, false).description;
     assert!(!bare.contains("pdf, ") && !bare.contains("ask: file") && !bare.contains("ask how it looks"), "{bare}");
     assert!(changes(&json!({"do": "Write"})) && !changes(&json!({"do": "read"})));

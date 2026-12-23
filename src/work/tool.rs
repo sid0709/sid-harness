@@ -14,6 +14,9 @@ pub const TOOL_ID: &str = "files";
 const PART: usize = 16_000;
 /// How much is shown of what a new document says when it is read back: what tells whether it came out as it was meant.
 const READ_BACK: usize = 4_000;
+/// What is said with an answer on how an office file looks.
+const ROUGH: &str = "\n[A file of this kind is drawn only roughly here: widths, tabs and the ends of pages are other in its own program. \
+    To check the layout of one you made, ask about a PDF made from the same page.]";
 /// How many places of the words looked for are told, and how much around each.
 const PLACES: usize = 30;
 const AROUND: usize = 120;
@@ -235,7 +238,10 @@ impl Files<'_> {
     fn ask(&self, arguments: &Value) -> Result<String, String> {
         let file = self.file(arguments)?;
         let question = said(arguments, &["question", "text"]).filter(|question| !question.trim().is_empty()).unwrap_or_else(|| media::WRITE_DOWN.into());
-        self.asked(&file, &question, number(arguments, "page")).map(|answer| format!("Of {}: {answer}", file.name))
+        let answer = self.asked(&file, &question, number(arguments, "page"))?;
+        // How an office file is laid out is the work of its own program: what is drawn of it here is near that and no more.
+        let is_rough = matches!(kind::of(&self.workspace.folder().join(&file.name))?.shape, Shape::Office(_));
+        Ok(format!("Of {}: {answer}{}", file.name, if is_rough { ROUGH } else { "" }))
     }
 
     /// The answer of the model that sees and hears to a question about a file.
