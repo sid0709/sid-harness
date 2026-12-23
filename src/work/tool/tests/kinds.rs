@@ -112,8 +112,8 @@ fn a_word_file_has_the_pictures_its_page_names_and_says_which_were_not_there() {
     let all = made("<p>x</p><img src=\"dog.png?v=2\"><img src=\"../cat.png#top\"><img src=\"./old.gif\"><svg width=\"100\" height=\"50\"><rect width=\"9\" height=\"9\"/></svg>");
     assert!(all.contains("made from in/page.html.") && !all.contains("without"), "{all}");
     // What starts at the top of an address, or is of another place, is no file of the chat, though one is called so.
-    let some = made("<p>x</p><img src=\"/cat.png\"><img src=\"https://shop.example/cat.png\"><img src=\"cat.png\"><img src=\"../../cat.png\">");
-    assert!(some.contains("without what is not among the files: /cat.png, https://shop.example/cat.png, cat.png, ../../cat.png"), "{some}");
+    let some = made("<p>x</p><img src=\"/dog.png\"><img src=\"https://shop.example/cat.png\"><img src=\"cat.png\"><img src=\"../../cat.png\">");
+    assert!(some.contains("without what is not among the files: /dog.png, https://shop.example/cat.png, cat.png, ../../cat.png"), "{some}");
     let printed = bench.desk.0.lock().unwrap();
     assert!(printed.len() == 1 && printed[0].1.contains("@page{size:300pt 150pt;"), "a drawing is drawn large enough to be sharp: {printed:?}");
     let within: Vec<_> = std::fs::read_dir(bench.files.folder().join("in")).unwrap().flatten().map(|entry| entry.file_name()).filter(|name| name.to_string_lossy().starts_with('.')).collect();

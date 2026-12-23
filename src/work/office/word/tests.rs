@@ -90,7 +90,7 @@ fn columns_of_a_page_are_read_one_after_another_and_a_table_row_by_row() {
 fn links_say_where_they_lead_unless_their_words_do() {
     let links = r#"<Relationship Id="r1" Type="x/hyperlink" Target="https://example.com/ada?a=1&amp;b=2" TargetMode="External"/>
         <Relationship Id="r2" Type="x/hyperlink" Target="mailto:ada@example.com" TargetMode="External"/>
-        <Relationship Id="r3" Type="x/hyperlink" Target="part"/>
+        <Relationship Id="r3" Type="x/hyperlink" Target="part" TargetMode="Internal"/>
         <Relationship Id="r4" Type="x/image" Target="https://example.com/one.png" TargetMode="External"/>"#;
     let run = |words: &str| format!("<w:r><w:t xml:space=\"preserve\">{words}</w:t></w:r>");
     let link = |id: &str, words: &str| format!("<w:hyperlink r:id=\"{id}\">{}</w:hyperlink>", run(words));

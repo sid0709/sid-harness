@@ -64,9 +64,9 @@ fn a_sheet_that_leaves_out_what_goes_without_saying_is_read_as_it_is_shown() {
     // Rows and cells that do not say where they stand come one after another.
     let plain = r#"<row><c><v>1</v></c><c><v>2</v></c></row><row r="5"><c r="B5"><v>3</v></c><c><v>4</v></c></row><row><c><v>5</v></c></row>"#;
     assert_eq!(said("", plain), "## Sheet \"A\"\n1: 1 | 2\n5:  | 3 | 4\n6: 5");
-    // What a formula came to: words, a fault, a day written out.
-    let formulas = r#"<row r="1"><c r="A1" t="str"><f>B1&amp;"x"</f><v>so</v></c><c r="B1" t="e"><v>#DIV/0!</v></c><c r="C1" t="d"><v>2026-01-05</v></c></row>"#;
-    assert_eq!(said("", formulas), "## Sheet \"A\"\n1: so | #DIV/0! | 2026-01-05");
+    // What a formula came to: words, which may look like a number, a fault, a day written out.
+    let formulas = r#"<row r="1"><c r="A1" t="str"><f>B1&amp;"x"</f><v>so</v></c><c r="B1" t="e"><v>#DIV/0!</v></c><c r="C1" t="d"><v>2026-01-05</v></c><c r="D1" t="str"><v>007</v></c></row>"#;
+    assert_eq!(said("", formulas), "## Sheet \"A\"\n1: so | #DIV/0! | 2026-01-05 | 007");
     let days = r#"<row r="1"><c r="A1" s="1"><v>44196</v></c><c r="B1" s="2"><v>0.5</v></c><c r="C1" s="0"><v>44196</v></c><c r="ZZZ1"><v>9</v></c></row>"#;
     assert_eq!(said("", days), "## Sheet \"A\"\n1: 2020-12-31 | 12:00 | 44196");
     // A file made on an old Mac counts its days from 1904.

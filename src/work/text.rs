@@ -162,7 +162,7 @@ mod tests {
         assert!(is_words(&korean[..korean.len() - 1]));
         assert!(!is_words(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 200, 201]));
         assert!(!is_words(b"abc\0\0\0def\x01\x02"));
-        assert!(!is_words(b"many plain words around one empty byte\0are no text"));
+        assert!(!is_words(format!("{}\0", "many plain words before one empty byte are no text ".repeat(9)).as_bytes()));
         assert!(!is_words(&[0x81, 0xFF, 0x8D, 0xFE, 0x90].repeat(40)), "none of the ways reads these as letters");
         assert!(is_words(b""));
     }
