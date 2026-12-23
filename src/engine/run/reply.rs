@@ -16,13 +16,15 @@ pub(super) struct AnsweredLook {
     pub(super) answer: recover::Answer,
     pub(super) calls: Vec<ModelCall>,
     pub(super) observed_map: Option<String>,
+    /// The map of the page this step was sent, whole: none when it stood in the history.
+    pub(super) map: Option<String>,
 }
 
 impl Agent {
     pub(super) fn apply_model_reply(&self, s: &mut Session, obs: &Observation, step: AnsweredLook) -> Step {
         let AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map, map,
         } = step;
         let content = answer.content;
         let mut reply = answer.reply;
@@ -257,6 +259,7 @@ impl Agent {
         s.plan_gen += 1;
         s.expect = BTreeMap::new();
         s.expect_url = observe::without_fragment(&obs.url).to_string();
+        s.progress.on(format!("{} {}", obs.tab_here().unwrap_or_default(), s.expect_url));
         s.plan_scroll_y = obs.viewport.scroll_y;
         if let Some(settled) = &reply.settled {
             s.mark_settled(obs, settled, &planned);
@@ -329,7 +332,7 @@ impl Agent {
             if planned.is_empty() && !survey_asked && !recalled && !skill_read && !captcha_read {
                 // A working run with nothing valid to do waits and looks again, and is told so (`idle_note`).
                 dropped.push("no usable action; waiting before the next look".to_string());
-                planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 1000 }));
+                planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 200 }));
                 idle = true;
             }
             // Where this plan came from: kept when it carries the page on, and counted against when a kept one does not hold.
@@ -350,7 +353,7 @@ impl Agent {
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
         let remembered = crate::history::kept::without_repeated_data(content, &s.memo, &actions);
-        s.memory.record(Turn { number, text: kept_view, images, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
+        s.memory.record(Turn { number, text: kept_view, images, map, returned, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.

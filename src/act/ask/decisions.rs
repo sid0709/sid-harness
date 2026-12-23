@@ -202,7 +202,9 @@ impl Agent {
     /// added. Without them a run that reads a site through its tools, with a page that has nothing on it, was told three looks in five that
     /// what it reported could not be found there, and to read the page again. While the page stands by a refusal, what the model gives as its
     /// cause is read in the same call (`gate::refusal::cause`). Nothing for a look with no page map, a statement with no words, a run with no
-    /// decision model, or a run that ends.
+    /// decision model, or a run that ends. Of a page that is as it was when the audit last read it, only the lines that have something of
+    /// what the model says are given (`audit_lines`): nineteen looks at one page of 65 KB, taken while the run worked with its files, had it
+    /// read nineteen times.
     pub(crate) fn start_audit(&self, s: &mut Session, obs: &crate::observe::Observation, reply: &crate::model::Reply, earlier: &str, returned: &[String]) {
         let said = reply.observation.trim();
         let cause = CauseCheck::of(s.refusal_here(obs), &reply.message, said, &s.memo);
@@ -211,7 +213,12 @@ impl Agent {
         }
         let Some(page) = obs.page.as_ref() else { return };
         let Some(decider) = self.decider_for(s) else { return };
-        let map = page.text_within(&obs.viewport, AUDIT_TEXT_BYTES);
+        // One still under way is of the look before: it is taken in first. What it found the model did not know when it answered: nothing is sent or ended on that answer (`gate::gate`).
+        s.audit_doubt |= self.settle_audit(s, true);
+        let whole = page.text_within(&obs.viewport, AUDIT_TEXT_BYTES);
+        let read_before = s.audited_map.as_deref() == Some(whole.as_str());
+        let map = if read_before { audit_lines(&whole, said) } else { whole.clone() };
+        s.audited_map = Some(whole);
         let before_this_look = s.tool_evidence.len().saturating_sub(returned.len());
         let tools = tools_text(&s.tool_evidence[..before_this_look], returned);
         let (words, before) = (said.to_string(), earlier.to_string());
@@ -220,19 +227,25 @@ impl Agent {
         s.pending_audit = Some(PendingAudit { said: said.to_string(), started, handle });
     }
 
-    /// Takes in the audit made while the last plan ran (`start_audit`), waiting a moment for it. What it holds is told to the model as a note
+    /// Takes in the audit made while the last plan ran (`start_audit`), once it is done; one that is not is left for the next look, or
+    /// waited for a moment when something is about to be decided (`wait`: a click that commits, the end of the run, the next audit).
+    /// Whether it found something wrong, which is a note then. What it holds is told to the model as a note
     /// at this look: a report that takes two things that differ in the text for one, or that the page does not bear out. A cause for a refusal that
     /// the page does not state is kept with the refusal, which tells it (`gate::refusal::cause`). An audit that is late, or that could not be made,
     /// says nothing: an unsure check never blocks.
-    pub(crate) fn settle_audit(&self, s: &mut Session) {
-        let Some(PendingAudit { said, started, handle }) = s.pending_audit.take() else { return };
-        let deadline = Instant::now() + std::time::Duration::from_millis(AUDIT_WAIT_MS);
+    pub(crate) fn settle_audit(&self, s: &mut Session, wait: bool) -> bool {
+        let Some(PendingAudit { said, started, handle }) = s.pending_audit.take() else { return false };
+        let deadline = Instant::now() + std::time::Duration::from_millis(if wait { AUDIT_WAIT_MS } else { AUDIT_GRACE_MS });
         while !handle.is_finished() && Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if !handle.is_finished() && !wait {
+            s.pending_audit = Some(PendingAudit { said, started, handle });
+            return false;
         }
         if !handle.is_finished() {
             self.log_event(s, "audit", json!({"outcome": "late"}));
-            return;
+            return false;
         }
         let asked = handle.join().unwrap_or_else(|_| Err(Error::new(crate::ports::ErrorKind::Server, "the audit stopped")));
         s.pending_calls.push(crate::trace::ModelCall::decision("audit of what the model said it saw", asked.as_ref().map(|audited| &audited.verdicts), started));
@@ -240,7 +253,7 @@ impl Agent {
             Ok(audited) => audited,
             Err(error) => {
                 self.log_event(s, "audit", json!({"outcome": "failed", "error": error.to_string()}));
-                return;
+                return false;
             }
         };
         s.usage.add(verdicts.usage);
@@ -262,6 +275,7 @@ impl Agent {
         if let Some(claim) = cause {
             s.note_guess(claim);
         }
+        found != "held"
     }
 
     /// Whether a message of the person's is a plain yes or a plain no, read by the decision model (`read_permission`). `None` for

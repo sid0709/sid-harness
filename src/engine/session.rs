@@ -323,6 +323,10 @@ pub struct Session {
     /// The check of what the model said it saw on its last look against the text of that page, made on a thread of its own while the plan
     /// runs (`ask::start_audit`); taken in at the next look.
     pub pending_audit: Option<crate::ask::PendingAudit>,
+    /// The text of the page the last audit read, whole.
+    pub audited_map: Option<String>,
+    /// An audit that came in after the model had answered the look after it found something wrong.
+    pub audit_doubt: bool,
     /// A plan was just made on this look and has not been sent: its numbers are exact on the map it
     /// runs on (`anchor::bind_exact`).
     pub plan_fresh: bool,

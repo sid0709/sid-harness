@@ -10,7 +10,40 @@ fn turn(n: u32, img: bool) -> Turn {
         person: Vec::new(),
         read: Vec::new(),
         skills: Vec::new(),
+        map: None,
+        returned: Vec::new(),
     }
+}
+
+/// A page that stays as it was is told once: its map stands with the step it was sent with, until the page has another or that step is
+/// folded away.
+#[test]
+fn a_map_stands_where_it_was_sent_while_the_page_stays_as_it_was() {
+    let mapped = |n: u32, map: Option<&str>| Turn { text: format!("Step {n}\n{}\nNote: x", crate::prompt::MAP_NOT_KEPT), map: map.map(str::to_owned), ..turn(n, false) };
+    let mut memory = Memory::default();
+    assert_eq!(memory.stands("the garden"), None);
+    memory.record(mapped(1, Some("the garden")));
+    assert_eq!(memory.stands("the garden"), Some(1));
+    memory.record(turn(2, false));
+    assert_eq!(memory.stands("the garden"), Some(1), "found past a step that pointed to it");
+    let told = memory.history(0);
+    assert_eq!(told[0].text, "Step 1\nthe garden\nNote: x");
+    // It is paid for on top of the budget, and brings no fold with it.
+    let mut large = Memory::default();
+    large.record(mapped(1, Some(&"a line of the page\n".repeat(4000))));
+    large.record(turn(2, false));
+    assert_eq!(large.fold_count(1, 200, 0.5, 0), 0);
+    assert!(large.estimate(0) > 18_000);
+    // Another page: the old map is let go.
+    assert_eq!(memory.stands("the shed"), None);
+    assert!(memory.history(0)[0].text.contains(crate::prompt::MAP_NOT_KEPT));
+    assert_eq!(memory.stands("the garden"), None);
+    // Folded away with its step, it is sent anew; and it is never written to disk.
+    memory.record(mapped(3, Some("the shed")));
+    let taken_up: Memory = serde_json::from_str(&serde_json::to_string(&memory).unwrap()).unwrap();
+    assert_eq!(taken_up.clone().stands("the shed"), None);
+    memory.fold_to(0);
+    assert_eq!(memory.stands("the shed"), None);
 }
 
 /// A turn of about `tokens` tokens.

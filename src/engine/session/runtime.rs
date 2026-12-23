@@ -120,6 +120,8 @@ impl Session {
             verify: String::new(),
             pending_check: None,
             pending_audit: None,
+            audited_map: None,
+            audit_doubt: false,
             plan_fresh: false,
             unbound_why: String::new(),
             unbound_times: 0,

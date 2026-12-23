@@ -89,7 +89,6 @@ impl Agent {
         }
         let mut read = if dom { read_text(&obs.pages_read, None) } else { String::new() };
         let view_map = if dom { obs.page.as_ref().map(|page| super::forms::view(page, &obs)) } else { None };
-        let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
         let unmapped = obs.page.as_ref().is_none_or(|page| page.mapped() == 0);
         if hybrid {
             // An action that failed (not one that was skipped, held or reached no control) is a sign the map and the screen disagree.
@@ -207,6 +206,13 @@ impl Agent {
             s.refusal_line(&obs)
         );
         let same = if s.refusal_explains(&obs) { 0 } else { stale };
+        let Standing { system, schema } = self.standing(s);
+        // Fold the oldest turns before building the prompt when the history passes budget.
+        let system_tokens = system.len() / 4;
+        self.compact(s, system_tokens);
+        // A page that is as it was is not sent again: its map stands in the history, unless its turn was folded away.
+        let mut stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
+        let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
         let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
         // What the history keeps of this step once it is answered: the same, without its map.
         let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
@@ -221,10 +227,6 @@ impl Agent {
         } else {
             mark::badged_images(&obs)
         };
-        let Standing { system, schema } = self.standing(s);
-        // Fold the oldest turns before building the prompt when the history passes budget.
-        let system_tokens = system.len() / 4;
-        self.compact(s, system_tokens);
         // The prompt may still be too long for the model; one overflow folds the history to its
         // most recent turn and the step is tried once more.
         let mut compacted_for_overflow = false;
@@ -269,6 +271,10 @@ impl Agent {
                     calls.extend(driving(&made));
                     compacted_for_overflow = true;
                     s.folded_now += s.memory.fold_to(1);
+                    stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
+                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
+                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
+                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
                 }
                 // Still too long, and an answer of a connected tool is long: it is the one thing cut, and only now that the provider has said so.
@@ -277,7 +283,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
-                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
+                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
@@ -288,7 +294,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
                     read_less += 1;
-                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read });
+                    let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
                     text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
                     kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
                     continue;
@@ -326,10 +332,11 @@ impl Agent {
             let sent = s.memory.estimate(system_tokens) + text.len() / 4 + images.len() * memory::APPROX_IMAGE_TOKENS;
             s.memory.calibrate(sent, reported);
         }
-        let observed_map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read }).map(|map| map.joined());
+        let observed_map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands: None }).map(|map| map.joined());
+        let map = view_map.filter(|_| stands.is_none());
         Ok(self.apply_model_reply(s, &obs, AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map, map,
         }))
     }
 }

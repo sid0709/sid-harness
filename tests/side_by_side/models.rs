@@ -93,7 +93,11 @@ impl Model for Drives {
     fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
         std::thread::sleep(self.thinks);
         let is_part = request.messages.iter().any(|message| message.text.contains("\n# Your part\n\n"));
-        let seen = request.messages.last().map(|message| message.text.as_str()).unwrap_or_default();
+        // The look, with the map of the step it points to when the page has not changed since.
+        let texts: Vec<&str> = request.messages.iter().map(|message| message.text.as_str()).collect();
+        let last = texts.last().copied().unwrap_or_default();
+        let mapped = texts.iter().rev().find(|text| text.contains("VIEW y=")).copied().unwrap_or_default();
+        let seen = &if last.contains("The page has not changed since step") { format!("{last}\n{mapped}") } else { last.to_owned() };
         // It is asked too which of the answers given on a form are worth keeping for the next.
         let reply = match (is_part, seen.starts_with("The task was: ")) {
             (_, true) => json!({"answers": []}),

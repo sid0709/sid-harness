@@ -108,6 +108,23 @@ fn cut(text: &str, max: usize) -> String {
     format!("{}\n(the rest of the document did not fit)", &text[..end])
 }
 
+/// How much of one answer of a tool is kept past a fold, and of all of them.
+const RETURNED_CHARS: usize = 1_500;
+const ALL_RETURNED_BYTES: usize = 9_000;
+
+/// Keeps what the tools returned in the turns that go: each once, clipped, and the oldest go first when there is too much of it.
+pub(super) fn keep_returned(kept: &mut Vec<String>, returned: Vec<String>) {
+    for answer in returned {
+        let answer = crate::model::clip_text(answer.trim(), RETURNED_CHARS);
+        kept.retain(|known| *known != answer);
+        kept.push(answer);
+    }
+    let mut all: usize = kept.iter().map(String::len).sum();
+    while all > ALL_RETURNED_BYTES && kept.len() > 1 {
+        all -= kept.remove(0).len();
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

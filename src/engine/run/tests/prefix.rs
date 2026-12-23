@@ -79,12 +79,17 @@ fn config() -> Config {
 
 /// A run that is shown `steps` pages of the form, with `between` done before each. Every call it made.
 fn calls(config: Config, task: Task, steps: u32, between: impl Fn(&Agent, &str, u32)) -> Vec<Call> {
+    calls_of(config, task, steps, between, page)
+}
+
+/// The same, with what the run is shown at each step.
+fn calls_of(config: Config, task: Task, steps: u32, between: impl Fn(&Agent, &str, u32), shown: impl Fn(u32) -> Observation) -> Vec<Call> {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let agent = Agent::new(config, Box::new(Filling(calls.clone())));
     let id = agent.start(task, Profile::default());
     for n in 1..=steps {
         between(&agent, &id, n);
-        agent.step(&id, page(n)).unwrap();
+        agent.step(&id, shown(n)).unwrap();
     }
     drop(agent);
     Arc::into_inner(calls).unwrap().into_inner().unwrap()
@@ -119,6 +124,29 @@ fn a_step_leaves_every_byte_before_the_last_look_as_it_was() {
         assert!(same[n] >= pair[0].before_the_look(), "call {}: {} of {}", n + 2, same[n], pair[0].before_the_look());
         // A provider that caches only where it is told to finds the place the call before marked.
         assert_eq!(pair[0].marked().last(), pair[1].marked().iter().rev().nth(1), "call {}", n + 2);
+    }
+}
+
+/// While a run works with something else and its page stays as it was, the page is sent once and pointed to after that: what is new in
+/// each call is a small part of the page's own size. The page that comes after is sent whole again.
+#[test]
+fn a_page_that_stays_as_it_was_is_sent_once() {
+    let stays = |n: u32| if n < 3 { n } else if n < 9 { 3 } else { n };
+    let calls = calls_of(config(), task(), 10, |_, _, _| {}, |n| Observation { results: page(n).results, ..page(stays(n)) });
+    let map = "Question 7 of page 3, answered in a word or two";
+    for (at, call) in calls.iter().enumerate() {
+        let n = at + 1;
+        let (last, before) = call.0.split_last().unwrap();
+        let held = before.iter().filter(|(text, _)| text.contains(map)).count();
+        assert_eq!((held, last.0.contains(map)), (usize::from((4..9).contains(&n)), n == 3), "call {n}");
+        assert_eq!(last.0.contains("has not changed since step 3"), (4..9).contains(&n), "call {n}");
+    }
+    let same = told(&calls);
+    let page_bytes = calls[2].0.last().unwrap().0.len();
+    // The call after the page came reads it back already, and those after it all but what the last step added.
+    for n in 4..9 {
+        let new = calls[n - 1].bytes().len() - same[n - 2];
+        assert!(new * 2 < page_bytes, "call {n}: {new} new bytes, the page has {page_bytes}");
     }
 }
 

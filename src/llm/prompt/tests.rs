@@ -118,7 +118,9 @@ fn the_prompt_follows_the_task_and_the_template_blocks_follow_their_keys() {
     let prompt = system_prompt(&task, &Profile::default(), &Config::default(), true);
     assert!(prompt.contains("# The map") && prompt.contains("\"target\"") && prompt.contains("[12] checked"), "{prompt}");
     assert!(!prompt.contains("# Seeing the whole page") && !prompt.contains("{{"), "{prompt}");
-    let text = observation_text(1, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "VIEW y=0..600 of 600\nbutton[1] \"Go\"", read: "" }), "");
+    let text = observation_text(1, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "VIEW y=0..600 of 600\nbutton[1] \"Go\"", read: "", stands: None }), "");
+    let again = observation_text(3, 150, &Observation::default(), &[], &[], &[], "", 0, Some(MapText { view: "button[1] \"Go\"", read: "PAGES READ", stands: Some(1) }), "");
+    assert!(again.contains("has not changed since step 1") && again.contains("PAGES READ") && !again.contains("button[1]"), "{again}");
     assert!(text.contains("The map of the page") && text.contains("button[1] \"Go\"") && !text.contains("Screenshot:"), "{text}");
 }
 
@@ -306,7 +308,7 @@ fn a_vault_is_not_a_person_who_gave_no_details() {
 fn the_history_keeps_a_step_without_its_map_and_its_table_of_filled_fields() {
     let obs = Observation { title: "Apply".into(), url: "https://jobs.test/apply".into(), viewport: Viewport { width: 800, height: 600, ..Default::default() }, ..Default::default() };
     let view = format!("VIEW y=0..600 of 600\ntextbox[3] \"First name\"\n{}", "text line of a long page\n".repeat(60));
-    let map = MapText { view: &view, read: "PAGES READ OUT OF SIGHT:\n== Other (https://jobs.test/other)\n\"Salary 85000\"" };
+    let map = MapText { view: &view, read: "PAGES READ OUT OF SIGHT:\n== Other (https://jobs.test/other)\n\"Salary 85000\"", stands: None };
     let ledger = "Filled in so far:\n- First name: Jane\n";
     let results = vec![ActionResult { id: "s1a1".into(), ok: true, ..Default::default() }];
     let whole = observation_text(2, 150, &obs, &results, &["a note".to_string()], &["use my work email".to_string()], "first name done", 0, Some(map), ledger);
