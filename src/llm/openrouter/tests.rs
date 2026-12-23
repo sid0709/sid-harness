@@ -85,11 +85,11 @@ fn the_openai_body_drops_what_only_openrouter_takes() {
 
 #[test]
 fn a_good_response_reads_content_and_usage() {
-    let payload = r#"{"model":"openai/gpt-x","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],
+    let payload = r#"{"model":"openai/gpt-x","provider":"Azure","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],
         "usage":{"prompt_tokens":1200,"completion_tokens":40,"cost":0.004,"prompt_tokens_details":{"cached_tokens":1000}}}"#;
     let got = parse_response(200, payload).unwrap();
     assert_eq!(got.content, "{}");
-    assert_eq!(got.finish_reason, "stop");
+    assert_eq!((got.finish_reason.as_str(), got.provider.as_str()), ("stop", "Azure"));
     assert_eq!(got.usage.input_tokens, 1200);
     assert_eq!(got.usage.cached_tokens, 1000);
     assert_eq!(got.usage.cost, 0.004);
@@ -230,7 +230,7 @@ fn a_streamed_answer_is_handed_over_as_it_grows_and_read_like_a_whole_one() {
         "",
         Box::new(Chunks(vec![
             ": OPENROUTER PROCESSING",
-            r#"data: {"model":"perplexity/sonar","choices":[{"delta":{"role":"assistant","content":"{\"fo"}}]}"#,
+            r#"data: {"model":"perplexity/sonar","provider":"Perplexity","choices":[{"delta":{"role":"assistant","content":"{\"fo"}}]}"#,
             "",
             r#"data: {"choices":[{"delta":{"role":"assistant","content":"","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.com/a","title":"A"}}]}}]}"#,
             r#"data: {"choices":[{"delta":{"content":"und\":true}"}}]}"#,
@@ -243,7 +243,7 @@ fn a_streamed_answer_is_handed_over_as_it_grows_and_read_like_a_whole_one() {
     let got = client.complete_streaming(ModelRequest { schema: Value::Null, ..Default::default() }, &mut |text| seen.push(text.to_string())).unwrap();
     assert_eq!(seen, ["{\"fo", "{\"found\":true}"]);
     assert_eq!(got.content, "{\"found\":true}");
-    assert_eq!((got.model.as_str(), got.finish_reason.as_str()), ("perplexity/sonar", "stop"));
+    assert_eq!((got.model.as_str(), got.provider.as_str(), got.finish_reason.as_str()), ("perplexity/sonar", "Perplexity", "stop"));
     assert_eq!((got.usage.output_tokens, got.usage.cost), (188, 0.0052));
     assert_eq!(got.citations.iter().map(|hit| hit.url.as_str()).collect::<Vec<_>>(), ["https://example.com/a"]);
 }

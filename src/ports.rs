@@ -147,6 +147,10 @@ pub struct ModelResponse {
     pub content: String,
     /// The model that answered, as the provider names it.
     pub model: String,
+    /// Who ran the model for the answer, where one service stands before many who do (OpenRouter's `provider`): the prices, what is read
+    /// back from a cache and what is counted differ between them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
     /// Why the model stopped (`stop`, `length`, ...), as the provider names it.
     pub finish_reason: String,
     pub usage: Usage,

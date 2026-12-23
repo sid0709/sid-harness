@@ -377,6 +377,7 @@ fn error_reason(error: Option<&Value>) -> String {
 struct Streamed {
     content: String,
     model: String,
+    provider: String,
     finish_reason: String,
     annotations: Vec<Value>,
     /// The chunk that carried the usage, in the shape `read_usage` reads.
@@ -399,6 +400,9 @@ impl Streamed {
         }
         if let Some(model) = chunk.get("model").and_then(Value::as_str) {
             self.model = model.to_string();
+        }
+        if let Some(provider) = chunk.get("provider").and_then(Value::as_str) {
+            self.provider = provider.to_string();
         }
         if chunk.get("usage").is_some_and(|usage| !usage.is_null()) {
             self.usage = chunk.clone();
@@ -435,6 +439,7 @@ impl Streamed {
             usage: read_usage(&self.usage),
             content: self.content,
             model: self.model,
+            provider: self.provider,
             finish_reason: self.finish_reason,
             ..Default::default()
         })

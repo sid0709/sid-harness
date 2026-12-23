@@ -140,6 +140,7 @@ pub fn parse_response(status: u16, payload: &str) -> Result<ModelResponse, Error
     Ok(ModelResponse {
         content,
         model: decoded.get("model").and_then(Value::as_str).unwrap_or("").to_string(),
+        provider: decoded.get("provider").and_then(Value::as_str).unwrap_or("").to_string(),
         finish_reason: choice.and_then(|c| c.get("finish_reason")).and_then(Value::as_str).unwrap_or("").to_string(),
         usage,
         citations: citations(choice.and_then(|c| c.get("message"))),
