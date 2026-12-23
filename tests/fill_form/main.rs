@@ -24,6 +24,7 @@ mod chromium;
 mod given;
 mod run;
 mod told;
+mod values;
 mod whole;
 
 use chromium::Chromium;

@@ -3,8 +3,8 @@
 // `stands(el, result)` whether the control still shows what was chosen.
 //
 // The words are the option's own, whole and in any case, or "Category > Item" for a list in groups, or one whose rows open others.
-// Words that only begin or hold an option's are taken for it where one option alone fits them and all of the list was seen, and what
-// was chosen is told. Answers `{holds, was, picked, shown, offers, unsure}`, with `near` when the option's words are not the ones asked
+// Words that an option holds, or that begin with an option's, are taken for it where one option alone fits them and all of the list was
+// seen, and what was chosen is told. Answers `{holds, was, picked, shown, offers, unsure}`, with `near` when the option's words are not the ones asked
 // for, or `{why}`: with `late` where the list has no options yet, with `other` where it has others. The box of a group that the words
 // name is the caller's to set (`inGroup`).
 ({active, clean, editable, enter, fire, label, leave, press, tag}) => {
@@ -24,10 +24,11 @@
     const meant = (names, wanted, {codes = [], loose = false} = {}) => {
         const plain = clean(wanted).toLowerCase(), asked = words(wanted);
         const exact = [[names, name => clean(name).toLowerCase() === plain], [names, name => !!asked && words(name) === asked], [codes, code => clean(code).toLowerCase() === plain]];
+        // An option that holds the words is meant by them. One whose words only begin them may be another answer ("No" for "No
+        // preference"), unless they are several, or a sign parts them from the rest ("No, never").
         const near = asked ? [
-            [names, name => ` ${words(name)} `.startsWith(` ${asked} `)],
             [names, name => ` ${words(name)} `.includes(` ${asked} `)],
-            [names, name => !!words(name) && ` ${asked} `.startsWith(` ${words(name)} `)],
+            [names, name => !!words(name) && ` ${asked} `.startsWith(` ${words(name)} `) && (words(name).includes(" ") || /^[\p{L}\p{N}]+\s*[^\p{L}\p{N}\s]/u.test(plain))],
         ] : [];
         for (const [list, fits] of loose ? [...exact, ...near] : exact) {
             const found = list.flatMap((one, at) => fits(one) ? [at] : []);

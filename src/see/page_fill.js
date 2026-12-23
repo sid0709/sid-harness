@@ -95,8 +95,11 @@
         };
         const written = text.trim(), clock = written.match(/^(\d{1,2})(?::(\d\d))?\s*([ap])\.?m\.?$/i);
         if (el.type === "time" && clock) return probe(`${two(clock[1] % 12 + (/p/i.test(clock[3]) ? 12 : 0))}:${clock[2] || "00"}`);
-        const plain = probe(written.replace(/^(\d{4}-\d\d-\d\d) (?=\d)/, "$1T"));
+        const plain = probe(written.replace(/^(\d{4}-\d\d-\d\d) (?=\d)/, "$1T").replace(/^(?=\d:)/, "0"));
         if (plain || !["date", "month"].includes(el.type)) return plain;
+        // The day is the one that is written, whatever zone the clock behind it is of.
+        const stamp = written.match(/^(\d{4}-\d\d)(-\d\d)[T ]\d/);
+        if (stamp) return probe(el.type === "month" ? stamp[1] : stamp[1] + stamp[2]);
         const yearFirst = written.match(/^(\d{4})[./-](\d{1,2})(?:[./-](\d{1,2}))?$/);
         const parts = written.match(/^(?:(\d{1,2})[./-])?(\d{1,2})[./-](\d{4})$/);
         let day, month, year;
@@ -113,10 +116,21 @@
         }
         return probe(el.type === "month" ? `${year}-${two(month)}` : `${year}-${two(month)}-${two(day)}`);
     };
+    // Whether a date is written without its day: a date control gets the first of the month then, which is told.
+    const dayless = text => (text.match(/\d+/g) || []).length < (/\p{L}/u.test(text) ? 2 : 3);
     const digits = text => text.replace(/\D/g, "");
-    const number = text => /\d/.test(text) ? Number(isNaN(text) ? text.replace(/[\s,_']/g, "") : text) : NaN;
+    // A number from the ways one is written: what stands between its thousands is no part of it, and a comma before what is less than
+    // one is its point.
+    const number = text => {
+        const written = text.trim();
+        if (!isNaN(written)) return /\d/.test(written) ? Number(written) : NaN;
+        const [, whole, mark, point, part = ""] = written.match(/^([+-]?(?:\d{1,3}(?:([,. '’_\u00A0\u202F])\d{3})(?:\2\d{3})*|\d+))(?:([.,])(\d+))?$/) || [];
+        return whole && mark !== point ? Number(`${whole.replace(/[^\d+-]/g, "")}.${part}`) : NaN;
+    };
     const core = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
     const PHONE = /^(?:\d+|[\d\s()+.-]{7,})$/;
+    // Whether a sum has its cents: the same digits with the point elsewhere, or with none, are another sum.
+    const cents = text => /^[^.]*\.\d{1,2}$|^[^,]*,\d{1,2}$/.test(text);
     const read = el => el.isContentEditable ? clean(el.innerText) : String(el.value ?? "");
     const has = (el, text) => {
         const value = read(el).trim();
@@ -124,7 +138,7 @@
         if (value === asked) return true;
         if (["number", "range"].includes(el.type)) return value !== "" && Number(value) === number(asked);
         // A telephone number, or a sum, is the same one however its digits are set apart.
-        return PHONE.test(asked) && core(value) === digits(asked);
+        return PHONE.test(asked) && core(value) === digits(asked) && cents(value) === cents(asked);
     };
     const typed = async (el, written, anew) => {
         const kind = tag(el) === "input" ? el.type : "";
@@ -212,7 +226,10 @@
         const anew = !!entry.anew || !!marked(entry);
         if (entry.kind === "set") return setTo(el, entry.on, () => find(entry), anew);
         // What a control named by its words alone turned out to be says how it takes its value.
-        if (entry.kind === "type" && !lists(el) || editable(el) && searches(el)) return typed(el, entry.text, anew);
+        if (entry.kind === "type" && !lists(el) || editable(el) && searches(el)) {
+            const result = await typed(el, entry.text, anew);
+            return result.holds && el.type === "date" && entry.text && dayless(entry.text) ? {...result, shows: read(el)} : result;
+        }
         if (isGroup(el)) {
             const {box: member, picked, near, ...none} = inGroup(el, entry.text);
             return member ? {...await setTo(member, true, () => inGroup(find(entry) || el, entry.text).box, anew), picked, near} : none;
