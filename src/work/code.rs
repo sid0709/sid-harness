@@ -37,6 +37,7 @@ pub fn tool(runs: &str) -> Tool {
         "run a program you write, where code is surer or quicker than you: figures over many rows, many files at once, making, merging, converting or changing documents and tables, charts, checking what was made. Pages are worked with actions, not with this. \
          Arguments: \"code\", the whole program, or \"file\", a program among the files of this chat; or \"old\" and \"new\", to run the last one again with new in the place of old. \"seconds\": how long it may take ({SECONDS} when left out).\n\
          \x20 It starts in the folder with the files of this chat: open them by name, and save there what is to last, for each call is a new process. Print what you want to know. \
+         A document to hand over (PDF, Word) is made soonest and surest by saving it as .html and having the files tool convert that, in the same answer: it is laid out as a page is, and read back. \
          It has no network, no other folder and no other program, and nothing can be installed. Only files made in this chat are changed by it: of any other your version is kept beside it. \
          A fact is quoted from the page or the file it came from, not from what you had printed.\n\
          \x20 It is {runs}."

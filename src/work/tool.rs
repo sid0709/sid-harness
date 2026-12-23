@@ -197,7 +197,21 @@ impl Files<'_> {
             Some(old) => self.workspace.write(&old.name, format!("{}{words}", self.kept_words(&old)?).as_bytes(), Origin::Made, &note)?,
             None => self.workspace.write(&name, words.as_bytes(), Origin::Made, &note)?,
         };
-        Ok(format!("Written: {}.", file.line()))
+        Ok(format!("Written: {}.{}", file.line(), self.out_of_place(&file)))
+    }
+
+    /// What is wrong with the rows of a table that was just written: a value with a comma in it that is in no quotes makes two of itself
+    /// and moves the ones after it. A run mended the document it made from such a table four times, and not the table (2026-12-23).
+    fn out_of_place(&self, file: &WorkFile) -> String {
+        if !matches!(kind::extension(&file.name).as_str(), "csv" | "tsv") {
+            return String::new();
+        }
+        let rows = self.workspace.rows(file).unwrap_or_default();
+        let columns = rows.first().map_or(0, Vec::len);
+        let wrong: Vec<String> = rows.iter().enumerate().filter(|(_, row)| columns > 1 && row.len() != columns && !(row.len() == 1 && row[0].is_empty())).map(|(at, row)| format!("row {} has {} values", at + 1, row.len())).collect();
+        let Some(first) = wrong.first() else { return String::new() };
+        let more = if wrong.len() > 1 { format!(" ({} rows in all)", wrong.len()) } else { String::new() };
+        format!("\nBut its rows do not fit its {columns} columns: {first}{more}. A value with a comma in it stands in double quotes: \"Seoul, Korea\". Mend the table before anything is made from it.")
     }
 
     /// What a file holds that is kept as words. A document or a picture written over with words would be neither.
@@ -222,7 +236,7 @@ impl Files<'_> {
             return Err(format!("{old:?} stands in {} {places} times: give more of the words around the one you mean, or every: true.", file.name));
         }
         let file = self.workspace.write(&file.name, words.replace(&old, &new).as_bytes(), Origin::Made, "")?;
-        Ok(format!("Changed in {places} place{}: {}.", if places == 1 { "" } else { "s" }, file.line()))
+        Ok(format!("Changed in {places} place{}: {}.", if places == 1 { "" } else { "s" }, file.line()) + &self.out_of_place(&file))
     }
 
     fn convert(&self, arguments: &Value) -> Result<String, String> {

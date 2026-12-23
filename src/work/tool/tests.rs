@@ -96,6 +96,21 @@ impl Bench {
     }
 }
 
+/// A value with a comma in it and no quotes moves all that comes after it by a column: said when it is written, and not found in what was
+/// made of it.
+#[test]
+fn a_table_whose_rows_do_not_fit_its_columns_is_said_to_be_one() {
+    let bench = Bench::new();
+    let write = |name: &str, text: &str| bench.call(json!({"do": "write", "file": name, "text": text}));
+    let said = write("towers.csv", "tower,city,height\nHarbour,Seoul, Korea,310\nGarden,Oslo,290\nRiver,Rome, Italy,280\n");
+    assert!(said.starts_with("Written: towers.csv") && said.contains("rows do not fit its 3 columns: row 2 has 4 values (2 rows in all)"), "{said}");
+    let mended = bench.call(json!({"do": "change", "file": "towers.csv", "old": "Seoul, Korea", "new": "\"Seoul, Korea\""}));
+    assert!(mended.contains("Changed in 1 place") && mended.contains("row 4 has 4 values."), "{mended}");
+    for (name, text) in [("a.csv", "tower,city\nHarbour,\"Seoul, Korea\"\n\nGarden,Oslo\n"), ("b.tsv", "tower\tcity\nHarbour\tSeoul, Korea\n"), ("c.csv", "one column\nof, words\n"), ("d.md", "a,b\nc,d,e\n"), ("e.csv", "")] {
+        assert!(!write(name, text).contains("do not fit"), "{name}");
+    }
+}
+
 #[test]
 fn a_document_is_written_corrected_converted_and_read_back() {
     let bench = Bench::new();
