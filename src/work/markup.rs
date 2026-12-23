@@ -18,16 +18,38 @@ pub(crate) struct Pieces<'a> {
     rest: &'a str,
     /// The words of these elements are left out.
     unread: &'static [&'static str],
+    /// The words come as they are written, their escaped signs with them.
+    as_written: bool,
 }
 
 /// The pieces of an XML document, in order.
 pub(crate) fn xml(text: &str) -> Pieces<'_> {
-    Pieces { rest: text, unread: &[] }
+    Pieces { rest: text, unread: &[], as_written: false }
 }
 
 /// The pieces of a page's HTML, in order, without its scripts and styles.
 pub(crate) fn html(text: &str) -> Pieces<'_> {
-    Pieces { rest: text, unread: UNREAD }
+    Pieces { rest: text, unread: UNREAD, as_written: false }
+}
+
+/// The pieces of a page's HTML with its style sheets among them, for whoever looks at how the page is laid out. Its words
+/// come as they are written: a space that no line breaks at is told from one that it may.
+pub(crate) fn whole(text: &str) -> Pieces<'_> {
+    Pieces { rest: text, unread: &["script", "template", "noscript"], as_written: true }
+}
+
+impl<'a> Pieces<'a> {
+    /// What stands from here to the end of the element `name`, as it is written. The pieces go on after it.
+    pub(crate) fn inside(&mut self, name: &str) -> &'a str {
+        let from = self.rest;
+        self.rest = after_close(from, name);
+        let inside = &from[..from.len() - self.rest.len()];
+        inside.rfind("</").map_or(inside, |at| &inside[..at])
+    }
+
+    fn words(&self, words: &'a str) -> Piece<'a> {
+        Piece::Words(if self.as_written { Cow::Borrowed(words) } else { decode(words) })
+    }
 }
 
 impl<'a> Iterator for Pieces<'a> {
@@ -40,12 +62,12 @@ impl<'a> Iterator for Pieces<'a> {
             }
             let Some(at) = self.rest.find('<') else {
                 let words = std::mem::take(&mut self.rest);
-                return Some(Piece::Words(decode(words)));
+                return Some(self.words(words));
             };
             if at > 0 {
                 let (words, rest) = self.rest.split_at(at);
                 self.rest = rest;
-                return Some(Piece::Words(decode(words)));
+                return Some(self.words(words));
             }
             if let Some(after) = self.rest.strip_prefix("<!--") {
                 self.rest = after.split_once("-->").map_or("", |(_, rest)| rest);
@@ -196,7 +218,19 @@ const LINES: &[&str] = &[
 /// The words of a page's HTML as a person reads them down the page: a line a block, headings marked with `#`, items of a
 /// list with `-`, and the cells of a row apart.
 pub fn words_of_html(text: &str) -> String {
+    down(text, false)
+}
+
+/// The words of a document that was opened as a page, with the addresses its links lead to: nobody can point at them here, and
+/// a document has few.
+pub fn words_of_document(text: &str) -> String {
+    down(text, true)
+}
+
+fn down(text: &str, with_links: bool) -> String {
     let mut out = String::new();
+    // The links that are open: where each leads, and where its words begin.
+    let mut leads: Vec<(Option<String>, usize)> = Vec::new();
     let mut kept = 0;
     for piece in html(text) {
         match piece {
@@ -218,6 +252,10 @@ pub fn words_of_html(text: &str) -> String {
             Piece::Open { name, attributes, .. } => {
                 let name = name.to_ascii_lowercase();
                 match name.as_str() {
+                    "a" if with_links => {
+                        let address = attribute(attributes, "href").filter(|to| ["http:", "https:", "mailto:", "tel:"].iter().any(|start| to.starts_with(start)));
+                        leads.push((address.map(Cow::into_owned), out.len()));
+                    }
                     "br" | "hr" => new_line(&mut out),
                     "td" | "th" if !out.ends_with('\n') && !out.is_empty() => out.push_str(" | "),
                     "img" => {
@@ -245,6 +283,9 @@ pub fn words_of_html(text: &str) -> String {
                 if name == "pre" {
                     kept -= 1i32.min(kept);
                 }
+                if let Some((Some(address), from)) = (name == "a").then(|| leads.pop()).flatten() {
+                    tell_address(&mut out, from, &address);
+                }
                 if LINES.contains(&name.as_str()) {
                     new_line(&mut out);
                 }
@@ -252,6 +293,27 @@ pub fn words_of_html(text: &str) -> String {
         }
     }
     tidy(&out)
+}
+
+/// Says where a link leads behind its words, which begin at `from`, unless they are the address.
+pub(crate) fn tell_address(out: &mut String, from: usize, address: &str) {
+    let said = out.get(from..).unwrap_or("").trim();
+    if said.is_empty() || is_same_address(said, address) {
+        return;
+    }
+    let end = out.trim_end_matches(' ').len();
+    out.insert_str(end, &format!(" ({address})"));
+}
+
+/// Whether words say an address themselves, as people write one: `www.example.com` for `https://example.com/`.
+pub fn is_same_address(words: &str, address: &str) -> bool {
+    let bare = |text: &str| {
+        let text = text.trim().to_lowercase();
+        let text = ["https://", "http://", "mailto:", "tel:"].iter().find_map(|start| text.strip_prefix(start)).unwrap_or(&text).to_owned();
+        text.trim_start_matches("www.").trim_end_matches('/').chars().filter(|sign| !sign.is_whitespace()).collect::<String>()
+    };
+    let (words, address) = (bare(words), bare(address));
+    words == address || !address.is_empty() && words.contains(&address)
 }
 
 /// Begins a new line, when one is not begun already.
