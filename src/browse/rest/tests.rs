@@ -55,6 +55,9 @@ fn what_a_page_asks_for_by_itself_says_nothing_of_the_touch() {
     assert_eq!(net(Some(&polls[..2]), Some(ago(200)), alone), Net::Quiet, "nor is twice in three seconds");
     let channels: Vec<Asked> = polls.iter().map(|one| Asked { stays: true, ..*one }).collect();
     assert_eq!(net(Some(&channels), Some(ago(200)), alone), Net::Quiet, "a channel is opened again and again by many");
+    // Only what it asked for between the look and the touch is its own doing: not what the look or the touch brought.
+    let brought = [asked(150, Some(110)), asked(140, Some(100)), asked(3400, Some(3300)), asked(3300, Some(3200)), asked(1000, Some(900))];
+    assert_eq!(net(Some(&brought), Some(ago(200)), Some((ago(1500), ago(200)))), Net::Quiet);
 }
 
 /// A page that answers from a list, the last of it for good, and writes down what it was asked.
@@ -136,6 +139,14 @@ fn still() -> Result<Value, &'static str> {
 fn touched(ms: u64) -> Before {
     let at = Instant::now().checked_sub(ago(ms)).unwrap();
     Before { touched: Some(Touched { first: at, last: at, typed: false, seen: false }), looked: at.checked_sub(ago(3000)), new: false }
+}
+
+#[test]
+fn the_time_nobody_did_anything_in_ends_with_the_first_look_after_a_touch() {
+    let mut before = touched(50);
+    assert!(before.alone().is_some());
+    before.touched.as_mut().unwrap().seen = true;
+    assert!(before.alone().is_none(), "what was seen since is what the touch brought");
 }
 
 /// What a wait came to, what the page was asked, and whether the person was told that it takes a while.
@@ -228,6 +239,25 @@ fn a_page_that_stands_still_while_it_loads_is_not_waited_for_to_the_end() {
     assert_eq!((rest.unwrap().known, asks.len()), (false, 1));
 }
 
+/// What is still open is let be only on a page that loads, is whole and has stood for long: one that was touched is waited for.
+#[test]
+fn what_a_page_still_asks_for_is_let_be_only_while_it_loads() {
+    let open = || vec![Some(vec![asked(10, None)]), Some(vec![asked(10, None)]), Some(vec![asked(10, None)]), Some(Vec::new())];
+    let says = |loading: bool, quiet: u64| Ok(json!({"still": true, "loading": loading, "quiet": quiet}));
+    let new = Before { new: true, ..Before::default() };
+    let asks = |says: Vec<Result<Value, &'static str>>, before: &Before| {
+        let (rest, asks, _) = waited(&Scripted::new(says, open()), before);
+        (rest.unwrap().known, asks.len())
+    };
+    assert_eq!(asks(vec![says(false, 850)], &new), (false, 1), "it shows what it has");
+    assert_eq!(asks(vec![says(false, 700)], &new), (true, 3), "not for long enough yet");
+    assert_eq!(asks(vec![says(false, 850)], &touched(50)), (true, 3), "an answer to the touch is still to come");
+    // One that turns out to load is given a loading page's time, and is not known to be at rest while a part of it is missing.
+    assert_eq!(asks(vec![says(true, 850), says(false, 850)], &touched(50)), (false, 2));
+    let (rest, asked, _) = waited(&Scripted::new(vec![says(true, 850)], vec![Some(Vec::new())]), &touched(50));
+    assert_eq!((rest.unwrap().known, asked.len()), (false, 1));
+}
+
 #[test]
 fn a_page_that_goes_away_or_cannot_say_is_no_wait() {
     let page = Scripted::new(vec![Err("Execution context was destroyed.")], vec![Some(Vec::new())]);
@@ -243,4 +273,10 @@ fn a_page_on_its_way_elsewhere_is_not_asked_and_the_person_is_told_when_it_takes
     let (rest, asks, told) = waited(&page, &touched(0));
     assert_eq!(rest.unwrap_err(), "gone", "it is asked once its time is over");
     assert!(began.elapsed() >= MOST_LOADING && asks.len() == 1 && told);
+    // Once it is answered the page is asked at once.
+    let next = Asked { leaves: true, ..asked(10, None) };
+    let page = Scripted::new(vec![still()], vec![Some(vec![next]), Some(vec![next]), Some(Vec::new())]);
+    let began = Instant::now();
+    let (rest, asks, told) = waited(&page, &touched(0));
+    assert!(rest.unwrap().known && asks.len() == 1 && !told && (AGAIN * 2..MOST).contains(&began.elapsed()), "{:?}", began.elapsed());
 }
