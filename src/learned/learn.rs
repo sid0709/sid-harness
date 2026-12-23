@@ -1,11 +1,11 @@
 //! What a finished run could keep for the next one: answers the person typed or the model wrote
-//! on an application that another application will ask again.
+//! on a form that another form will ask again.
 //!
 //! The shape follows the memory pipeline of OpenAI Codex (`THIRD_PARTY.md`): after a session,
 //! extract what is worth keeping, redact what must not be kept, and rank by use. Here the
 //! extraction is the table of what the run filled in (`ledger.rs`): a free-text answer is a
-//! candidate; a model is asked which of them would serve on another application, and to title them
-//! (a motivation written for one company does not). Nothing is stored here, and nothing is stored
+//! candidate; a model is asked which of them would serve on another form, and to title them
+//! (one written for whom that form was for does not). Nothing is stored here, and nothing is stored
 //! without the person: the runner hands the proposals to the app, which keeps what the person
 //! approves. Ranking by use is the runner's, from the answers the run recalled
 //! (`Report::recalled`).
@@ -162,11 +162,11 @@ struct Kept {
     title: String,
 }
 
-const CURATE_PROMPT: &str = "A helper filled in a job application for a person. These are free-text answers it typed, numbered. Choose the ones the person would want to reuse as they stand on other applications: answers about themselves, their way of working, their motivations in general. Leave out an answer that names this company, this job or this page's details, one that only repeats a fact (a name, an address), and one that is not an answer at all. Give each one you keep a short title that says which question it answers, without the company's name. Answer with one JSON object: {\"keep\": [{\"index\": <the number>, \"title\": \"<the title>\"}]}, empty when none is worth keeping.";
+const CURATE_PROMPT: &str = "A helper filled in a form for a person. These are the free-text answers it typed, numbered. Choose the ones they would want to reuse as they stand on other forms: answers about themselves, their way of working, what moves them in general. Leave out an answer that names whom this form was for or a detail of its page, one that only repeats a fact (a name, an address), and one that is not an answer at all. Give each one you keep a short title that says which question it answers, naming nobody. Answer with one JSON object: {\"keep\": [{\"index\": <the number>, \"title\": \"<the title>\"}]}, empty when none is worth keeping.";
 
 impl Agent {
     /// The answers this run typed that the person may want to keep, for them to approve. A model
-    /// picks the ones that would serve on another application and titles them; when it cannot,
+    /// picks the ones that would serve on another form and titles them; when it cannot,
     /// all the candidates go to the person, who picks.
     pub fn proposals(&self, id: &str) -> Vec<Proposal> {
         let Some(session) = self.session(id) else { return Vec::new() };

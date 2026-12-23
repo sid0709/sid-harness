@@ -130,6 +130,35 @@ fn no_skill_site_in_the_agents_logic() {
     assert!(found.is_empty(), "a skill's site is named in the agent's logic: keep it in the skill's declaration\n{}", found.join("\n"));
 }
 
+/// What a run is told of every page names no service: a rule that holds for one is written in that one's skill, where only a run that uses
+/// it reads it. The instruction had come to name four of them, with the names of their functions.
+#[test]
+fn no_service_is_named_in_what_every_run_is_told() {
+    fn texts(folder: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for path in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if path.is_dir() {
+                texts(&path, out);
+            } else if path.extension().is_some_and(|end| end == "md") {
+                out.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap_or_default().to_lowercase()));
+            }
+        }
+    }
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut told = Vec::new();
+    texts(&source.join("llm/prompts"), &mut told);
+    texts(&source.join("start/prompts"), &mut told);
+    assert!(told.len() > 20, "the instructions were not found");
+    let mut names: Vec<String> = SKILLS.iter().flat_map(|skill| skill.name.split('-').chain([skill.name])).map(str::to_lowercase).collect();
+    // Words of the skills' names that are words of any page too.
+    names.retain(|name| name.len() > 2 && !["search", "image", "accounts", "people", "drive", "docs", "sheets", "slides", "calendar"].contains(&name.as_str()));
+    names.sort();
+    names.dedup();
+    assert!(names.contains(&"gmail".to_string()) && names.contains(&"google".to_string()), "{names:?}");
+    let word = |text: &str, name: &str| text.split(|c: char| !c.is_alphanumeric()).any(|part| part == name);
+    let found: Vec<String> = told.iter().flat_map(|(path, text)| names.iter().filter(|name| word(text, name)).map(move |name| format!("{path} names {name}"))).collect();
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
 #[test]
 fn a_skill_stands_in_for_its_own_pages_by_host_and_path() {
     let gmail = by_name("gmail").unwrap();
