@@ -1,4 +1,5 @@
 mod fill;
+mod focus;
 mod join;
 mod place;
 
@@ -36,6 +37,15 @@ struct Embedding {
     dropdown: &'static str,
     keyboard: &'static str,
     busy: &'static str,
+    /// More frames of the page, listed before "F1", with what each says when it is measured.
+    beside: Vec<(&'static str, Result<Value, &'static str>)>,
+    /// Whether "F1" has the focus of the window, which it has not when the window is behind another; and the number of its focused control.
+    has_focus: bool,
+    focus_id: u32,
+    /// What the page answers when an option is to be chosen in it; null when the keyboard is in none of its own dropdowns.
+    chosen: Value,
+    /// Whether the page's map holds the element of a frame of another site at all.
+    embeds: bool,
 }
 
 impl Embedding {
@@ -54,6 +64,11 @@ impl Embedding {
             dropdown: "F1",
             keyboard: "F1",
             busy: "",
+            beside: Vec::new(),
+            has_focus: true,
+            focus_id: 2,
+            chosen: Value::Null,
+            embeds: true,
         };
         (page, asked)
     }
@@ -99,7 +114,13 @@ impl Page for Embedding {
     fn script(&self, _page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
         self.note(format!("page {operation} {args}"));
         Ok(match operation {
-            "snapshot" => page_map(),
+            "snapshot" => {
+                let mut map = page_map();
+                if !self.embeds {
+                    map["page"]["nodes"].as_array_mut().unwrap().remove(1);
+                }
+                map
+            }
             "measure" => json!({"url": "https://account.example/create", "editable": true, "secretField": false,
                 "focusBox": {"x": 100, "y": 200, "w": 500, "h": 400}, "sealedFocus": self.focus_in_frame}),
             "frame_box" => {
@@ -112,7 +133,7 @@ impl Page for Embedding {
             }
             "input" if args["type"] == "dropdown" => json!({"dropdown": self.dropdown == "page"}),
             "fill" => self.filled("page", &args),
-            "choose" => Value::Null,
+            "choose" => self.chosen.clone(),
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
             "rest" => {
                 std::thread::sleep(self.page_rest.1);
@@ -127,15 +148,16 @@ impl Page for Embedding {
     }
 
     fn frames(&self, _page: PageId) -> Result<Vec<ChildFrame>, PageError> {
-        Ok(if self.reads_frames && !self.gone.load(Ordering::SeqCst) {
-            vec![ChildFrame { id: "F1".into(), url: "https://signin.example/widget?app=1".into() }]
-        } else {
-            Vec::new()
-        })
+        let beside = self.beside.iter().map(|(id, _)| ChildFrame { id: (*id).into(), url: "https://ads.example/".into() });
+        let form = (self.reads_frames && !self.gone.load(Ordering::SeqCst)).then(|| ChildFrame { id: "F1".into(), url: "https://signin.example/widget?app=1".into() });
+        Ok(beside.chain(form).collect())
     }
 
     fn frame_script(&self, _page: PageId, frame: &str, operation: &str, args: Value) -> Result<Value, PageError> {
         self.note(format!("{frame} {operation} {args}"));
+        if let Some((_, measured)) = self.beside.iter().find(|(id, _)| *id == frame) {
+            return if operation == "measure" { measured.clone().map_err(PageError::new) } else { Ok(json!(frame)) };
+        }
         let (width, height) = self.frame_size;
         Ok(match operation {
             "snapshot" => json!({
@@ -150,8 +172,8 @@ impl Page for Embedding {
                 "required": [{"label": "First Name", "answered": false, "y": 30}],
                 "focus": {"tag": "select", "label": "Month", "options": ["January"], "x": 20, "y": 100, "w": 120, "h": 40}
             }),
-            "measure" => json!({"url": "https://signin.example/widget?app=1", "hasFocus": true, "editable": false,
-                "secretField": false, "focusId": 2, "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40},
+            "measure" => json!({"url": "https://signin.example/widget?app=1", "hasFocus": self.has_focus, "editable": false,
+                "secretField": false, "focusId": self.focus_id, "focusBox": {"x": 20, "y": 100, "w": 120, "h": 40},
                 "viewport": {"width": width, "height": height, "scrollX": 0, "scrollY": 0}}),
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
@@ -210,7 +232,9 @@ impl Page for Embedding {
         Ok(Value::Null)
     }
 
-    fn looked(&self) {}
+    fn looked(&self) {
+        self.note("looked".into());
+    }
 }
 
 fn ids(map: &Value) -> Vec<u64> {
@@ -349,6 +373,8 @@ fn a_file_control_in_the_frame_is_not_handed_to_the_page() {
     framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
     let ask = FileAsk::Control { node: 4, role: "button".into(), name: "Upload".into() };
     assert!(framed.files(ask).is_err());
+    let own = FileAsk::Control { node: 1, role: "button".into(), name: "Upload".into() };
+    assert_eq!(framed.files(own).unwrap(), Value::Null, "the page is asked for its own");
 }
 
 #[test]
