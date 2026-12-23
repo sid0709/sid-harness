@@ -118,3 +118,90 @@ impl ToolPort for Abilities<'_> {
         Ok(tool::Files { workspace: files, shop: &**shop, eyes }.call(&arguments))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{resource::ResourceKind, testing::{Folder, Replying}, work::{Origin, Offers}};
+
+    /// Tools that write, that are asked about, that change what the others read, and that cannot be called from here.
+    struct Strict;
+
+    impl ToolPort for Strict {
+        fn writes(&self, _: &Tool) -> bool {
+            true
+        }
+        fn changes(&self, _: &Tool, _: &Value) -> bool {
+            true
+        }
+        fn refusal(&self, _: &Tool, _: &Value) -> Option<String> {
+            Some("Not from this page.".into())
+        }
+        fn call(&self, tool: &Tool, _: Value) -> Result<String, String> {
+            Ok(format!("{} was called", tool.id))
+        }
+    }
+
+    fn bench(folder: &Folder, eyes: Option<Box<dyn Model + Send + Sync>>) -> Bench {
+        Bench { files: Workspace::open(folder.path()), shop: Arc::new(Nothing), eyes, stopped: Arc::default(), until: None, program: Mutex::default() }
+    }
+
+    #[test]
+    fn nobody_is_asked_about_the_run_s_own_tools_and_every_other_is_the_platform_s() {
+        let folder = Folder::new("abilities");
+        let bench = bench(&folder, None);
+        let tools = Abilities::new(&Strict, &bench);
+        let files = tool::tool(&Nothing, false);
+        let programs = code::tool("Python 3");
+        let other = Tool { id: "mail.send".into(), title: "Mail".into(), description: String::new(), kind: ResourceKind::App, reaches: Vec::new() };
+        let of = |tool: &Tool, arguments: Value| (tools.approved_read(tool), tools.writes(tool), tools.changes(tool, &arguments), tools.refusal(tool, &arguments).is_some());
+        assert_eq!(of(&files, json!({"do": "read", "file": "a.txt"})), (true, false, false, false), "what was read is as it was");
+        assert_eq!(of(&files, json!({"do": "write", "file": "a.txt", "text": "A"})), (true, false, true, false));
+        assert_eq!(of(&programs, json!({"code": "print(1)"})), (true, false, true, false));
+        assert_eq!(of(&other, json!({})), (false, true, true, true));
+        assert_eq!(tools.call(&other, json!({})), Ok("mail.send was called".into()));
+        assert!(tools.call(&files, json!({"do": "write", "file": "a.txt", "text": "A"})).is_ok());
+        assert_eq!(std::fs::read_to_string(bench.files.path("a.txt").unwrap()).unwrap(), "A");
+    }
+
+    #[test]
+    fn a_picture_is_looked_at_by_the_model_that_sees() {
+        let folder = Folder::new("abilities-eyes");
+        let (sees, _) = Replying::new("Two boats and a pier.");
+        let bench = bench(&folder, Some(sees));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(4, 4, image::Rgb([20, 90, 160])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        bench.files.write("harbour.png", &png.into_inner(), Origin::Given, "").unwrap();
+        let answer = Abilities::new(&Strict, &bench).call(&tool::tool(&Nothing, true), json!({"do": "ask", "file": "harbour.png", "question": "What is on it?"})).unwrap();
+        assert!(answer.contains("Two boats and a pier."), "{answer}");
+    }
+
+    #[test]
+    fn the_tool_that_runs_programs_is_offered_where_there_is_something_to_run_them_with() {
+        struct Runs;
+        impl Workshop for Runs {
+            fn offers(&self) -> Offers {
+                Offers { python: Some("Python 3".into()), ..Offers::default() }
+            }
+        }
+        let folder = Folder::new("abilities-catalog");
+        let mut bench = bench(&folder, None);
+        let ids = |bench: &Bench| bench.catalog().into_iter().map(|tool| tool.id).collect::<Vec<_>>();
+        assert_eq!(ids(&bench), [tool::TOOL_ID]);
+        bench.shop = Arc::new(Runs);
+        assert_eq!(ids(&bench), [tool::TOOL_ID, code::TOOL_ID]);
+    }
+
+    #[test]
+    fn files_are_told_with_the_words_they_came_with_or_alone() {
+        let folder = Folder::new("abilities-handed");
+        let files = Workspace::open(folder.path());
+        let given = [files.write("times.csv", b"9:10,Pier 2\n", Origin::Given, "").unwrap(), files.write("map.txt", b"The pier", Origin::Given, "").unwrap()];
+        assert_eq!(with_files("Plan the day", &[]), "Plan the day");
+        let told = "[Handed over with this request: times.csv (CSV table), map.txt (text)]";
+        assert_eq!(with_files("Plan the day", &given), format!("Plan the day\n\n{told}"));
+        assert_eq!(with_files(&crate::work::named(&given), &given), told, "their names alone are no words of the person's");
+    }
+}

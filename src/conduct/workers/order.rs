@@ -199,6 +199,7 @@ mod tests {
                 {"title": "North", "task": "Ask its other branch", "url": "north.example/branch?id=2"},
                 {"title": "", "task": "Call the east shop\nand write down who answered", "url": null},
                 {"title": "West", "url": "behind the station"},
+                {"title": "Post", "url": "ask@shop.example"},
                 "https://south.example/",
                 "Look in the old catalogue",
                 {}
@@ -215,6 +216,7 @@ mod tests {
                 ("North (2)", "Ask its other branch", Some("https://north.example/branch?id=2")),
                 ("Call the east shop", "Call the east shop\nand write down who answered", None),
                 ("West", "url: behind the station", None),
+                ("Post", "url: ask@shop.example", None),
                 ("https://south.example/", "https://south.example/", Some("https://south.example/")),
                 ("Look in the old catalogue", "Look in the old catalogue", None),
             ],

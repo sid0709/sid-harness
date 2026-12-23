@@ -153,8 +153,43 @@ fn a_stop_ends_every_part_and_the_run() {
         }
         None
     });
-    // The parts hear the stop as their browser does.
     let played = show.play();
     assert_eq!(played.answer, Err("Stopped.".to_owned()));
     assert_eq!(played.tabs.open.load(Ordering::SeqCst), 0, "no part is left at work");
+    assert!(played.pieces().iter().all(|piece| !piece.said.contains("tab was closed")), "nobody closed a tab: {:#?}", played.pieces());
+}
+
+#[test]
+fn what_the_person_gave_in_private_is_typed_by_the_browser_of_every_part() {
+    let given = || RunCommand::Private { id: "none".into(), key: "member_number".into(), label: "Member number".into(), value: "4711".into() };
+    let show = Show::new("side-private", carries(2), &[json!({"parts": parts(&["A", "B"])})], |_, _| done("Open."))
+        // They give it as the run begins, before there are parts.
+        .with_person(move |told| matches!(told, Told::Note { .. }).then(given));
+    let played = show.play();
+    let mut secrets = played.tabs.secrets.lock().unwrap().clone();
+    secrets.sort_unstable();
+    assert_eq!(secrets, [1, 2].map(|piece| (piece, "member_number".to_owned(), "4711".to_owned())));
+    assert!(played.parts.iter().all(|(_, told)| !told.contains("4711") && told.contains("Member number")), "and no model reads it");
+}
+
+#[test]
+fn a_key_a_part_types_counts_as_used() {
+    use crate::keys::{KeyAsk, KeyEntry, KeyKind, Keys};
+    let play = |part: &str, turn| match (part, turn) {
+        ("Ask Form.", 0) => json!({"status": "working", "message": "Typing the number.", "actions": [], "tool": null,
+            "tools": [{"id": "key-shop_card", "argumentsJson": "{\"part\":\"number\",\"element\":2}"}]})
+        .to_string(),
+        _ => done("Open."),
+    };
+    let mut show = Show::new("side-key", carries(2), &[json!({"parts": parts(&["Form", "B"])})], play);
+    let folder = show.runs.with_extension("vault");
+    std::fs::create_dir_all(&folder).unwrap();
+    let parts = KeyKind::Card.parts().iter().map(|part| part.to_string()).collect();
+    let card = KeyEntry { name: "shop_card".into(), label: "Shop card".into(), kind: KeyKind::Card, parts, sites: vec!["form.example".into()], ask: KeyAsk::Never, ..KeyEntry::default() };
+    std::fs::write(crate::keys::path(&folder), serde_json::to_string(&Keys { entries: vec![card] }).unwrap()).unwrap();
+    show.job.options.keeping = Some(folder.clone());
+    let played = show.play();
+    assert_eq!(played.states(), [PieceState::Done; 2], "{}", played.table(0));
+    assert_eq!(crate::keys::load(&folder).entries[0].uses, 1);
+    let _ = std::fs::remove_dir_all(folder);
 }

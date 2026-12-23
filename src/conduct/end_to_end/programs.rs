@@ -132,7 +132,9 @@ fn a_scheduled_run_has_them_too() {
     job.options.unattended = Some(Unattended { sites: vec!["library.example".into()], limits: Limits { minutes: 1, ..Limits::default() }, start_page: None });
     before.lock().unwrap().push_back(programs(&["costs.csv"]));
     let folder = prepare_folder(&runs, &job.goal).unwrap();
+    let kept = folder.0.clone();
     conduct_unattended(job, folder, &lines).expect("the answer");
+    assert!(crate::meter::spent(&kept).is_some_and(|spent| spent.cost > 0.), "what it cost is kept in its folder, as of any run");
     assert!(shown.lock().unwrap()[1].contains("Connected tool \"Python\" returned data."), "{}", shown.lock().unwrap()[1]);
     assert_eq!(shop.ran.lock().unwrap().len(), 1);
     assert!(*shop.wait.lock().unwrap() < Duration::from_secs(60), "nobody is there to stop it when the run's time is over");

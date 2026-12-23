@@ -16,7 +16,7 @@ fn parts_are_worked_on_side_by_side_and_the_run_answers_from_what_came_of_them()
     assert!(played.answer.as_ref().is_ok_and(|answer| answer.contains("9:00")), "{:?}", played.answer);
     assert_eq!(played.tabs.peak.load(Ordering::SeqCst), 3, "all three were at work at once");
     let table = played.table(0);
-    assert!(table.contains("Of 3 parts, 3 are done") && table.contains("| Baker | done, not all of it confirmed | yes |"), "{table}");
+    assert!(table.contains("Of 3 parts, 3 are done") && table.contains("| Baker | done, not all of it confirmed | yes | Baker/notes.txt |"), "{table}");
     assert_eq!(played.states(), [PieceState::Done; 3]);
 
     // Each knows the whole and its own part, and none gives out parts of its own.
@@ -31,6 +31,8 @@ fn parts_are_worked_on_side_by_side_and_the_run_answers_from_what_came_of_them()
     let mut names: Vec<String> = files.files().iter().map(|file| file.name.clone()).collect();
     names.sort();
     assert_eq!(names, ["Baker/notes.txt", "Florist/notes.txt", "Grocer/notes.txt", "Sunday hours.csv"]);
+    let rows = std::fs::read_to_string(files.path("Sunday hours.csv").unwrap()).unwrap();
+    assert!(rows.contains("https://baker.example/") && rows.contains("the shop answered"), "the page each ended on, and what is not confirmed: {rows}");
     // The run may tell of a file that was told of while the parts were at work: the mission keeps it once.
     let told: std::collections::BTreeSet<&str> = played.told.iter().filter_map(|told| if let Told::File(file) = told { Some(file.name.as_str()) } else { None }).collect();
     assert_eq!(told.len(), 4, "{told:?}");
@@ -187,4 +189,6 @@ fn a_platform_with_no_tabs_to_spare_and_a_run_that_is_followed_have_no_such_tool
     assert!(!crate::conduct::workers::offered(options, 3));
     options.read_only = false;
     assert!(!crate::conduct::workers::offered(options, 0));
+    options.unattended = Some(crate::conduct::options::Unattended { sites: Vec::new(), limits: Default::default(), start_page: None });
+    assert!(!crate::conduct::workers::offered(options, 3), "nobody is there for what the parts of a scheduled run would ask");
 }

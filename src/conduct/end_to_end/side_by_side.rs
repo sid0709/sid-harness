@@ -29,6 +29,7 @@ use crate::{
     mission::{Crew, Piece, PieceId, PieceState, RunCommand, Teller, Told, picture::Drawer},
     observe::{ActionResult, Observation},
     openrouter::OpenRouter,
+    page::PageNode,
     ports::{Browser, Decider, Error, ErrorKind, Model, ModelRequest, ModelResponse},
     work::{Workshop, Workspace},
 };
@@ -139,6 +140,10 @@ struct Tabs {
     over: Mutex<Vec<(u32, bool)>>,
     /// The parts whose tabs the person closed.
     closed: Mutex<Vec<u32>>,
+    /// The stop of the run, which every part's browser hears.
+    stopped: Arc<AtomicBool>,
+    /// What each part's browser was given to type without a model reading it.
+    secrets: Mutex<Vec<(u32, String, String)>>,
     /// The pages that do not open.
     broken: Vec<&'static str>,
 }
@@ -187,7 +192,8 @@ impl RunHost for Stage {
     }
 }
 
-/// A part's tab: the library's page at the part's own address, which writes a file when it is first acted on.
+/// A part's tab: the library's page at the part's own address, with a field where the address names a form, which writes a file
+/// when it is first acted on.
 struct PartPage {
     page: Page,
     piece: u32,
@@ -199,7 +205,12 @@ struct PartPage {
 impl Browser for PartPage {
     fn observe(&mut self, survey: bool) -> Result<Observation, Error> {
         assert!(!self.page.url.contains("fault"), "a fault of the test's");
-        self.page.observe(survey)
+        let mut look = self.page.observe(survey)?;
+        if self.page.url.contains("form") {
+            let field = PageNode { id: 2, role: "textbox".into(), name: "Card number".into(), x: 1.0, y: 20.0, w: 60.0, h: 10.0, ..PageNode::default() };
+            look.page.as_mut().expect("the page's map").nodes.push(field);
+        }
+        Ok(look)
     }
     fn act(&mut self, actions: &[Action]) -> Result<Vec<ActionResult>, Error> {
         if let Some(files) = self.files.take() {
@@ -220,7 +231,8 @@ impl RunBrowser for PartPage {
         self.teller = Some(teller);
     }
     fn check(&self) -> Result<(), String> {
-        if self.tabs.closed.lock().unwrap().contains(&self.piece) { Err("Stopped.".into()) } else { Ok(()) }
+        let gone = self.tabs.stopped.load(Ordering::SeqCst) || self.tabs.closed.lock().unwrap().contains(&self.piece);
+        if gone { Err("Stopped.".into()) } else { Ok(()) }
     }
     fn wait(&self, _duration: Duration) -> Result<(), String> {
         Ok(())
@@ -238,7 +250,9 @@ impl RunBrowser for PartPage {
     }
     fn hide_cursor(&self) {}
     fn release_pickers(&mut self) {}
-    fn keep_secret(&self, _key: &str, _value: &str) {}
+    fn keep_secret(&self, key: &str, value: &str) {
+        self.tabs.secrets.lock().unwrap().push((self.piece, key.into(), value.into()));
+    }
     fn focus_survey(&mut self, _focus: Vec<f64>) {}
 }
 
@@ -288,6 +302,8 @@ impl Show {
             begun: Mutex::default(),
             over: Mutex::default(),
             closed: Mutex::default(),
+            stopped: lines.cancelled.clone(),
+            secrets: Mutex::default(),
             broken: set.broken,
         });
         lines.host = Box::new(Stage { seen: seen.clone(), tabs: tabs.clone(), piece: None, shop: None });

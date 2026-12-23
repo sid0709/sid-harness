@@ -330,3 +330,6 @@ impl<'a> Going<'a> {
 fn line(text: &str) -> String {
     clip_text(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default(), LINE)
 }
+
+#[cfg(test)]
+mod tests;

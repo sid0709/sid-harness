@@ -12,7 +12,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::AtomicBool,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender},
     },
     time::Duration,
@@ -37,6 +37,7 @@ use crate::{
     profile::Profile,
     task::Mode,
     testing::{Chooses, Replying, Sure},
+    work::Workspace,
 };
 
 const SHEET: &str = r#"{"start_url":"https://library.example/hours","done_when":"the opening hours are read","approach":[],"watch_out":[],"allow":{},"relentless":false,"show_screen":false,"summary":"Find the town library's opening hours"}"#;
@@ -47,7 +48,7 @@ const DONE: &str = r#"{"status":"done","message":"Found it.","answer":"The libra
 
 /// The models of a run that is told what to say: the router picks `route`, the request is read into `SHEET`, a
 /// conversation is answered with `reply`, and the page is driven by `step`. Every other decision is no.
-struct Scripted {
+pub(super) struct Scripted {
     route: &'static str,
     reply: &'static str,
     step: &'static str,
@@ -60,7 +61,7 @@ struct Scripted {
 }
 
 impl Scripted {
-    fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
+    pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
         Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default() }
     }
 }
@@ -155,11 +156,15 @@ impl Decider for Keeps {
 
 /// What the scripted platform saw: the pages it opened and what the run told the person.
 #[derive(Clone, Default)]
-struct Seen {
+pub(super) struct Seen {
     opened: Arc<Mutex<Vec<String>>>,
-    told: Arc<Mutex<Vec<Told>>>,
+    pub(super) told: Arc<Mutex<Vec<Told>>>,
     /// What the person does when the run at work tells them something.
     hears: Arc<Mutex<Option<Hears>>>,
+    /// The stop of the run, which the browser hears.
+    stopped: Arc<AtomicBool>,
+    /// Where the files are that the browser was given to work with.
+    files: Arc<Mutex<Option<PathBuf>>>,
 }
 
 type Hears = Box<dyn FnMut(&Told) + Send>;
@@ -207,8 +212,11 @@ impl RunBrowser for Page {
         }
         self.seen.told.lock().unwrap().push(told);
     }
+    fn work_with(&mut self, files: Workspace) {
+        *self.seen.files.lock().unwrap() = Some(files.folder().to_owned());
+    }
     fn check(&self) -> Result<(), String> {
-        Ok(())
+        if self.seen.stopped.load(Ordering::Acquire) { Err("Stopped.".into()) } else { Ok(()) }
     }
     fn wait(&self, _duration: Duration) -> Result<(), String> {
         Ok(())
@@ -253,7 +261,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// A job and its lines on the scripted platform, and what it saw.
-fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender<RunCommand>, PathBuf) {
+pub(super) fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender<RunCommand>, PathBuf) {
     let seen = Seen::default();
     let runs = scratch(name);
     let (tools, catalog) = Toolbox::new(None, Box::new(Nothing));
@@ -287,7 +295,7 @@ fn begin(name: &str, goal: &str, clients: Scripted) -> (Job, Lines, Seen, Sender
     let lines = Lines {
         teller: Teller::new(move |said| told.lock().unwrap().push(said)),
         commands: heard,
-        cancelled: Arc::new(AtomicBool::new(false)),
+        cancelled: seen.stopped.clone(),
         host: Box::new(Platform(seen.clone())),
         on_call: None,
     };

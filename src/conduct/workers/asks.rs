@@ -245,7 +245,8 @@ mod tests {
         let mut asks = Asks::default();
         let kept = |id: &str| Question { vault: Some("phone".into()), ..question(id, "May I type it?") };
         let tools = |id: &str| Question { grants: vec!["mail.send".into()], ..question(id, "May I use it?") };
-        let call = |id: &str| Question { tool: true, ..question(id, "Send this?") };
+        // A call names what it is about and its tool, as the others do, and still has what it sends to itself.
+        let call = |id: &str| Question { tool: true, about: "Mail".into(), grants: vec!["mail.send".into()], ..question(id, "Send this?") };
         let choice = |id: &str| question(id, "Blue or red?");
         for shared in [kept as fn(&str) -> Question, tools] {
             shown(asks.ask(0, piece(1), "North", shared("q1")));
@@ -261,6 +262,15 @@ mod tests {
                 assert_eq!(asks.heard(answer(id, "yes", Some(true))).unwrap().len(), 1);
             }
         }
+    }
+
+    #[test]
+    fn a_part_that_asked_for_a_detail_and_for_leave_waits_for_the_leave_first() {
+        let mut asks = Asks::default();
+        shown(asks.ask(0, piece(1), "North", detail("q1", "Size")));
+        assert_eq!(asks.of(0), Some("2.1.q1"));
+        shown(asks.ask(0, piece(1), "North", leave("q2", Irreversible::Pay)));
+        assert_eq!(asks.of(0), Some("2.1.q2"));
     }
 
     #[test]

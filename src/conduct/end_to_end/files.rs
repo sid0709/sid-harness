@@ -1,6 +1,6 @@
 //! Work on the chat's files, from the request that hands one over to the answer, and what the next request knows of it.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 
 use serde_json::json;
 
@@ -45,12 +45,19 @@ fn a_file_handed_over_is_read_and_another_made_with_no_page_opened() {
     assert!(shown[1].contains("- names.md — Markdown text, 12 bytes, made in this chat: The guests\n"), "{}", shown[1]);
     assert!(!shown[4].contains("You asked \"Files\" with these same arguments"), "{}", shown[4]);
     let files = chat.workspace().unwrap();
+    assert_eq!(seen.files.lock().unwrap().as_deref(), Some(files.folder()), "the browser hands a page these, and keeps there what it downloads");
     assert_eq!(std::fs::read_to_string(files.path("names.md").unwrap()).unwrap(), "- Ada\n- Bob\n- Cleo\n");
     assert_eq!(files.files().iter().map(|file| file.origin).collect::<Vec<_>>(), [Origin::Given, Origin::Made]);
     // Nobody is asked about a call, and the person sees that the tool was used.
     let told = seen.told.lock().unwrap();
     assert!(!told.iter().any(|said| matches!(said, Told::Question(_))), "{told:#?}");
     assert!(told.iter().any(|said| matches!(said, Told::Resources(events) if events.iter().any(|event| event.title == "Files" && event.status == ResourceStatus::Succeeded))), "{told:#?}");
+    assert!(told.iter().any(|said| matches!(said, Told::File(made) if made.name == "names.md" && made.note == "The guests")), "they get the file, with what it is: {told:#?}");
+    let ended = chat.snapshot().into_iter().find_map(|line| match line.item {
+        crate::thread::Item::Agent { by, .. } => Some(by),
+        _ => None,
+    });
+    assert_eq!(ended.as_deref(), Some("work"));
 
     let thread = chat.render();
     assert!(thread.full.contains("Person: Make a list of the names in it [handed over: guests.csv]"), "{}", thread.full);
@@ -144,4 +151,48 @@ fn a_file_handed_over_while_the_run_works_is_told_with_the_words_and_is_among_it
     *seen.hears.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(runs);
     let _ = std::fs::remove_dir_all(files);
+}
+
+#[test]
+fn a_file_handed_over_with_an_answer_is_told_with_it() {
+    let clients = Scripted::new("work", "{}", &Arc::default());
+    let (before, shown) = (clients.before.clone(), clients.shown.clone());
+    let (job, lines, seen, commands, runs) = begin("files-answer", "Order the shoes", clients);
+    let files = runs.with_extension("files");
+    job.chat.keep_files_in(&files);
+    let chat = job.chat.clone();
+    before.lock().unwrap().push_back(r#"{"status":"need_person","message":"The sizes are missing.","question":{"text":"Which sizes?","about":"Shoe sizes","options":null,"private":false},"stop":{"reason":"missing_detail","problem":"The sizes are missing.","action":"Give them in the chat."},"actions":[]}"#.into());
+    let person = chat.clone();
+    *seen.hears.lock().unwrap() = Some(Box::new(move |told| {
+        if let Told::Question(asked) = told {
+            person.hand_over(&taken(&person, &["sizes.txt"]));
+            commands.send(RunCommand::Answer { id: asked.id.clone(), text: "They are in the file".into(), allow: None }).unwrap();
+        }
+    }));
+    conduct(job, &lines).expect("the answer");
+    let shown = shown.lock().unwrap();
+    assert!(shown[1].contains("They are in the file\\n\\n[Handed over with this request: sizes.txt (text)]") || shown[1].contains("They are in the file\n\n[Handed over with this request: sizes.txt (text)]"), "{}", shown[1]);
+    let thread = chat.render().full;
+    assert!(thread.contains("They are in the file [handed over: sizes.txt]") && chat.handed_over().is_empty(), "{thread}");
+    *seen.hears.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(runs);
+    let _ = std::fs::remove_dir_all(files);
+}
+
+#[test]
+fn a_file_made_right_before_the_person_stops_the_run_is_theirs_all_the_same() {
+    let clients = Scripted::new("work", "{}", &Arc::default());
+    clients.before.lock().unwrap().push_back(calls(&[json!({"do": "write", "file": "names.md", "text": "- Ada\n"})]));
+    let (job, lines, seen, _commands, runs) = begin("files-stopped", "Write the names down", clients);
+    let stopped = seen.stopped.clone();
+    *seen.hears.lock().unwrap() = Some(Box::new(move |told| {
+        if let Told::Resources(events) = told {
+            stopped.fetch_or(events.iter().any(|event| event.status == ResourceStatus::Succeeded), Ordering::Release);
+        }
+    }));
+    assert_eq!(conduct(job, &lines), Err("Stopped.".to_owned()));
+    let told = seen.told.lock().unwrap();
+    assert!(told.iter().any(|said| matches!(said, Told::File(made) if made.name == "names.md")), "{told:#?}");
+    *seen.hears.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(runs);
 }

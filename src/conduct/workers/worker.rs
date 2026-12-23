@@ -26,7 +26,7 @@ use crate::{
     },
     mission::{PieceState, RunCommand, Teller, Told},
     profile::Profile,
-    run::Status,
+    run::{Agent, Status},
     task::Task,
     tools::ToolGrant,
     work::Workspace,
@@ -120,13 +120,8 @@ fn carried_out(task: Task, files: &Workspace, given: Given, beside: &Beside, com
     let watch = Watch { teller, cancelled: shared.cancelled.clone(), on_call: shared.on_call };
     let agent = agent(options, shared.model, shared.folder, &watch).with_files(files.clone());
     let keys = given.profile.vault.keys.clone();
-    let id = agent.start(task, given.profile);
+    let id = begin(&agent, task, given);
     name.clone_from(&id);
-    if let Some(session) = agent.session(&id) {
-        let mut session = session.lock().unwrap();
-        session.vault_leave = given.kept;
-        session.tool_grants = given.tools;
-    }
     let tools = WithKeys::new(beside.tools.as_ref(), keys, options.key_values.clone(), crate::keys::request::https());
     let tools = Abilities::new(&tools, &bench);
     let mut journey = Journey::default();
@@ -144,6 +139,17 @@ fn carried_out(task: Task, files: &Workspace, given: Given, beside: &Beside, com
     count_keys(options, &agent, &id);
     agent.end(&id);
     came(&journey, result)
+}
+
+/// Begins the run of a part with what the person gave and allowed the run that gives it out.
+fn begin(agent: &Agent, task: Task, given: Given) -> String {
+    let id = agent.start(task, given.profile);
+    if let Some(session) = agent.session(&id) {
+        let mut session = session.lock().unwrap();
+        session.vault_leave = given.kept;
+        session.tool_grants = given.tools;
+    }
+    id
 }
 
 /// How a part ended, from the step its run ended with, or from what it waited for when it was not to wait any longer.
@@ -165,4 +171,57 @@ fn came(journey: &Journey, result: Result<String, String>) -> Came {
     });
     let said = step.answer.clone().filter(|answer| !answer.trim().is_empty()).unwrap_or_else(|| step.message.clone());
     Came { state: PieceState::Done, said, unsure, page, files: Vec::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{report::Report, run::Step, testing::Replying, vault::Vault};
+
+    #[test]
+    fn a_part_begins_with_what_the_person_gave_and_allowed_the_run() {
+        let agent = Agent::new(Default::default(), Replying::new("{}").0);
+        let given = Given {
+            profile: Profile::new("The person is Jane.").with_vault(Vault::default()),
+            kept: BTreeMap::from([("phone".to_owned(), true), ("address".to_owned(), false)]),
+            tools: BTreeMap::from([("mail.send".to_owned(), ToolGrant::Allowed)]),
+            private: Vec::new(),
+        };
+        let id = begin(&agent, Task::new("Ask the shop"), given.clone());
+        let session = agent.session(&id).unwrap();
+        let session = session.lock().unwrap();
+        assert_eq!((&session.vault_leave, &session.tool_grants), (&given.kept, &given.tools));
+        assert_eq!((session.task.goal.as_str(), &session.profile.facts), ("Ask the shop", &given.profile.facts));
+    }
+
+    fn journey(status: Status, report: Option<Report>) -> Journey {
+        let mut journey = Journey::default();
+        journey.last = Some(Step { status, message: "The shop answered.".into(), answer: Some("29 €".into()), report, ..Step::default() });
+        journey.page = ("https://north.example/kettles".into(), "Kettles".into());
+        journey
+    }
+
+    #[test]
+    fn how_a_part_ended_is_told_by_its_last_step() {
+        let done = came(&journey(Status::Done, None), Ok("29 €".into()));
+        assert_eq!((done.state, done.said.as_str(), done.page.as_str(), done.unsure.len()), (PieceState::Done, "29 €", "https://north.example/kettles", 0));
+        let unsure = |report| came(&journey(Status::Done, Some(report)), Ok(String::new())).unsure;
+        assert_eq!(unsure(Report { unchecked: true, ..Report::default() }), ["nobody could check the result"]);
+        let open = vec!["the price is of today".to_owned()];
+        assert_eq!(unsure(Report { unchecked: true, not_confirmed: open.clone(), ..Report::default() }), open);
+        assert!(unsure(Report::default()).is_empty());
+        let stuck = came(&journey(Status::Stuck, None), Ok(String::new()));
+        assert_eq!((stuck.state, stuck.page.as_str()), (PieceState::Failed, "https://north.example/kettles"));
+        assert!(!stuck.said.is_empty());
+    }
+
+    #[test]
+    fn one_that_was_let_go_while_it_waited_needs_the_person_and_one_cut_off_has_failed() {
+        let mut waiting = Journey::default();
+        waiting.waiting = Some("Sign in on the page.".into());
+        let waits = came(&waiting, Err("Stopped.".into()));
+        assert_eq!((waits.state, waits.said.as_str()), (PieceState::NeedsPerson, "Sign in on the page."));
+        let cut = came(&Journey::default(), Err("Its tab was closed.".into()));
+        assert_eq!((cut.state, cut.said.as_str()), (PieceState::Failed, "Its tab was closed."));
+    }
 }

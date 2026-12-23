@@ -203,6 +203,8 @@ mod tests {
         assert_eq!(fields(told, &names(&["price", "open until", "note", "phone", "email"])), ["29 €", "18:00", "Closed on Mondays\nand holidays", "", ""]);
         // The last line of a name is the one that counts: the first may be of the tale before it.
         assert_eq!(fields("price: ask\nprice: 31", &names(&["price"])), ["31"]);
+        // The lines of one name end where the next begins, and a name is the same in any letters.
+        assert_eq!(fields("Note:\nClosed on Mondays\nPRICE: 31\nand no more", &names(&["note", "Price"])), ["Closed on Mondays", "31"]);
     }
 
     fn part(title: &str) -> Part {
@@ -226,6 +228,7 @@ mod tests {
         assert!(told.starts_with("Of 6 parts, 2 are done, 1 of these with something that could not be confirmed, 1 needs the person, 1 was not done, 2 were left, not begun or not finished. It took 7 minutes."), "{told}");
         assert!(told.contains("| part | result | price | files |\n| North | done | 29 / 31 | North/price.png |\n| East | done, not all of it confirmed | 30 |  |\n| South | needs the person |  |  |"), "{told}");
         assert!(told.contains("- East: done, and this could not be confirmed: the price is of today\n- South: The site asks for a code sent to a phone. price: -\n- West: The shop is closed.\n"), "{told}");
+        assert!(!told.contains("- Old:") && !told.contains("- North:"), "one left has no reason of its own, nor has one that is done: {told}");
         assert!(told.ends_with("is in \"Kettle prices- May-June.csv\". The tabs of those that need the person are left open for them."), "{told}");
         let rows = files.rows(&files.find("Kettle prices- May-June.csv").unwrap()).unwrap();
         assert_eq!(rows[0], ["part", "result", "price", "page", "files", "not confirmed", "said"]);
@@ -256,7 +259,8 @@ mod tests {
         let order = Order { title: "All".into(), parts: (0..450).map(|number| part(&format!("Shop {number}"))).collect(), ..Order::default() };
         let came = vec![Came { state: PieceState::Failed, said: "Closed.".into(), ..Came::default() }; 450];
         let told = told(&order, &came, Duration::ZERO, &files);
-        assert!(told.contains("Of 450 parts, 0 are done, 450 were not done.") && told.contains("(250 more are in the file.)"));
+        assert!(told.contains("Of 450 parts, 0 are done, 450 were not done."));
+        assert_eq!(told.matches("(250 more are in the file.)\n").count(), 2, "of the table, and of the reasons");
         assert!(told.contains("| Shop 199 |") && !told.contains("| Shop 200 |") && !told.contains("- Shop 200:"));
         assert_eq!(files.rows(&files.find("All.csv").unwrap()).unwrap().len(), 451);
     }
