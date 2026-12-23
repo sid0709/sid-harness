@@ -67,6 +67,7 @@ fn the_parts_of_one_task_are_told_the_same_words_up_to_their_own_part() {
         assert_eq!(one, other);
         assert!(one.contains("Ask three shops for a price.") && one.contains("The kettle is 1.7 l.") && !one.contains("first shop"));
         assert!(own.contains("# Your part\n\nAsk the first shop.") && own.ends_with("\nprice: ...\nopen until: ...\n") && others.contains("second"));
+        assert!(own.contains("End the answer with these lines, whatever became of the part"));
         let mut task = golden_task(dom);
         task.whole = Some(crate::task::Whole { request: String::new(), shared: String::new(), tell: Vec::new() });
         assert!(!own_part(&task).contains("program") && !own_part(&task).contains("End the answer with these lines"));
