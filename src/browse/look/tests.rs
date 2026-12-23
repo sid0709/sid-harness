@@ -9,6 +9,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::GenericImageView as _;
 use serde_json::{Value, json};
 
+mod tries;
+
 use super::{Look, scroll};
 use crate::{
     action::Kind,
@@ -31,10 +33,16 @@ struct Scripted {
     scroll_y: Mutex<f64>,
     /// The picture's size, or none for a page that gives no picture in time.
     picture: Option<(u32, u32)>,
+    /// The bytes of the picture, when they matter.
+    drawn: Mutex<Option<Vec<u8>>>,
     /// What it says of its rest, the next one at each ask while more than one is left. Null is a page that cannot say.
     rests: Mutex<Vec<Value>>,
     /// What the platform tells that it asked for.
     requests: Mutex<Option<Vec<Asked>>>,
+    /// What the page script's snapshot says otherwise than below.
+    shows: Mutex<Value>,
+    /// What `measure` says otherwise, from its asking of this number on.
+    measures: Mutex<Option<(usize, Value)>>,
 }
 
 impl Scripted {
@@ -46,8 +54,11 @@ impl Scripted {
             page_height: 600.,
             scroll_y: Mutex::new(0.),
             picture: Some((800, 600)),
+            drawn: Mutex::default(),
             rests: Mutex::new(vec![Value::Null]),
             requests: Mutex::default(),
+            shows: Mutex::default(),
+            measures: Mutex::default(),
         }
     }
 
@@ -102,11 +113,24 @@ impl Page for Scripted {
             return if says.is_string() { Err(PageError::new("Execution context was destroyed.")) } else { Ok(says) };
         }
         let url = self.url.lock().unwrap().clone();
+        let otherwise = |mut said: Value, with: &Value| {
+            for (name, value) in with.as_object().into_iter().flatten() {
+                said[name] = value.clone();
+            }
+            said
+        };
         Ok(match operation {
-            "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
+            "snapshot" => otherwise(json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
-                "x": 10, "y": 10, "w": 100, "h": 20}]}}),
-            "measure" => json!({"url": url, "viewport": self.viewport(), "revision": 3}),
+                "x": 10, "y": 10, "w": 100, "h": 20}]}}), &self.shows.lock().unwrap()),
+            "measure" => {
+                let said = json!({"url": url, "viewport": self.viewport(), "revision": 3});
+                match &mut *self.measures.lock().unwrap() {
+                    Some((0, with)) => otherwise(said, with),
+                    Some((more, _)) => { *more -= 1; said }
+                    None => said,
+                }
+            }
             "scroll" => {
                 *self.scroll_y.lock().unwrap() = args[1].as_f64().unwrap();
                 json!(true)
@@ -120,7 +144,7 @@ impl Page for Scripted {
     fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
         self.note("picture".into());
         let (width, height) = self.picture.ok_or_else(|| PageError::no_answer("No picture came."))?;
-        Ok(jpeg(width, height))
+        Ok(self.drawn.lock().unwrap().clone().unwrap_or_else(|| jpeg(width, height)))
     }
     fn real_input(&self) -> bool {
         true

@@ -217,18 +217,20 @@ impl Look {
         let mut screens = Vec::new();
         let result = (|| {
             for y in positions {
-                let screenshot = if (y - viewport.scroll_y).abs() < 8. && !base.screenshot.is_empty() {
-                    base.screenshot.clone()
+                // The picture there is shows the page where it stood, wherever the survey has scrolled it since.
+                let (screenshot, stood) = if (y - viewport.scroll_y).abs() < 8. && !base.screenshot.is_empty() {
+                    (base.screenshot.clone(), Some(viewport.scroll_y))
                 } else {
                     scroll(page, viewport.scroll_x, y, true, None)?;
                     pace.wait(Duration::from_millis(70))?;
-                    self.capture(page, viewport)?
+                    (self.capture(page, viewport)?, None)
                 };
                 let position = page.script(PageId::Run, "measure", Value::Null)?;
                 if position["url"].as_str() != Some(base.url.as_str()) {
                     return Err(t("The page navigated during the survey.").into());
                 }
-                screens.push(SurveyScreen { screenshot, scroll_y: position["viewport"]["scrollY"].as_f64().unwrap_or(y) });
+                let shown = stood.or_else(|| position["viewport"]["scrollY"].as_f64());
+                screens.push(SurveyScreen { screenshot, scroll_y: shown.unwrap_or(y) });
             }
             Ok(screens)
         })();
