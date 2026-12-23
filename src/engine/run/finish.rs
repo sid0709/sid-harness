@@ -137,7 +137,7 @@ impl Agent {
         let images = if !obs.screenshot.is_empty() && (!dom || hybrid) { vec![obs.screenshot.clone()] } else { Vec::new() };
         let Standing { system, schema } = self.standing(s);
         let messages = self.messages(s, &system, text, images);
-        let history_tokens = s.memory.budget_used(system.len() / 4);
+        let history_tokens = s.memory.budget_used();
         let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
         // The models are asked in the order of a step: the last word is not lost to a driving model that is down.
         let mut made = Vec::new();

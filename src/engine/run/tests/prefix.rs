@@ -154,7 +154,7 @@ fn a_page_that_stays_as_it_was_is_sent_once() {
 #[test]
 fn a_fold_costs_one_call_its_history_and_none_its_standing_instruction() {
     let standing = calls(config(), task(), 1, |_, _, _| {})[0].standing();
-    let config = Config { history_tokens: standing / 4 + 1_000, ..config() };
+    let config = Config { history_tokens: 4_000, ..config() };
     let calls = calls(config, task(), 24, |_, _, _| std::thread::sleep(std::time::Duration::from_millis(5)));
     let same = told(&calls);
     let new: Vec<usize> = calls.windows(2).enumerate().filter(|(n, pair)| same[*n] < pair[0].before_the_look()).map(|(n, _)| n).collect();
@@ -192,6 +192,6 @@ fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
         let [form, system, ..] = &calls[n - 1].0[..] else { panic!("no standing instruction") };
         assert!(system.0.contains(told) && !calls[n - 2].0[1].0.contains(told), "{told}");
         let before_the_task = form.0.len() + system.0.find("\n# The task\n").unwrap();
-        assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 8, "call {n}: {} of {before_the_task}", same[n - 2]);
+        assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 6, "call {n}: {} of {before_the_task}", same[n - 2]);
     }
 }

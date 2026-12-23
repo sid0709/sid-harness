@@ -251,6 +251,8 @@ pub struct Session {
     /// The skills whose text the next look puts in front of the model (`read_skill`): the turn of that look keeps them, and a fold
     /// keeps them past it (`kept`).
     pub skills_due: Vec<String>,
+    /// The parts of the instruction the run was given with a look (`prompt::Guide`), by name: each is told once.
+    pub guides_given: Vec<String>,
     pub(crate) reported_resource_actions: BTreeSet<String>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) pending_tool: Option<crate::tools::PendingTool>,

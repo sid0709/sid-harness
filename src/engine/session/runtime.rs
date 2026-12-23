@@ -90,6 +90,7 @@ impl Session {
             recalled: Vec::new(),
             skills_read: Vec::new(),
             skills_due: Vec::new(),
+            guides_given: Vec::new(),
             resource_events: Vec::new(),
             reported_resource_actions: BTreeSet::new(),
             pending_tool: None,

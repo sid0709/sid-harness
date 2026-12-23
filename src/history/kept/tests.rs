@@ -86,13 +86,13 @@ fn the_pages_kept_are_paid_for_on_top_of_the_budget() {
     for number in 2..=4 {
         memory.record(Turn { text: "y".repeat(400), ..turn(number, Vec::new()) });
     }
-    assert_eq!(memory.fold_count(1, 1_000, 0.5, 0), 0, "the steps are within the budget");
+    assert_eq!(memory.fold_count(1, 1_000, 0.5), 0, "the steps are within the budget");
     for number in 5..=12 {
         memory.record(Turn { text: "y".repeat(400), ..turn(number, Vec::new()) });
     }
     // Past it, the steps are folded down to the three kept whole, which are within half of it; counted inside, the pages had every step
     // but the last folded.
-    assert_eq!(memory.fold_count(3, 1_000, 0.5, 0), 8);
+    assert_eq!(memory.fold_count(3, 1_000, 0.5), 8);
 }
 
 /// The same run read the Notion skill at its first look and had folded it away by its seventh, when it meant to write with the skill's
@@ -130,7 +130,7 @@ fn what_the_tools_returned_stays_past_the_fold_the_newest_of_it() {
     assert_eq!(memory.fold_into_summary(1, "Six gardens were asked.".into()), 1);
     assert_eq!(told(&memory).matches("Heron 1645").count(), 1, "once, however often it was returned");
     // It is no part of what is folded for, and is taken up again with the run.
-    assert_eq!(memory.fold_count(1, 60, 0.5, 0), 0);
+    assert_eq!(memory.fold_count(1, 60, 0.5), 0);
     let taken_up: Memory = serde_json::from_str(&serde_json::to_string(&memory).unwrap()).unwrap();
     assert!(told(&taken_up).contains("Heron 1645"));
     // The oldest go when there is too much of it, and a long one is clipped.

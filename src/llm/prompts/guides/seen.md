@@ -1,0 +1,1 @@
+A `seen[number]` line, under SEEN ON THE SCREEN, is words read off the picture where the map has nothing for them, such as a list the page draws itself. Click it by its number, with its words as "label". It has no value and no state.

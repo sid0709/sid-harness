@@ -10,6 +10,7 @@ fn turn(n: u32, img: bool) -> Turn {
         person: Vec::new(),
         read: Vec::new(),
         skills: Vec::new(),
+        guides: Vec::new(),
         map: None,
         returned: Vec::new(),
     }
@@ -32,8 +33,8 @@ fn a_map_stands_where_it_was_sent_while_the_page_stays_as_it_was() {
     let mut large = Memory::default();
     large.record(mapped(1, Some(&"a line of the page\n".repeat(4000))));
     large.record(turn(2, false));
-    assert_eq!(large.fold_count(1, 200, 0.5, 0), 0);
-    assert!(large.estimate(0) > 18_000);
+    assert_eq!(large.fold_count(1, 200, 0.5), 0);
+    assert!(large.estimate() > 18_000);
     // Another page: the old map is let go.
     assert_eq!(memory.stands("the shed"), None);
     assert!(memory.history(0)[0].text.contains(crate::prompt::MAP_NOT_KEPT));
@@ -90,16 +91,16 @@ fn compaction_folds_the_oldest_turns_when_over_budget() {
         // Each turn's text is a few hundred characters, so ~100 tokens.
         memory.record(big(n, 100));
     }
-    assert!(memory.budget_used(0) > 200);
+    assert!(memory.budget_used() > 200);
     // Keep at most 3 turns and stay under a small budget.
-    let folded = memory.compact_if_over(3, 150, 1.0, 0);
+    let folded = memory.compact_if_over(3, 150, 1.0);
     assert!(memory.len() <= 3);
-    assert!(memory.budget_used(0) <= 150 || memory.len() == 1);
+    assert!(memory.budget_used() <= 150 || memory.len() == 1);
     assert_eq!(folded, 10 - memory.len());
     // A run under budget is left alone.
     let mut small = Memory::default();
     small.record(turn(1, false));
-    assert_eq!(small.compact_if_over(3, 10_000, 0.5, 0), 0);
+    assert_eq!(small.compact_if_over(3, 10_000, 0.5), 0);
     assert_eq!(small.len(), 1);
 }
 
@@ -112,7 +113,7 @@ fn a_fold_goes_down_to_the_headroom_so_the_next_ones_wait() {
     let mut at = Vec::new();
     for n in 1..=40 {
         memory.record(big(n, 1000));
-        let folded = memory.compact_if_over(8, 10_000, 0.5, 1_000);
+        let folded = memory.compact_if_over(8, 10_000, 0.5);
         if folded > 0 {
             folds += 1;
             at.push(n);
@@ -126,7 +127,7 @@ fn a_fold_goes_down_to_the_headroom_so_the_next_ones_wait() {
     let mut tight_folds = 0;
     for n in 1..=40 {
         tight.record(big(n, 1000));
-        if tight.compact_if_over(8, 10_000, 1.0, 1_000) > 0 {
+        if tight.compact_if_over(8, 10_000, 1.0) > 0 {
             tight_folds += 1;
         }
     }
@@ -137,22 +138,22 @@ fn a_fold_goes_down_to_the_headroom_so_the_next_ones_wait() {
 fn the_providers_count_corrects_the_estimate_a_little_at_a_time() {
     let mut memory = Memory::default();
     memory.record(big(1, 1000));
-    let estimate = memory.estimate(0);
-    assert_eq!(memory.budget_used(0), estimate);
+    let estimate = memory.estimate();
+    assert_eq!(memory.budget_used(), estimate);
     // The provider counted a third more than four characters a token.
     memory.calibrate(estimate, (estimate as f64 * 1.33) as u64);
-    let learnt = memory.budget_used(0);
+    let learnt = memory.budget_used();
     assert!((learnt as f64 / estimate as f64 - 1.33).abs() < 0.01, "{learnt} against {estimate}");
     // Another count at the same rate leaves it be; a wild one moves it halfway, within range.
     memory.calibrate(estimate, (estimate as f64 * 1.33) as u64);
-    assert!((memory.budget_used(0) as f64 - learnt as f64).abs() <= 2.0);
+    assert!((memory.budget_used() as f64 - learnt as f64).abs() <= 2.0);
     memory.calibrate(estimate, 100_000 * estimate as u64);
-    assert!(memory.budget_used(0) > learnt && memory.budget_used(0) as f64 <= estimate as f64 * 2.17, "{}", memory.budget_used(0));
+    assert!(memory.budget_used() > learnt && memory.budget_used() as f64 <= estimate as f64 * 2.17, "{}", memory.budget_used());
     // No count teaches nothing.
-    let before = memory.budget_used(0);
+    let before = memory.budget_used();
     memory.calibrate(0, 5);
     memory.calibrate(5, 0);
-    assert_eq!(memory.budget_used(0), before);
+    assert_eq!(memory.budget_used(), before);
 }
 
 #[test]
@@ -207,7 +208,7 @@ fn a_memory_written_to_disk_and_read_back_is_the_same_without_its_pictures() {
     let again: Memory = serde_json::from_str(&serde_json::to_string(&memory).unwrap()).unwrap();
     assert_eq!(again.len(), 1);
     assert_eq!(again.folded_lines(), memory.folded_lines());
-    assert_eq!(again.budget_used(0), memory.budget_used(0));
+    assert_eq!(again.budget_used(), memory.budget_used());
     let mut with_picture = Memory::default();
     with_picture.record(turn(1, true));
     let back: Memory = serde_json::from_str(&serde_json::to_string(&with_picture).unwrap()).unwrap();

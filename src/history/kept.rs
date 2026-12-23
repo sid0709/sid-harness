@@ -61,8 +61,8 @@ pub fn bytes(kept: &[KeptPage]) -> usize {
     kept.iter().map(|page| page.url.len() + page.text.len() + 4).sum()
 }
 
-/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text. A run reads few
-/// (`skill::MAX_READ`), so none is dropped.
+/// Adds the skills a folded step showed to those kept, a skill read again replacing its older text; and the parts of the instruction it was
+/// given (`prompt::Guide`), the same way. A run reads few skills (`skill::MAX_READ`) and there are few such parts, so none is dropped.
 pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
     for skill in read {
         kept.retain(|old| old.name != skill.name);
@@ -73,6 +73,18 @@ pub fn keep_skills(kept: &mut Vec<KeptSkill>, read: Vec<KeptSkill>) {
 /// What the kept skills take of the history, in bytes.
 pub fn skill_bytes(kept: &[KeptSkill]) -> usize {
     kept.iter().map(|skill| skill.name.len() + skill.text.len() + 4).sum()
+}
+
+/// How the parts of the instruction that came with a look stand in the history once its step is folded away: empty when there are none.
+pub fn guides_text(kept: &[KeptSkill]) -> String {
+    if kept.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("Your instructions that came with earlier looks, which still hold:");
+    for guide in kept {
+        out.push_str(&format!("\n{}", guide.text.trim()));
+    }
+    out
 }
 
 /// How the skills read stand in the history once their step is folded away: empty when there are none.

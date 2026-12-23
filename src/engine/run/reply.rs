@@ -18,13 +18,15 @@ pub(super) struct AnsweredLook {
     pub(super) observed_map: Option<String>,
     /// The map of the page this step was sent, whole: none when it stood in the history.
     pub(super) map: Option<String>,
+    /// The parts of the instruction this step was given (`guides`).
+    pub(super) guides: Vec<crate::history::kept::KeptSkill>,
 }
 
 impl Agent {
     pub(super) fn apply_model_reply(&self, s: &mut Session, obs: &Observation, step: AnsweredLook) -> Step {
         let AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map, map,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map, map, guides,
         } = step;
         let content = answer.content;
         let mut reply = answer.reply;
@@ -59,6 +61,7 @@ impl Agent {
         s.carried.clear();
         // The skills this look put in front of the model go with its turn; one read from here on goes with the next.
         let shown_skills = std::mem::take(&mut s.skills_due);
+        s.guides_given.extend(guides.iter().map(|guide| guide.name.clone()));
         s.notes.clear();
         s.notes.extend(key_notes);
         s.inbox.clear();
@@ -353,7 +356,7 @@ impl Agent {
 
         let skills = shown_skills.iter().filter_map(|name| s.task.skill(name)).map(|skill| crate::history::kept::KeptSkill { name: skill.name.clone(), text: skill.body.clone() }).collect();
         let remembered = crate::history::kept::without_repeated_data(content, &s.memo, &actions);
-        s.memory.record(Turn { number, text: kept_view, images, map, returned, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills });
+        s.memory.record(Turn { number, text: kept_view, images, map, returned, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills, guides });
         s.memory.release_images(self.config.keep_images);
 
         // The gate may have asked the person for leave: that question goes with the step too.

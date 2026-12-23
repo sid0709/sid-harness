@@ -136,8 +136,8 @@ impl Model for Takes {
 /// history keeps of the look is the cut one, so that the next look does not overflow again.
 #[test]
 fn an_answer_is_cut_only_once_the_provider_has_said_it_does_not_fit() {
-    // Beyond its system prompt, 100000 characters take in a cut to 40000, and 6000 take in a cut to 4000 and not one to 40000.
-    for (limit, shown) in [(100_000, "40000"), (6_000, "4000")] {
+    // Beyond its system prompt, 100000 characters take in a cut to 40000, and 10000 take in a cut to 4000 and not one to 40000.
+    for (limit, shown) in [(100_000, "40000"), (10_000, "4000")] {
         let sent = Arc::new(Mutex::new(Vec::new()));
         let model = Box::new(Takes { limit, then: WORKING, calls: AtomicUsize::new(0), sent: sent.clone() });
         let agent = Agent::new(Config::default(), model);

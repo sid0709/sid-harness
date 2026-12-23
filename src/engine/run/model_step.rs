@@ -206,10 +206,12 @@ impl Agent {
             s.refusal_line(&obs)
         );
         let same = if s.refusal_explains(&obs) { 0 } else { stale };
+        // What only some pages need to be told comes with the first look that calls for it.
+        let guides = self.guides_due(s, &obs);
+        notes.extend(guides.iter().map(|guide| guide.text.clone()));
         let Standing { system, schema } = self.standing(s);
         // Fold the oldest turns before building the prompt when the history passes budget.
-        let system_tokens = system.len() / 4;
-        self.compact(s, system_tokens);
+        self.compact(s);
         // A page that is as it was is not sent again: its map stands in the history, unless its turn was folded away.
         let mut stands = view_map.as_deref().and_then(|view| s.memory.stands(view));
         let map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands });
@@ -255,7 +257,7 @@ impl Agent {
             replayed
         } else { loop {
             let messages = self.messages(s, &system, text.clone(), images.clone());
-            let history_tokens = s.memory.budget_used(system.len() / 4);
+            let history_tokens = s.memory.budget_used();
             let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
             // A prompt too long for the stronger model goes to the next one as it is, and is shortened for that one if it must be.
             let shortens = planner != Planner::Stronger || line.is_empty();
@@ -329,14 +331,16 @@ impl Agent {
         s.escalate_next = false;
         // The provider's own count of the request teaches the budget what a token is worth here.
         if let Some(reported) = answer.calls.iter().find_map(|call| call.response.as_ref().ok().map(|response| response.usage.input_tokens)) {
-            let sent = s.memory.estimate(system_tokens) + text.len() / 4 + images.len() * memory::APPROX_IMAGE_TOKENS;
+            // Some providers count the form of the reply too, which they put before the model as words.
+            let standing = (system.len() + schema.to_string().len()) / 4;
+            let sent = standing + s.memory.estimate() + text.len() / 4 + images.len() * memory::APPROX_IMAGE_TOKENS;
             s.memory.calibrate(sent, reported);
         }
         let observed_map = view_map.as_deref().map(|view| prompt::MapText { view, read: &read, stands: None }).map(|map| map.joined());
         let map = view_map.filter(|_| stands.is_none());
         Ok(self.apply_model_reply(s, &obs, AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, calls, observed_map, map,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map, map, guides,
         }))
     }
 }

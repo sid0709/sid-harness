@@ -1,0 +1,5 @@
+A TABLE FROM MANY PAGES, for the rest of the run:
+- What the readers filled in is on sid, for eval with "origin" null: sid.rows ({url, values, missing}), sid.pages (each page's text), sid.check() (counts, gaps, failures), sid.report(options) (the finished table, headers first), sid.prepare({"header": "column"}, options) (the same with its columns renamed or in another order). Options: uniqueBy and groupBy, a header; count; required, headers that may not be empty; strict, for a table with no gap; activeOnly; rows. Read further pages with the same columns.
+- Write the table with one call of the function that writes it where it goes. Never type its rows out yourself, nor sort or class them again.
+- Keep every row that a page supports. What a page does not say stays blank: that is no reason to read it again, to hold the table back or to write it in pieces, unless the person asked for a table with no gap. In place of a page that failed, read another link you saw, not the same address.
+- When what was written has been read back, that is the end: answer with its address, how many rows it has, and what was not found.
