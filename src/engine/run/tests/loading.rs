@@ -114,6 +114,38 @@ fn a_page_whose_form_sits_in_its_header_is_not_waited_for_when_the_decision_mode
     assert_eq!(step.status, Status::Working);
 }
 
+/// A page the browser knows to be at rest is not asked about: only one that may still bring something, that shows next to nothing, or
+/// that says it is at work is.
+#[test]
+fn the_decision_model_is_asked_whether_a_page_loads_only_when_the_browser_does_not_know() {
+    use crate::observe::PageLoad;
+    use crate::page::{PageMap, PageNode};
+    let asked_of = |load: PageLoad, change: &dyn Fn(&mut Vec<PageNode>)| {
+        let model = Planning(r#"{"status":"working","message":"Looking.","actions":[{"kind":"click","target":2}]}"#, Default::default());
+        let (decider, questions) = crate::testing::Asked::of(&[]);
+        let agent = Agent::new(Config::default(), Box::new(model)).with_decider(decider);
+        let mut task = Task::new("open the first one");
+        task.mode = crate::task::Mode::Hybrid;
+        let id = agent.start(task, Profile::default());
+        let mut obs = look();
+        obs.url = "https://example.test/".to_string();
+        let mut page = buttons(1, &["Open", "Share", "Remove"]);
+        change(&mut page.nodes);
+        obs.page = Some(PageMap { nodes: page.nodes });
+        obs.load = Some(load);
+        agent.step(&id, obs).unwrap();
+        let questions = questions.lock().unwrap();
+        questions.iter().filter(|question| question.contains("loading")).count()
+    };
+    let known = PageLoad { drawn: true, idle: true, at_rest: true, ..Default::default() };
+    let as_it_is = |_: &mut Vec<PageNode>| {};
+    assert_eq!(asked_of(known.clone(), &as_it_is), 0);
+    assert_eq!(asked_of(PageLoad { at_rest: false, ..known.clone() }, &as_it_is), 1, "something may still come");
+    assert_eq!(asked_of(known.clone(), &|nodes| nodes.truncate(3)), 1, "a page with next to nothing on it may be one that has yet to begin");
+    assert_eq!(asked_of(known.clone(), &|nodes| nodes[0].role = "progressbar".into()), 1, "it says it is at work");
+    assert_eq!(asked_of(known, &|nodes| nodes[1].states.push("busy".into())), 1, "a part of it says so");
+}
+
 /// A model that plans the same thing every time and counts how often it was asked.
 pub(super) struct Planning(pub(super) &'static str, pub(super) std::sync::Arc<std::sync::atomic::AtomicUsize>);
 

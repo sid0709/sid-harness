@@ -229,7 +229,7 @@ impl Agent {
             let shell = local && s.hollow_waits < 4 && forms::shell(page);
             let loading = if unmapped || shell {
                 Some(true)
-            } else if quiet || (local && forms::ready(obs, page)) {
+            } else if quiet || (local && (forms::ready(obs, page) || forms::at_rest(obs, page))) {
                 Some(false)
             } else if asked {
                 self.page_loading(s, obs, page)
