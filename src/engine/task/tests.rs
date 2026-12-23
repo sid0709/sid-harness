@@ -54,6 +54,8 @@ fn one_part_of_a_task_is_checked_against_its_own_words_and_what_shows_any_part_d
     for words in ["Book the Tuesday slot at the north branch", "Two people, in the morning", "pay for nothing", "its own part alone"] {
         assert!(asked.contains(words), "{words} in {asked}");
     }
+    task.whole.as_mut().unwrap().shared = " ".into();
+    assert!(asked.contains("What every part was told") && !task.as_asked().contains("What every part was told"));
     task.done_when.clear();
     assert_eq!(task.requirements_or_goal().len(), 1);
 }

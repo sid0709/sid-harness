@@ -84,3 +84,88 @@ fn a_picture_that_cannot_be_read_or_that_no_box_falls_on_is_given_as_it_was() {
     assert_eq!(paint::painted(&picture, &far, 0.0, 0.0), picture);
     assert_eq!(paint::painted("data:image/png;base64,AAAA", &far, 0.0, 0.0), "data:image/png;base64,AAAA");
 }
+
+/// A picture of the part of a page at (100, 200), 60 by 40 of its own pixels, all light, drawn `sharp` times as large.
+fn part(sharp: u32) -> (Vec<u8>, PageBox) {
+    let mut bytes = Vec::new();
+    image::RgbImage::from_pixel(60 * sharp, 40 * sharp, image::Rgb([240, 240, 240])).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    (bytes, PageBox { x: 100.0, y: 200.0, w: 60.0, h: 40.0 })
+}
+
+/// The size of a kept picture, and the first and the last pixel painted over, across and down.
+fn painted_from(kept: &[u8]) -> ((u32, u32), Option<[u32; 4]>) {
+    let picture = image::load_from_memory(kept).unwrap().to_rgb8();
+    let over: Vec<(u32, u32)> = picture.enumerate_pixels().filter(|(_, _, pixel)| dark(pixel.0)).map(|(x, y, _)| (x, y)).collect();
+    let span = |all: Vec<u32>| (*all.iter().min().unwrap(), *all.iter().max().unwrap());
+    let found = (!over.is_empty()).then(|| {
+        let (across, down) = (span(over.iter().map(|at| at.0).collect()), span(over.iter().map(|at| at.1).collect()));
+        assert_eq!(over.len() as u32, (across.1 - across.0 + 1) * (down.1 - down.0 + 1), "one whole box and nothing beside it");
+        [across.0, down.0, across.1, down.1]
+    });
+    (picture.dimensions(), found)
+}
+
+/// A box is painted with the 3 pixels around it, where it stands in the part of the page the picture is of, and as large as the
+/// picture draws it; at an edge as far as the picture goes.
+#[test]
+fn a_kept_picture_is_painted_over_where_the_value_stands_in_it() {
+    let (picture, of) = part(1);
+    let at = |x: f64, y: f64| [PageBox { x, y, w: 20.0, h: 10.0 }];
+    let kept = |boxes: &[PageBox]| painted_from(&paint::cover(&picture, of, of, boxes, true).unwrap());
+    assert_eq!(kept(&at(110.0, 215.0)), ((60, 40), Some([7, 12, 32, 27])));
+    assert_eq!(kept(&at(95.0, 195.0)), ((60, 40), Some([0, 0, 17, 7])));
+    assert_eq!(kept(&at(150.0, 235.0)), ((60, 40), Some([47, 32, 59, 39])));
+    for beside in [at(60.0, 215.0), at(170.0, 215.0), at(110.0, 170.0), at(110.0, 250.0)] {
+        assert_eq!(kept(&beside), ((60, 40), None), "{beside:?}");
+    }
+    let (sharp, of) = part(2);
+    assert_eq!(painted_from(&paint::cover(&sharp, of, of, &at(110.0, 215.0), true).unwrap()), ((120, 80), Some([14, 24, 65, 55])));
+}
+
+/// Cut to a part of what was drawn, the picture is that part, and the value is painted over in it.
+#[test]
+fn a_picture_cut_to_a_part_shows_that_part() {
+    let at = [PageBox { x: 110.0, y: 215.0, w: 20.0, h: 10.0 }];
+    for (sharp, size, over) in [(1, (30, 20), [0, 2, 22, 17]), (2, (60, 40), [0, 4, 45, 35])] {
+        let (picture, of) = part(sharp);
+        let kept = PageBox { x: 110.0, y: 210.0, w: 30.0, h: 20.0 };
+        assert_eq!(painted_from(&paint::cover(&picture, of, kept, &at, true).unwrap()), (size, Some(over)));
+        // What reaches beyond the picture's edge ends there.
+        let beyond = PageBox { x: 150.0, y: 230.0, w: 30.0, h: 20.0 };
+        assert_eq!(painted_from(&paint::cover(&picture, of, beyond, &[], true).unwrap()), ((10 * sharp, 10 * sharp), None));
+    }
+}
+
+/// The bytes that came are kept as they are when nothing is to be done to them; else a picture of the kind asked for is made.
+#[test]
+fn a_kept_picture_is_made_anew_only_when_it_must_be() {
+    let (picture, of) = part(1);
+    let less = PageBox { w: 30.0, ..of };
+    let over = [PageBox { x: 110.0, y: 215.0, w: 20.0, h: 10.0 }];
+    let kind = |kept: PageBox, boxes: &[PageBox], png: bool| {
+        let made = paint::cover(&picture, of, kept, boxes, png).unwrap();
+        if made == picture { "as it came" } else if made.starts_with(b"\x89PNG") { "png" } else if made.starts_with(&[0xff, 0xd8]) { "jpeg" } else { "?" }
+    };
+    assert_eq!([kind(of, &[], false), kind(of, &over, false), kind(less, &[], false), kind(less, &[], true)], ["as it came", "jpeg", "jpeg", "png"]);
+    assert!(paint::cover(b"no picture", of, of, &[], true).unwrap_err().contains("could not be read"));
+}
+
+/// Each screen of a survey is painted at its own place down the page, and both are as far across as the page is scrolled.
+#[test]
+fn every_screen_of_a_survey_is_painted_at_its_own_scroll() {
+    let screen = || crate::change::test_screenshot(100, 60, false);
+    let mut look = Observation {
+        screenshot: screen(),
+        viewport: Viewport { width: 100, height: 60, scroll_x: 30.0, scroll_y: 100.0, ..Viewport::default() },
+        survey: vec![SurveyScreen { screenshot: screen(), scroll_y: 130.0 }, SurveyScreen { screenshot: screen(), scroll_y: 300.0 }],
+        ..Observation::default()
+    };
+    let before = look.clone();
+    Secrets::default().paint(&mut look, &[]);
+    assert_eq!((&look.screenshot, &look.survey[0].screenshot), (&before.screenshot, &before.survey[0].screenshot));
+    Secrets::default().paint(&mut look, &[PageBox { x: 50.0, y: 140.0, w: 40.0, h: 10.0 }]);
+    // 20 to 60 across; 40 to 50 down the first, 10 to 20 down the second, and not on the third.
+    assert!(dark(pixel(&look.screenshot, 40, 45)) && !dark(pixel(&look.screenshot, 40, 15)) && !dark(pixel(&look.screenshot, 75, 45)));
+    assert!(dark(pixel(&look.survey[0].screenshot, 40, 15)) && !dark(pixel(&look.survey[0].screenshot, 40, 45)));
+    assert_eq!(look.survey[1].screenshot, before.survey[1].screenshot);
+}

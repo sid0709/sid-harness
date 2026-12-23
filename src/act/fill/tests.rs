@@ -68,4 +68,28 @@ fn what_became_of_a_fill_is_one_line_that_names_only_what_the_model_must_know() 
     assert_eq!(taken[0].error, "0 of 2 controls hold what you gave, and these do not: textbox \"City\", textbox \"Street\" in \"Home\": the person took the page");
     // Told once, it stays the line it is, at a later look too.
     assert_eq!(told(&taken, &by_id), taken);
+    // Another reason stands by itself, and one control is one.
+    let apart = told(&[result("s1a2e1", false, false, "it is disabled"), result("s1a2e2", false, false, "the person took the page")], &by_id);
+    assert_eq!(apart[0].error, "0 of 2 controls hold what you gave, and these do not: textbox \"City\": it is disabled; textbox \"Street\" in \"Home\": the person took the page");
+    let one = told(&[result("s1a3e1", true, false, "it shows \"0\"")], &by_id);
+    assert_eq!(one[0].detail, "filled in: 1 control holds what you gave; textbox \"Zip\": it shows \"0\"");
+    // Skipped is a fill none of whose controls was reached.
+    let skipped = |second: bool| {
+        let mut results = [result("s1a2e1", false, false, "not reached"), result("s1a2e2", false, false, "not reached")];
+        (results[0].skipped, results[1].skipped) = (true, second);
+        told(&results, &by_id)[0].skipped
+    };
+    assert!(skipped(true) && !skipped(false));
+}
+
+/// A control is named as the map names it, else as the model did, with the part of the page it said.
+#[test]
+fn a_control_not_found_yet_is_named_in_the_models_words() {
+    let mut action = entry("s1a1", 1, "City");
+    assert_eq!(control_of(&action), "textbox \"City\"");
+    action.target = None;
+    action.label = "Town".into();
+    assert_eq!(control_of(&action), "\"Town\"");
+    action.within = "Home".into();
+    assert_eq!(control_of(&action), "\"Town\" in \"Home\"");
 }

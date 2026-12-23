@@ -126,6 +126,7 @@ fn a_state_is_a_yes_or_a_no_and_any_other_word_on_one_of_several_is_an_option() 
     assert_eq!(one(10, "\"Yes\""), "s3a1e1 [10] choose \"Yes\"");
     assert_eq!(one(13, "true"), "s3a1e1 [13] set true");
     assert_eq!(one(13, "1"), "s3a1e1 [13] choose \"1\"");
+    assert_eq!([one(11, "\"true\""), one(11, "\"false\"")], ["s3a1e1 [11] set true", "s3a1e1 [11] set false"]);
 }
 
 #[test]
@@ -143,6 +144,68 @@ fn an_entry_that_cannot_be_read_is_told_and_holds_nothing_else_up() {
     // An action that cannot go out where it stands is told of once, however many controls it names.
     let (actions, dropped) = checked(r#"[{"kind":"close_tab"},{"kind":"fill","entries":[{"target":3,"value":"a"},{"target":5,"value":"b"}]}]"#);
     assert_eq!((actions.len(), dropped.len()), (1, 1), "{dropped:?}");
+}
+
+/// What an entry is written with that says nothing (a null, an empty name) is passed over, and what cannot be meant is not guessed at.
+#[test]
+fn what_an_entry_leaves_empty_is_passed_over() {
+    let one = |entry: &str| {
+        let (actions, dropped) = checked(&format!(r#"[{{"kind":"fill","entries":[{entry}]}}]"#));
+        actions.first().map(|action| format!("{} as {:?}", told(&actions)[0], action.label)).or(dropped.first().cloned()).unwrap()
+    };
+    assert_eq!(one(r#"{"id":null,"target":5,"value":null,"text":"3"}"#), "s3a1e1 [5] type \"3\" as \"Guests\"");
+    assert_eq!(one(r#"{"target":3,"label":"","value":"River"}"#), "s3a1e1 [3] type \"River\" as \"First name *\"");
+    assert_eq!(one(r#"{"3":"River"}"#), "s3a1e1 [3] type \"River\" as \"First name *\"", "the number is no label");
+    assert_eq!(one(r#"{"target":3,"vault":" ","value":"River"}"#), "s3a1e1 [3] type \"River\" as \"First name *\"");
+    assert_eq!(one(r#"{"label":"Guests","value":3,"why":"two adults and a child"}"#), "s3a1e1 [5] type \"3\" as \"Guests\"");
+    assert_eq!(one(r#"{"target":"Guest 1 [5]","value":"x"}"#), "s3a1e1 [0] type \"x\" as \"Guest 1 [5]\"", "a label with a number of its own names no node");
+    for (entry, why) in [
+        (r#"{"target":" ","value":"x"}"#, "entry 1: it names no control"),
+        (r#"{"target":3.5,"value":"x"}"#, "names no control"),
+        (r#"{"4":"River","5":"3"}"#, "cannot be read"),
+        (r#"[3,"River","Lake"]"#, "cannot be read"),
+        (r#"[{"target":3},"River"]"#, "cannot be read"),
+        (r#"{"target":2,"value":"x"}"#, "not a control that holds a value"),
+        (r#"{"target":7,"value":false}"#, "[7] is an option: name the one to choose instead"),
+        (r#"{"target":14,"value":" "}"#, "it takes a file"),
+    ] {
+        assert!(one(entry).starts_with("action 1 (fill), entry 1") && one(entry).contains(why), "{entry}: {}", one(entry));
+    }
+    let written = parse_reply(r#"{"status":"working","message":"","actions":[{"kind":"click","target":"the button"}]}"#).unwrap_err().to_string();
+    assert!(written.contains("is not the number of a node"), "{written}");
+}
+
+/// A file goes to the control that takes one, to a button that opens the chooser, and to a control that is still to come.
+#[test]
+fn a_file_is_attached_wherever_the_page_takes_it() {
+    let (actions, dropped) = checked(r#"[{"kind":"fill","entries":[{"target":14,"file":"ticket.pdf"},{"target":13,"resource":"plan.pdf"},{"label":"Cover letter","file":"letter.pdf"}]}]"#);
+    assert!(dropped.is_empty(), "{dropped:?}");
+    assert_eq!(told(&actions), ["s3a1e1 [14] attach \"ticket.pdf\"", "s3a1e2 [13] attach \"plan.pdf\"", "s3a1e3 [0] attach \"letter.pdf\""]);
+}
+
+/// An option named itself is chosen on the list it belongs to, however deep it stands there; one of no list is pressed.
+#[test]
+fn an_option_is_chosen_on_its_own_list() {
+    let node = |id: u32, role: &str, name: &str, depth: u32| PageNode { id, role: role.into(), name: name.into(), depth, w: 90.0, h: 9.0, y: 10.0 * f64::from(id), ..Default::default() };
+    let page = PageMap {
+        nodes: vec![
+            node(1, "listbox", "Drinks", 0),
+            node(2, "option", "Tea", 1),
+            node(3, "listbox", "Meals", 0),
+            node(4, "group", "Meat", 1),
+            node(5, "option", "Beef", 2),
+            node(6, "group", "Fish", 1),
+            node(7, "option", "Cod", 2),
+            node(8, "region", "Offers", 0),
+            node(9, "option", "Today's", 1),
+        ],
+    };
+    let vp = Viewport { width: 800, height: 600, ..Default::default() };
+    let chosen = |target: u32| {
+        let written = vec![raw(&format!(r#"{{"kind":"fill","entries":[{{"target":{target},"value":true}}]}}"#))];
+        told(&check_actions(1, written, &vp, 9, &[], Some(&page), &NoResolver).0)
+    };
+    assert_eq!([chosen(2), chosen(7), chosen(9)], [["s1a1e1 [1] choose \"Tea\""], ["s1a1e1 [3] choose \"Cod\""], ["s1a1e1 [9] set true"]]);
 }
 
 #[test]
@@ -209,4 +272,11 @@ fn a_box_that_agrees_in_the_persons_name_says_so_and_a_secret_is_in_no_check() {
     let (actions, _) = checked(r#"[{"kind":"fill","entries":[{"target":3,"value":"River"},{"target":5,"value":"2"}],"check":"[3] value=\"River\""}]"#);
     assert_eq!(actions.iter().map(|action| action.check.as_str()).collect::<Vec<_>>(), ["", ""]);
     assert_eq!(actions[1].entry, Some(Entry { of: "s3a1".into(), ..Default::default() }));
+    // One that says something of another control than its own is asked, and so is one of a control that another fill fills; one that
+    // would tell what a password box is to hold is not.
+    let check = |fills: &str| checked(&format!("[{fills}]")).0.pop().unwrap().check;
+    assert_eq!(check(r#"{"kind":"fill","entries":[{"target":3,"value":"River"}],"check":"[5] value=\"2\""}"#), "[spinbutton \"Guests\"] value=\"2\"");
+    assert_eq!(check(r#"{"kind":"fill","entries":[{"target":3,"value":"River"}]},{"kind":"fill","entries":[{"target":5,"value":"2"}],"check":"[3] value=\"River\""}"#), "[textbox \"First name *\"] value=\"River\"");
+    assert_eq!(check(r#"{"kind":"fill","entries":[{"target":4,"value":"hush"}],"check":"the page greets hush"}"#), "");
+    assert_eq!(check(r#"{"kind":"fill","entries":[{"target":4,"value":"hush"}],"check":"the page greets them"}"#), "the page greets them");
 }

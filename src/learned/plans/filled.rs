@@ -77,6 +77,15 @@ mod tests {
             assert!(kept(not_kept).is_none(), "{not_kept}");
         }
         assert!(kept(r#"{"target":2,"value":null,"vault":"national_id"}"#).is_some());
+        // A control may be named by its label alone. A detail that came with a value, and a fill of nothing, are none to make again.
+        assert!(kept(r#"{"label":"City","value":"Fresno"}"#).is_some());
+        for not_kept in [r#"{"value":"Fresno"}"#, r#"{"target":2,"value":"Fresno","vault":"national_id"}"#, r#"{"target":2,"value":"Fresno","secret":true}"#, ""] {
+            assert!(kept(not_kept).is_none(), "{not_kept}");
+        }
+        // A file is the person's by its id; what no longer stands among theirs is not given again.
+        let files = [Resource { id: "r1".into(), ..Default::default() }];
+        let with = |value: &str| origin_of("forms.example", "k", &plan(&format!(r#"{{"target":2,"value":"{value}"}}"#)), &page(1), &profile, &files);
+        assert!(with(" r1").is_some() && with("r2").is_none());
         let origin = kept(r#"{"target":2,"value":"Fresno"},{"target":3,"value":false},{"target":4,"value":"No"}"#).unwrap();
         let plan = Plan { site: origin.site, key: origin.key, reply: origin.reply, identities: origin.identities, ok: 1, ..Default::default() };
         let (content, _) = replay_of(&plan, &page(40), &profile, &[]).unwrap();
