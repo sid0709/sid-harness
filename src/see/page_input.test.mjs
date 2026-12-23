@@ -158,7 +158,7 @@ test('the offline fixture changes the checked state seen in the page map', () =>
     window.getComputedStyle = () => ({visibility: 'visible'});
     const context = {
         window, document, innerWidth: 600, innerHeight: 300, scrollX: 0, scrollY: 0,
-        Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, MutationObserver: class { observe() {} },
+        Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, MutationObserver: class { observe() {} }, performance,
         location: {href: 'https://local.example/verification.html', hash: ''},
         addEventListener() {},
     };

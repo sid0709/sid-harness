@@ -108,6 +108,7 @@
         const kit = {active, tag, role, label, box, clean, editable, shownFor, refs: globalThis.sidNodes || [], ...events(active)};
         return fillIn(args, {...kit, ...chooseIn(kit)});
     }
+    if (operation === "rest") return resting().rest(args);
     if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);
@@ -397,6 +398,8 @@
             attributeFilter: ["hidden", "open", "inert", "aria-hidden", "aria-expanded"],
         });
     }
+    const {watch} = resting();
+    watch(document);
     const focused = active();
     const result = measure();
     const nodes = [];
@@ -468,8 +471,9 @@
         }
         if (tag(el) === "iframe") {
             const body = el.contentDocument?.body;
-            if (body) walk(body, depth + 1, ++frameCount);
+            if (body) watch(el.contentDocument), walk(body, depth + 1, ++frameCount);
         }
+        if (el.shadowRoot) watch(el.shadowRoot);
         const children = tag(el) === "select" ? [] : el.shadowRoot?.childNodes || (tag(el) === "slot" && el.assignedNodes().length
             ? el.assignedNodes() : el.childNodes);
         const labeled = semantic && !["pane", "region", "group", "form", "main", "navigation"].includes(semantic);
