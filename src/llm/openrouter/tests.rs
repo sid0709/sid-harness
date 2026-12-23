@@ -2,6 +2,8 @@ use super::*;
 use super::codec::{ANTHROPIC_MAX_UNIONS, unions};
 use crate::ports::Message;
 
+mod answers;
+
 #[test]
 fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
     let request = ModelRequest {

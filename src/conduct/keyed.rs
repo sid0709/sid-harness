@@ -183,13 +183,13 @@ mod tests {
         let own = KeyClients::new(KeyProvider::OpenRouter, " ", Some("http://127.0.0.1:8080/v1".into()));
         assert_eq!(own.drawer().unwrap().bearer.as_str(), "Bearer local");
         assert!(!own.openrouter(), "it serves neither the web search nor another company's model");
-        // Asked in words of the server's chat model, not on a provider's Decisions API.
-        assert_eq!(own.decider("model-d").name(), "model-d");
-        assert_eq!(own.router("model-d").name(), "model-d");
+        // Asked in words of the server's chat model, not on a provider's Decisions API, whose models have names of their own.
+        assert_eq!((own.decider("").name(), own.router("").name()), ("", ""));
+        assert_eq!((own.decider("model-d").name(), own.router("model-d").name()), ("model-d", "model-d"));
 
         let keyed = KeyClients::new(KeyProvider::OpenRouter, "k1", None);
         assert_eq!(keyed.drawer().unwrap().bearer.as_str(), "Bearer k1");
-        assert_eq!(keyed.decider("").name(), "~typesafe/jev-latest", "the provider's own decision model");
+        assert_eq!((keyed.decider("").name(), keyed.router("").name()), ("~typesafe/jev-latest", "~typesafe/jev-latest"), "the provider's own decision model");
         assert!(KeyClients::new(KeyProvider::OpenAi, "", None).drawer().unwrap().bearer.as_str() == "Bearer ");
     }
 }

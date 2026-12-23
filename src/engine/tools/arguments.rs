@@ -56,6 +56,9 @@ mod tests {
         // A backslash at the end of a line carries the line on.
         assert_eq!(object("{\"code\":\"a = 1 + \\\n2\"}"), Some(json!({"code": "a = 1 + \\\n2"})));
         assert_eq!(object("{\"code\":\"tex = '\\usual \\u00e9'\n\"}"), Some(json!({"code": "tex = '\\usual é'\n"})));
+        // What is no JSON for another reason stays none, and a sign that begins an escape of its own stays one.
+        assert_eq!(object("{\"code\": print(1)\n}"), None);
+        assert_eq!(object("{\"code\":\"a\\tb \\\\ \\\"c\\\"\n\"}"), Some(json!({"code": "a\tb \\ \"c\"\n"})));
         // Between the strings a line break is JSON's own.
         assert_eq!(object("{\n \"a\":\r\n \"b\nc\"\n}"), Some(json!({"a": "b\nc"})));
     }
