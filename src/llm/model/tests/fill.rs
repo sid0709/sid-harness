@@ -165,6 +165,36 @@ fn a_control_named_by_its_label_is_a_field_first_and_waited_for_when_it_is_not_t
     assert!(actions[1].deferred && actions[1].target.is_none());
 }
 
+/// What an answer types as secret: what it calls one, and all that goes into a password box, however the box is named.
+#[test]
+fn a_secret_is_what_is_called_one_and_what_a_password_box_takes() {
+    let secrets = |json: &str| {
+        let mut actions = parse_reply(&format!(r#"{{"status":"working","message":"","actions":{json}}}"#)).unwrap().actions;
+        super::super::secrets(&mut actions, Some(&form()))
+    };
+    for (json, found) in [
+        (r#"[{"kind":"fill","entries":[{"target":3,"value":"River"},{"target":4,"value":"hush"},{"target":5,"value":3}]}]"#, vec!["hush"]),
+        (r#"[{"kind":"fill","entries":[{"label":"Password","value":"hush"},{"label":"First name","value":"River"}]}]"#, vec!["hush"]),
+        (r#"[{"kind":"fill","entries":[{"target":3,"value":"River","secret":true},{"target":5,"value":3,"secret":true},{"target":4,"value":""}]}]"#, vec!["River", "3"]),
+        (r#"[{"kind":"fill","target":4,"text":"hush"},{"kind":"fill","entries":[{"target":4,"value":"[private]"}]}]"#, vec!["hush"]),
+        (r#"[{"kind":"type","target":4,"text":"hush"},{"kind":"type","text":"1234","secret":true},{"kind":"type","text":"River"},{"kind":"type","target":3,"text":"River"}]"#, vec!["hush", "1234"]),
+        (r#"[{"kind":"click","target":4},{"kind":"fill","entries":[{"target":99,"value":"x"},{"value":"x"}]}]"#, vec![]),
+    ] {
+        assert_eq!(secrets(json), found, "{json}");
+    }
+    let mut unmapped = parse_reply(r#"{"status":"working","message":"","actions":[{"kind":"fill","entries":[{"target":4,"value":"hush"},{"target":5,"value":"3","secret":true}]}]}"#).unwrap().actions;
+    assert_eq!(super::super::secrets(&mut unmapped, None), ["3"]);
+}
+
+/// The history shows `[private]` for a secret: written back as a value, it is not typed as one.
+#[test]
+fn what_stands_for_a_secret_is_not_typed_in_its_place() {
+    for written in [r#"{"kind":"fill","entries":[{"target":4,"value":"[private]"}]}"#, r#"{"kind":"type","text":"[private]","secret":true}"#] {
+        let (actions, dropped) = checked(&format!("[{written}]"));
+        assert!(actions.is_empty() && dropped[0].contains("give the value itself"), "{written}: {dropped:?}");
+    }
+}
+
 #[test]
 fn a_box_that_agrees_in_the_persons_name_says_so_and_a_secret_is_in_no_check() {
     let (actions, dropped) = checked(r#"[{"kind":"fill","entries":[{"target":9,"value":true,"commit":"attest"},{"target":3,"vault":"national_id","value":null}],"check":"[3] value=\"12-34\""}]"#);

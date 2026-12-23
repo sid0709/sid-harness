@@ -14,6 +14,7 @@ impl Session {
             touched: Instant::now(),
             step_started: SystemTime::now(),
             pending_calls: Vec::new(),
+            unsaid: Default::default(),
             folded_now: 0,
             folds_total: 0,
             last_check: None,

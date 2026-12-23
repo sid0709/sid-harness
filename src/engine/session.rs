@@ -88,6 +88,8 @@ pub struct Session {
     /// The decision model's calls made since the last trace entry, which carries them; and the
     /// last checkpoint as the trace shows it, until an entry carries it.
     pub pending_calls: Vec<ModelCall>,
+    /// What the run typed as secret, which none of its files is to hold.
+    pub(crate) unsaid: crate::trace::Unsaid,
     /// How many turns of the history were folded since the last trace entry, which carries it;
     /// and how many in all.
     pub folded_now: usize,

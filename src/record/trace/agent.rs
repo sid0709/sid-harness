@@ -25,7 +25,16 @@ impl Agent {
     /// every entry of the trace, and when the person writes, since their words are part of it.
     pub(crate) fn save_state(&self, s: &Session) {
         let Some(tracer) = &self.trace else { return };
-        if let Ok(json) = serde_json::to_vec(&crate::state::RunState::of(s, &s.page_url, &s.page_title)) {
+        let state = crate::state::RunState::of(s, &s.page_url, &s.page_title);
+        let json = if s.unsaid.is_empty() {
+            serde_json::to_vec(&state)
+        } else {
+            serde_json::to_value(&state).and_then(|mut state| {
+                s.unsaid.out_of_state(&mut state);
+                serde_json::to_vec(&state)
+            })
+        };
+        if let Ok(json) = json {
             let _ = tracer.write_state(&s.id, &json);
         }
     }
@@ -71,6 +80,7 @@ impl Agent {
             self.log_event(s, "stale", serde_json::json!({"count": entry.stale}));
         }
         entry.actions = traced_actions(actions);
+        s.unsaid.out_of_step(&mut entry, &mut all);
         // A write that fails is the operator's to notice from the folder; the run goes on.
         let viewport = entry.viewport;
         let _ = tracer.record(&s.id, &entry, screenshot, survey, page.map(|map| (map, &viewport)), actions, &all);

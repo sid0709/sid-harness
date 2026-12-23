@@ -22,11 +22,11 @@ impl Agent {
     pub(super) fn apply_model_reply(&self, s: &mut Session, obs: &Observation, step: AnsweredLook) -> Step {
         let AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
-            person, replay_origin, replay_origin_used, answer, mut calls, observed_map,
+            person, replay_origin, replay_origin_used, answer, calls, observed_map,
         } = step;
-        let mut content = answer.content;
+        let content = answer.content;
         let mut reply = answer.reply;
-        super::filled::hide_secrets(&mut reply.actions, obs.page.as_ref(), &mut content, &mut calls);
+        s.unsaid.add(model::secrets(&mut reply.actions, obs.page.as_ref()));
         super::misfiled::take_misfiled_actions(&mut reply, &s.task.tools);
         // A key's tool types its value on the page: its call is the click and the typing it comes to.
         let mut key_notes = Vec::new();
@@ -337,7 +337,7 @@ impl Agent {
             self.start_plan_chain(s, obs.page.as_ref());
             s.plan_origin = match replay_origin {
                 Some(origin) => Some(origin),
-                None if self.config.replay => obs.page.as_ref().and_then(|page| plans::origin_of(&site, &plans::page_key(page), &content, page, &s.profile, &s.task.resources)),
+                None if self.config.replay => obs.page.as_ref().and_then(|page| plans::origin_of(&site, &plans::page_key(page), &s.unsaid.out_of(&content), page, &s.profile, &s.task.resources)),
                 None => None,
             };
             self.take_plan(s, planned, dropped)

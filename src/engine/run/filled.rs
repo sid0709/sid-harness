@@ -1,22 +1,8 @@
 //! What the run knows of a `fill` that the reading of the answer does not (`model::entries`): which of its values name a file
-//! it may attach, and what is kept of the answer when some of them are secret.
+//! it may attach.
 
-use crate::history::kept;
-use crate::model::{self, RawAction};
-use crate::page::PageMap;
+use crate::model::RawAction;
 use crate::session::Session;
-use crate::trace::ModelCall;
-
-/// Takes the words the fills of an answer type as secret out of the answer as it is kept, in the history and in the trace.
-pub(super) fn hide_secrets(actions: &mut [RawAction], page: Option<&PageMap>, content: &mut String, calls: &mut [ModelCall]) {
-    let secrets = model::secrets(actions, page);
-    if secrets.is_empty() {
-        return;
-    }
-    for text in calls.iter_mut().map(|call| &mut call.content).chain([content]) {
-        *text = kept::without_secrets(text, &secrets);
-    }
-}
 
 impl Session {
     /// Says of each entry whose value is the name of a file of the run which file that is: one the person gave, by its id or its

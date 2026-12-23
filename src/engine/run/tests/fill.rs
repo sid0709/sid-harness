@@ -105,12 +105,13 @@ fn an_entry_the_person_must_allow_waits_alone() {
     assert!(agent.session(&id).unwrap().lock().unwrap().plan.is_empty(), "the button that sends waits for the answers");
 }
 
-/// What earlier steps filled in is a line of names in the history, and a secret stands nowhere in it, nor in the trace.
+/// What earlier steps filled in is a line of names in the history. A secret stands in none of the files the run leaves; the model has
+/// it still in the answer it gave, since a password it made up is to be typed again on the next page.
 #[test]
-fn the_history_keeps_a_fill_short_and_no_secret() {
+fn the_history_keeps_a_fill_short_and_the_files_no_secret() {
     let dir = std::env::temp_dir().join(format!("harness-trace-fill-{}", std::process::id()));
     let entries: Vec<String> = ["\"target\":1,\"value\":\"River\"", "\"target\":2,\"value\":\"77-12\",\"secret\":true"].iter().map(|entry| format!("{{{entry}}}")).collect();
-    let reply = format!(r#"{{"status":"working","message":"Filling.","actions":[{{"kind":"fill","entries":[{}],"check":null}}]}}"#, entries.join(","));
+    let reply = format!(r#"{{"status":"working","message":"Filling in 77-12.","memo":"The number is 77-12.","actions":[{{"kind":"fill","entries":[{}],"check":null}}]}}"#, entries.join(","));
     let (model, calls) = Recording::new(&reply);
     let agent = Agent::new(Config::default(), model).with_decider(Asked::of(&[]).0).with_trace_dir(&dir);
     let id = agent.start(dom("Fill it in"), Profile::default());
@@ -119,10 +120,15 @@ fn the_history_keeps_a_fill_short_and_no_secret() {
     let calls = calls.lock().unwrap();
     let said: String = calls[1].iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n");
     assert!(said.contains("s1a1 done (filled in: 2 controls hold what you gave)") && said.contains("- National ID: [private]"), "{said}");
-    assert!(!said.contains("77-12"), "{said}");
+    let answered = calls[1].iter().find(|message| message.role == crate::ports::Role::Assistant).unwrap();
+    assert!(answered.text.contains(r#""value":"77-12""#), "{}", answered.text);
+    let mut left = 0;
     for file in std::fs::read_dir(dir.join(&id)).unwrap() {
         let path = file.unwrap().path();
-        assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("77-12"), "{}", path.display());
+        let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+        assert!(!text.contains("77-12"), "{}", path.display());
+        left += usize::from(text.contains("[private]"));
     }
+    assert!(left >= 4, "the entries, the calls and the state say that something stood there: {left}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

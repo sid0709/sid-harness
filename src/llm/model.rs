@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::action::{Action, Commit, Kind, Point, Target};
 use crate::anchor;
 use crate::check::Check;
+use crate::ledger::PRIVATE;
 use crate::observe::Viewport;
 use crate::page::{PageMap, PageNode};
 use crate::run::{Status, StopInfo};
@@ -47,6 +48,8 @@ const MAX_LABEL_CHARS: usize = crate::TEXT_CHARS;
 /// The longest question for the CAPTCHA model: a sentence or two about what the picture shows.
 const MAX_CAPTCHA_QUESTION_CHARS: usize = 1000;
 const DEFAULT_WAIT_MS: u64 = 1000;
+/// Said of `ledger::PRIVATE` written where the value it stands for is to be typed.
+const NOT_KEPT: &str = "[private] only stands for a value your history does not keep: give the value itself";
 
 /// What the model answers at each step.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

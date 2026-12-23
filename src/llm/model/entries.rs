@@ -14,7 +14,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Kind, Point, RawAction, Target, clip_text};
+use super::{Kind, NOT_KEPT, Point, RawAction, Target, clip_text};
 use crate::act::fill::{ends_at, on_of};
 use crate::action::{Action, label_words};
 use crate::anchor;
@@ -201,11 +201,29 @@ impl RawAction {
     }
 }
 
-/// What the fills of an answer type as secret, in their words: what an entry says is one, and what goes into a password box.
+/// What an answer types as secret, in its words: what it says is one, and what goes into a password box.
 pub(crate) fn secrets(actions: &mut [RawAction], page: Option<&PageMap>) -> Vec<String> {
-    let password = |id: u32| page.is_some_and(|page| page.nodes.iter().any(|node| node.id == id && node.kind == "password"));
-    let of_a_fill = actions.iter_mut().filter(|action| action.kind == "fill").flat_map(|action| action.fill_entries().iter());
-    of_a_fill.filter(|entry| entry.secret == Some(true) || entry.target.is_some_and(password)).filter_map(|entry| words(&entry.value)).filter(|text| !text.is_empty()).collect()
+    let password = |target: Option<u32>, label: Option<&str>, within: Option<&str>| {
+        let Some(page) = page else { return false };
+        let at = match (target, label) {
+            (Some(id), _) => page.nodes.iter().position(|node| node.id == id),
+            (None, Some(label)) => anchor::find_field(page, label, within.unwrap_or("")).ok(),
+            (None, None) => None,
+        };
+        at.is_some_and(|at| page.nodes[at].kind == "password")
+    };
+    let mut found = Vec::new();
+    for action in actions {
+        if action.kind == "type" && (action.secret == Some(true) || password(action.target, None, None)) {
+            found.extend(action.text.clone());
+        }
+        if action.kind == "fill" {
+            let secret = |entry: &&RawEntry| entry.secret == Some(true) || password(entry.target, entry.label.as_deref(), entry.within.as_deref());
+            found.extend(action.fill_entries().iter().filter(secret).filter_map(|entry| words(&entry.value)));
+        }
+    }
+    found.retain(|text| !text.is_empty() && text != PRIVATE);
+    found
 }
 
 fn alone(input: &RawAction) -> RawEntry {
@@ -264,7 +282,7 @@ fn singles(entry: &RawEntry, page: Option<&PageMap>, first: bool) -> Result<Vec<
         (None, None) => return Err("it names no control".into()),
     };
     if entry.value.as_str() == Some(PRIVATE) {
-        return Err(format!("{PRIVATE} only stands for a value your history does not keep: give the value itself"));
+        return Err(NOT_KEPT.to_string());
     }
     let vault = entry.vault.as_deref().filter(|key| !key.trim().is_empty());
     if entry.value.is_null() && vault.is_none() {

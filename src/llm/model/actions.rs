@@ -92,6 +92,9 @@ pub(super) fn kind_of(input: &RawAction, vp: &Viewport, aimed: Option<Point>) ->
                 // Typing nothing is how a person empties a box: select what is in it, delete it.
                 return Ok(Kind::Key { keys: "Control+a Backspace".to_string() });
             }
+            if text == PRIVATE {
+                return Err(NOT_KEPT.to_string());
+            }
             if text.chars().count() > MAX_TYPE_CHARS {
                 return Err(format!("the text is longer than {MAX_TYPE_CHARS} characters"));
             }
