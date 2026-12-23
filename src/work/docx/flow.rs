@@ -96,6 +96,30 @@ impl Flow {
         }
         self.blocks.push(block);
     }
+
+    /// Draws the line above what was laid out from this place on. The room before the first of them, wherever it was put, is
+    /// that outside of the line and that within it.
+    fn line_above(&mut self, from: usize, line: Line, outside: f32, place: &Place) {
+        if from == 0 {
+            self.top = outside;
+        }
+        let (before, laid) = self.blocks.split_at_mut(from);
+        let last = if let Some(Block::Paragraph(last)) = before.last_mut() { Some(&mut last.setting.after) } else { None };
+        match &mut laid[0] {
+            Block::Paragraph(first) => {
+                let room = last.filter(|after| **after > 0.).unwrap_or(&mut first.setting.before);
+                let within = *room - outside - line.width;
+                *room = outside;
+                first.setting.lines[TOP] = Some((line, within.clamp(1., FURTHEST)));
+            }
+            // A table has no line above that goes further than its cells.
+            Block::Table(_) => {
+                let mut ruled = ruled(line, place);
+                ruled.setting.after = if let Some(after) = last { std::mem::replace(after, outside) - outside - line.width } else { 0. };
+                self.blocks.insert(from, Block::Paragraph(ruled));
+            }
+        }
+    }
 }
 
 /// A paragraph with nothing in it, this high: two tables that meet are one to Word.
@@ -105,6 +129,15 @@ fn thin(high: f32) -> Paragraph {
     letters.size = 1.;
     let setting = Setting { before: (high - 1.2).max(0.), ..Setting::of(&look) };
     Paragraph { kind: Kind::Text, setting, letters, bits: Vec::new(), item: None, names: Vec::new() }
+}
+
+/// A line across, with nothing in it.
+fn ruled(line: Line, place: &Place) -> Paragraph {
+    let mut paragraph = thin(0.);
+    paragraph.setting.left = place.left;
+    paragraph.setting.right = place.right;
+    paragraph.setting.lines[TOP] = Some((line, 0.));
+    paragraph
 }
 
 impl Writer<'_> {
@@ -258,7 +291,8 @@ impl Writer<'_> {
             return self.boxed(at, look, ground, padding, &inner, flow);
         }
         let from = flow.blocks.len();
-        flow.padding(padding[TOP]);
+        let outside = flow.sure + flow.margin;
+        flow.padding(padding[TOP] + line(TOP));
         self.laid(at, look, &inner, flow);
         if self.wrappers.contains(&at) {
             flow.padding(padding[BOTTOM]);
@@ -274,21 +308,13 @@ impl Writer<'_> {
             return;
         }
         let laid = &mut flow.blocks[from..];
-        let draw = |block: &mut Block, side: usize| {
-            if let (Block::Paragraph(paragraph), Some(line)) = (block, look.lines[side]) {
-                paragraph.setting.lines[side] = Some((line, padding[side].clamp(1., FURTHEST)));
-            }
-        };
         for side in [LEFT, RIGHT] {
-            laid.iter_mut().filter(|block| matches!(block, Block::Paragraph(one) if one.setting.left == inner.left)).for_each(|block| draw(block, side));
-        }
-        // The line above stands before the padding that was put before the first of them.
-        if look.lines[TOP].is_some() && let Block::Paragraph(first) = &mut laid[0] {
-            first.setting.before = (first.setting.before - padding[TOP]).max(0.);
-        }
-        draw(&mut laid[0], TOP);
-        if let Some(last) = laid.last_mut() {
-            draw(last, BOTTOM);
+            let Some(line) = look.lines[side] else { continue };
+            for block in laid.iter_mut() {
+                if let Block::Paragraph(one) = block && one.setting.left == inner.left {
+                    one.setting.lines[side] = Some((line, padding[side].clamp(1., FURTHEST)));
+                }
+            }
         }
         if look.whole {
             let last = laid.len() - 1;
@@ -298,8 +324,21 @@ impl Writer<'_> {
                 }
             });
         }
-        if look.lines[BOTTOM].is_none() {
-            flow.padding(padding[BOTTOM]);
+        if let Some(line) = look.lines[TOP] {
+            flow.line_above(from, line, outside, &inner);
+        }
+        match (look.lines[BOTTOM], flow.blocks.last()) {
+            (Some(line), Some(Block::Paragraph(_))) => {
+                let within = flow.rest() + padding[BOTTOM];
+                if let Some(Block::Paragraph(last)) = flow.blocks.last_mut() {
+                    last.setting.lines[BOTTOM] = Some((line, within.clamp(1., FURTHEST)));
+                }
+            }
+            (Some(line), _) => {
+                flow.padding(padding[BOTTOM]);
+                flow.put(Block::Paragraph(ruled(line, &inner)));
+            }
+            _ => flow.padding(padding[BOTTOM]),
         }
     }
 
@@ -330,6 +369,10 @@ impl Writer<'_> {
                 one.setting.right += place.right;
                 one.setting.stops.iter_mut().for_each(|(_, stop)| *stop += place.left);
                 one.setting.ground = ground;
+                // The ground goes as far as the margins of what is on it.
+                let mut padding = padding;
+                padding[TOP] += std::mem::take(&mut one.setting.before);
+                padding[BOTTOM] += room;
                 for side in [TOP, RIGHT, BOTTOM, LEFT] {
                     // A ground goes as far as the lines around it: without one, a line of its own colour stands there.
                     let hidden = ground.filter(|_| padding[side] >= 1.).map(|colour| Line { width: 0.5, colour, kind: Stroke::Solid });
@@ -356,11 +399,7 @@ impl Writer<'_> {
             Line { width: high, colour, kind: Stroke::Solid }
         });
         let Some(line) = look.lines[BOTTOM].or(ground).or(look.lines[TOP]) else { return };
-        let mut paragraph = thin(0.);
-        paragraph.setting.left = place.left;
-        paragraph.setting.right = place.right;
-        paragraph.setting.lines[TOP] = Some((line, 0.));
-        flow.put(Block::Paragraph(paragraph));
+        flow.put(Block::Paragraph(ruled(line, place)));
     }
 
     /// Whether something stands among the words of a line: words, and an element with nothing in it that stands by itself.

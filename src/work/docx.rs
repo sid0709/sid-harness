@@ -73,9 +73,15 @@ pub(super) fn written(page: &str, beside: Beside, draws: Draws) -> Document {
     widen(&mut blocks, free);
     margins[LEFT] += free[0];
     margins[RIGHT] += free[1];
+    // The room above the first of them is the paper's when it has none of its own, and is said once.
     match blocks.first_mut() {
         Some(Block::Paragraph(first)) if margins[TOP] >= SMALL => first.setting.before = above,
-        _ => margins[TOP] += above,
+        first => {
+            margins[TOP] += above;
+            if let Some(Block::Paragraph(first)) = first {
+                first.setting.before = 0.;
+            }
+        }
     }
     if margins[BOTTOM] < SMALL {
         margins[BOTTOM] += below;

@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use crate::browse::markdown::escape;
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Piece<'a> {
     /// A tag opened, by its name without its prefix; `closed` when it holds nothing (`<br/>`).
@@ -170,6 +172,13 @@ const NAMED: &[(&str, &str)] = &[
     ("eacute", "é"), ("egrave", "è"), ("agrave", "à"), ("aacute", "á"), ("iacute", "í"), ("oacute", "ó"), ("uacute", "ú"),
     ("ntilde", "ñ"), ("ouml", "ö"), ("uuml", "ü"), ("auml", "ä"), ("szlig", "ß"), ("ccedil", "ç"), ("oslash", "ø"),
 ];
+
+/// The words as a part of an office file holds them: a sign that XML has no place for would make all of the file unreadable, and
+/// is left out.
+pub(super) fn in_xml(words: &str) -> String {
+    let fits = |sign: &char| matches!(sign, '\t' | '\n' | '\r') || !sign.is_control() && !matches!(sign, '\u{FFFE}' | '\u{FFFF}');
+    escape(&words.chars().filter(fits).collect::<String>())
+}
 
 /// The words with their escaped signs as they are read; an escape that is none stays as it was written.
 pub(crate) fn decode(text: &str) -> Cow<'_, str> {

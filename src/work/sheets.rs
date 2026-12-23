@@ -1,7 +1,6 @@
 //! Tables as rows of cells: read from and written to words with a mark between the cells, and written as a workbook.
 
-use super::{names, zip::pack};
-use crate::browse::markdown::escape;
+use super::{markup::in_xml, names, zip::pack};
 
 /// A table with the name of its sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +68,7 @@ pub(super) fn workbook(tables: &[Table]) -> Vec<u8> {
         let number = at + 1;
         let name = sheet_name(&table.name, number, &names);
         kinds.push_str(&format!("<Override PartName=\"/xl/worksheets/sheet{number}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"));
-        sheets.push_str(&format!("<sheet name=\"{}\" sheetId=\"{number}\" r:id=\"rId{number}\"/>", escape(&name)));
+        sheets.push_str(&format!("<sheet name=\"{}\" sheetId=\"{number}\" r:id=\"rId{number}\"/>", in_xml(&name)));
         links.push_str(&format!("<Relationship Id=\"rId{number}\" Type=\"{LINKS}/worksheet\" Target=\"worksheets/sheet{number}.xml\"/>"));
         files.push((format!("xl/worksheets/sheet{number}.xml"), format!("{head}<worksheet xmlns=\"{SHEET}\"><sheetData>{}</sheetData></worksheet>", cells(&table.rows))));
         names.push(name);
@@ -90,8 +89,7 @@ fn cells(rows: &[Vec<String>]) -> String {
             if is_number(cell) {
                 out.push_str(&format!("<c r=\"{place}\"><v>{cell}</v></c>"));
             } else {
-                let words: String = cell.chars().filter(|sign| !sign.is_control() || matches!(sign, '\n' | '\t')).collect();
-                out.push_str(&format!("<c r=\"{place}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", escape(&words)));
+                out.push_str(&format!("<c r=\"{place}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", in_xml(cell)));
             }
         }
         out.push_str("</row>");

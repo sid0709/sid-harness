@@ -6,9 +6,9 @@ use super::{
     fonts,
     model::{Block, Kind, Paragraph},
 };
-use crate::{
-    browse::markdown::escape,
-    work::page::look::{Align, Caps, Letters, Line, Look, Shift, Stroke},
+use crate::work::{
+    markup::in_xml,
+    page::look::{Align, Caps, Letters, Line, Look, Shift, Stroke},
 };
 
 /// How much higher than its letters a font's own line is, about: Word tells the height of a line by that, a page by the
@@ -128,7 +128,7 @@ pub(super) fn letters(letters: &Letters, there: Option<&Letters>) -> String {
     if differs(&|there| there.faces == letters.faces) {
         let (name, _) = fonts::chosen(&letters.faces);
         let eastern = fonts::eastern(&letters.faces).unwrap_or_else(|| name.clone());
-        let (name, eastern) = (escape(&name), escape(&eastern));
+        let (name, eastern) = (in_xml(&name), in_xml(&eastern));
         out.push_str(&format!("<w:rFonts w:ascii=\"{name}\" w:hAnsi=\"{name}\" w:eastAsia=\"{eastern}\" w:cs=\"{name}\"/>"));
     }
     let mut switch = |names: &[&str], on: bool, was: Option<bool>| {

@@ -150,6 +150,14 @@ fn a_table_keeps_its_spans_its_head_and_its_order() {
 }
 
 #[test]
+fn a_cell_goes_down_no_further_than_its_part_of_the_table() {
+    let made = plain("td,th{border:1px solid #333}", "<table><thead><tr><th rowspan=3>a<th>b</thead><tbody><tr><td>c<td>d<tr><td rowspan=9>e<td>f<tr><td>g</tbody></table>");
+    assert_eq!(made.words(), "a | b\nc | d\ne | f\n | g");
+    let body = made.body();
+    assert_eq!((body.matches("<w:vMerge/>").count(), body.matches("<w:bottom w:val=\"single\"").count()), (1, 7), "every cell but the one that goes on below has its line: {body}");
+}
+
+#[test]
 fn the_marks_of_a_list_are_those_the_page_draws() {
     let made = plain(
         "ul,ol{padding-left:30pt}.own{list-style:none;padding:0}.own li{position:relative;padding-left:20pt}.own li::before{content:'✓';position:absolute;left:0;color:#008000}\
@@ -184,6 +192,25 @@ fn the_room_between_two_is_the_larger_of_theirs_and_is_said_once() {
 }
 
 #[test]
+fn a_line_above_stands_between_the_room_outside_and_the_room_within() {
+    let room = |style: &str, body: &str| {
+        let made = plain(&format!("div{{margin:20pt 0;padding:10pt 0}}{style}"), &format!("<p>a<p>b<p>c<p>d<p>one{body}<p>end<p>e<p>f"));
+        let told = |words: &str, name: &str| values(&made.paragraph(words), name).first().map_or("-".into(), |value| value.to_string());
+        let line = |words: &str| made.paragraph(words).split("<w:pBdr>").nth(1).map_or("-".into(), |lines| values(lines, "w:space=\"").join(" "));
+        (told("one", "w:after=\""), line("two"), told("two", "w:after=\""))
+    };
+    let of = |after: &str, line: &str, end: &str| (after.to_owned(), line.to_owned(), end.to_owned());
+    assert_eq!(room("div{border-top:1pt solid}", "<div><p>two</div>"), of("400", "10", "600"));
+    assert_eq!(room("div{border-top:1pt solid;border-bottom:1pt solid}div p{margin:4pt 0}", "<div><p>two</div>"), of("400", "14 14", "400"), "the margins within are within the lines");
+    assert_eq!(room("div{border-top:1pt solid;padding:0}div p{margin:30pt 0 0}", "<div><p>two</div>"), of("400", "30", "400"), "a line keeps the two margins apart");
+    let made = plain("div{border-top:1pt solid;border-bottom:2pt solid;padding:6pt 0}section{display:flex}article{width:50%}", "<p>one<div><section><article><p>a<p>b</article><article><p>c<p>d</article></section></div><p>end");
+    let body = made.body();
+    let (before, after) = body.split_once("<w:tbl>").unwrap();
+    assert!(before.rsplit("<w:p>").next().unwrap().contains("<w:top w:val=\"single\" w:sz=\"8\""), "above columns the line is one of its own: {before}");
+    assert!(after.split("</w:tbl>").nth(1).unwrap().contains("<w:top w:val=\"single\" w:sz=\"16\""), "and below them: {after}");
+}
+
+#[test]
 fn the_paper_its_margins_and_what_stands_at_its_edges_are_the_pages() {
     let made = made("<style>@page{size:A4 landscape;margin:20mm 15mm;@bottom-center{content:'Page ' counter(page) ' of ' counter(pages)}@top-right{content:'Plan'}}body{margin:0}</style><p>a");
     let body = made.body();
@@ -193,8 +220,12 @@ fn the_paper_its_margins_and_what_stands_at_its_edges_are_the_pages() {
     let footer = made.part("word/footer.xml");
     assert!(footer.contains("Page ") && footer.contains("\" PAGE \"") && footer.contains("\" NUMPAGES \"") && footer.contains("w:val=\"center\""), "{footer}");
     assert_eq!(made.words(), "Plan\n\na\n\nPage 1 of 1");
-    let none = plain("@page{margin:0}body{padding:30pt}", "<p>a");
-    assert_eq!(values(&none.body(), "w:left=\""), ["600"], "the room a page keeps itself is the margin of the paper");
+    let none = plain("@page{margin:0}body{padding:30pt}", "<p>a<p>b<p>c").body();
+    assert_eq!((values(&none, "w:left=\""), values(&none, "w:top=\""), values(&none, "w:before=\"")), (vec!["600"], vec!["600"], vec![]), "the room a page keeps itself is the margin of the paper, once");
+    let lined = |paper: &str| plain(&format!("@page{{margin:{paper}}}body{{padding:30pt}}div{{border-top:1pt solid;padding-top:8pt}}"), "<div><p>a</div><p>b<p>c<p>d");
+    let (none, some) = (lined("0").body(), lined("40pt"));
+    assert_eq!((values(&none, "w:top=\""), values(&none, "w:space=\""), values(&none, "w:before=\"")), (vec!["600"], vec!["8"], vec![]), "{none}");
+    assert_eq!((values(&some.body(), "w:top=\""), values(&some.paragraph("a"), "w:before=\"")), (vec!["800"], vec!["600"]), "what stands within a line is not above it");
 }
 
 #[test]
@@ -211,6 +242,14 @@ fn what_is_painted_behind_words_and_around_them_is_kept() {
 }
 
 #[test]
+fn a_ground_goes_as_far_as_the_margins_within_it() {
+    let made = plain(".n{background:#eeeeee;padding:6pt;margin:20pt 0}.n p{margin:4pt 0 10pt}", "<p>a<p>b<p>c<p>one<div class=n><p>two</div><p>end<p>e");
+    let two = made.paragraph("two");
+    assert_eq!(values(two.split("<w:pBdr>").nth(1).unwrap().split("</w:pBdr>").next().unwrap(), "w:space=\""), ["10", "6", "16", "6"], "{two}");
+    assert_eq!((values(&made.paragraph("one"), "w:after=\""), values(&two, "w:after=\""), values(&two, "w:before=\"")), (vec!["400"], vec!["400"], vec!["0"]));
+}
+
+#[test]
 fn pictures_stand_where_they_do_and_say_what_they_show() {
     let page = "<style>body{margin:0}</style><p>Before <img src=photo.png alt='A boat' width=20> after<p><img src=photo.png style='float:right;width:30pt' alt=boat>Around it<p><img src=gone.png alt='Not there'><svg width=10 height=10></svg>";
     let made = made(page);
@@ -220,6 +259,17 @@ fn pictures_stand_where_they_do_and_say_what_they_show() {
     assert_eq!(made.0.names().filter(|name| name.starts_with("word/media/")).count(), 2, "one picture shown twice is kept once");
     assert_eq!(made.words(), "Before  after\nAround it\nNot there");
     assert_eq!(written(page, &|_| None, &|_, _, _| None).missing, ["photo.png", "gone.png"]);
+}
+
+#[test]
+fn signs_a_document_cannot_hold_are_in_no_part_of_it() {
+    let page = "<html lang='de&#6;'><title>The&#2; plan</title><style>li::marker{content:'\\1 -'}</style><p style='font-family:A&#5;rial'><a href='https://example.org/&#3;x'>to</a><img src=photo.png alt='A&#4; boat'><ul><li>one</ul>";
+    let made = made(page);
+    for name in made.0.names().filter(|name| name.ends_with(".xml") || name.ends_with(".rels")) {
+        let bad: Vec<char> = made.part(name).chars().filter(|sign| sign.is_control() && !matches!(sign, '\n' | '\r' | '\t')).collect();
+        assert!(bad.is_empty(), "{bad:?} in {name}");
+    }
+    assert!(made.part("docProps/core.xml").contains("The plan") && made.body().contains("A boat") && made.part("word/numbering.xml").contains("w:val=\"-\""));
 }
 
 #[test]

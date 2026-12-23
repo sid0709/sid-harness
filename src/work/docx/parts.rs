@@ -7,7 +7,7 @@ use super::{
     pictures::Picture,
     styles::twips,
 };
-use crate::{browse::markdown::escape, work::zip::pack};
+use crate::work::{markup::in_xml, zip::pack};
 
 const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 /// The names of the formats a document is written in.
@@ -53,7 +53,7 @@ pub(super) fn packed(parts: &Parts) -> Vec<u8> {
     }
     kinds.push_str("</Types>");
     for (at, link) in parts.links.iter().enumerate() {
-        ties.push_str(&format!("<Relationship Id=\"link{}\" Type=\"{KINDS}/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>", at + 1, escape(link)));
+        ties.push_str(&format!("<Relationship Id=\"link{}\" Type=\"{KINDS}/hyperlink\" Target=\"{}\" TargetMode=\"External\"/>", at + 1, in_xml(link)));
     }
     let pictures: Vec<String> = parts.pictures.iter().enumerate().map(|(at, picture)| format!("media/picture{}.{}", at + 1, picture.end)).collect();
     for (at, name) in pictures.iter().enumerate() {
@@ -66,7 +66,7 @@ pub(super) fn packed(parts: &Parts) -> Vec<u8> {
     ));
     let core = format!(
         "{HEAD}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title></cp:coreProperties>",
-        escape(parts.title)
+        in_xml(parts.title)
     );
     let document = format!("{HEAD}<w:document {NAMES}><w:body>{}</w:body></w:document>", parts.body);
     let numbering = format!("{HEAD}<w:numbering {NAMES}>{}</w:numbering>", parts.numbering);
@@ -107,7 +107,7 @@ fn languages(said: &str) -> String {
         _ => own,
     };
     let is_eastern = ["ko", "ja", "zh"].iter().any(|start| named.to_ascii_lowercase().starts_with(start));
-    if is_eastern { format!("<w:lang w:val=\"en-US\" w:eastAsia=\"{}\"/>", escape(named)) } else { format!("<w:lang w:val=\"{}\"/>", escape(named)) }
+    if is_eastern { format!("<w:lang w:val=\"en-US\" w:eastAsia=\"{}\"/>", in_xml(named)) } else { format!("<w:lang w:val=\"{}\"/>", in_xml(named)) }
 }
 
 fn styles(parts: &Parts) -> String {
@@ -138,14 +138,14 @@ fn fonts(faces: &[&str]) -> String {
         if known.contains(&name) {
             continue;
         }
-        let other = other.map(|other| format!("<w:altName w:val=\"{}\"/>", escape(&other))).unwrap_or_default();
+        let other = other.map(|other| format!("<w:altName w:val=\"{}\"/>", in_xml(&other))).unwrap_or_default();
         let like = match faces.rsplit(',').next().unwrap_or("").trim() {
             "serif" => "<w:family w:val=\"roman\"/>",
             "sans-serif" => "<w:family w:val=\"swiss\"/>",
             "monospace" => "<w:family w:val=\"modern\"/>",
             _ => "",
         };
-        out.push_str(&format!("<w:font w:name=\"{}\">{other}{like}</w:font>", escape(&name)));
+        out.push_str(&format!("<w:font w:name=\"{}\">{other}{like}</w:font>", in_xml(&name)));
         known.push(name);
     }
     format!("{HEAD}<w:fonts {NAMES}>{out}</w:fonts>")
@@ -169,8 +169,8 @@ pub(super) fn numbering(lists: &Lists, blocks: &[Block]) -> String {
             let own = if level == *depth { mark.clone() } else { usual(mark, level) };
             let first = if level == *depth { *start } else { 1 };
             let (kind, words) = match &own {
-                Mark::Words(words) => ("bullet", escape(words)),
-                Mark::Count { kind, before, after } => (*kind, format!("{}%{}{}", escape(before), level + 1, escape(after))),
+                Mark::Words(words) => ("bullet", in_xml(words)),
+                Mark::Count { kind, before, after } => (*kind, format!("{}%{}{}", in_xml(before), level + 1, in_xml(after))),
             };
             format!(
                 "<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"{first}\"/><w:numFmt w:val=\"{kind}\"/>{after}<w:lvlText w:val=\"{words}\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{}\" w:hanging=\"{}\"/></w:pPr>{look}</w:lvl>",

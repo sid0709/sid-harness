@@ -7,9 +7,9 @@ use super::{
     pictures::Picture,
     styles::{Styles, aligned, letters, line, spacing, twips},
 };
-use crate::{
-    browse::markdown::escape,
-    work::page::look::{Align, BOTTOM, LEFT, Letters, RIGHT, TOP},
+use crate::work::{
+    markup::in_xml,
+    page::look::{Align, BOTTOM, LEFT, Letters, RIGHT, TOP},
 };
 
 /// The unit of a picture's size, to a point.
@@ -103,7 +103,7 @@ impl<'a> Page<'a> {
         match bit {
             Bit::Words { said, .. } => {
                 let look = if said.chars().any(is_from_right) { look.strip_suffix("</w:rPr>").map_or("<w:rPr><w:rtl/></w:rPr>".into(), |look| format!("{look}<w:rtl/></w:rPr>")) } else { look };
-                out.push_str(&format!("<w:r>{look}<w:t xml:space=\"preserve\">{}</w:t></w:r>", escape(said)));
+                out.push_str(&format!("<w:r>{look}<w:t xml:space=\"preserve\">{}</w:t></w:r>", in_xml(said)));
             }
             Bit::Break => out.push_str(&format!("<w:r>{look}<w:br/></w:r>")),
             Bit::Tab => out.push_str(&format!("<w:r>{look}<w:tab/></w:r>")),
@@ -117,7 +117,7 @@ impl<'a> Page<'a> {
 
     fn picture(&mut self, at: usize, width: f32, height: f32, side: Option<Align>) -> String {
         self.drawn += 1;
-        let (number, shown) = (self.drawn, escape(&self.pictures[at].shown));
+        let (number, shown) = (self.drawn, in_xml(&self.pictures[at].shown));
         let (wide, high) = ((width * EMU).round() as i64, (height * EMU).round() as i64);
         let name = format!("Picture {number}");
         let (begins, wraps, ends) = match side {

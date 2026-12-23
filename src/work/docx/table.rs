@@ -163,7 +163,13 @@ impl Writer<'_> {
         rows.sort_by_key(|row| !row.head);
         // Cells that go down into the rows below: the spot, and how many rows are left of it.
         let mut open: Vec<(Spot, usize)> = Vec::new();
-        for row in &mut rows {
+        for number in 0..rows.len() {
+            // They end with their part of the table, however many rows they ask for.
+            if number > 0 && rows[number].group != rows[number - 1].group {
+                open.clear();
+                rows[number - 1].spots.iter_mut().for_each(|spot| spot.ends = true);
+            }
+            let row = &mut rows[number];
             for (spot, left) in &mut open {
                 *left -= 1;
                 row.spots.push(Spot { down: Down::GoesOn, ends: *left == 0, ..*spot });
@@ -185,6 +191,9 @@ impl Writer<'_> {
                 column += over;
             }
             row.spots.sort_by_key(|spot| spot.column);
+        }
+        if let Some(last) = rows.last_mut() {
+            last.spots.iter_mut().for_each(|spot| spot.ends = true);
         }
         // A first row of nothing but heads is the head of the table, said so or not.
         if let [first, _, ..] = rows.as_mut_slice() {
