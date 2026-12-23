@@ -2,7 +2,7 @@
 //! platform knows how to do on its own engine; none says how a page is read or worked, which is the harness's. Sid's
 //! desktop answers on Chromium (CEF and its DevTools protocol), a phone on its web view.
 
-use std::{fmt, path::PathBuf};
+use std::{fmt, path::PathBuf, time::Duration};
 
 use serde_json::Value;
 
@@ -215,6 +215,20 @@ pub struct ChildFrame {
     pub url: String,
 }
 
+/// Something a page asked the network for that may change what it shows: a document, a script, a style sheet or data, or a channel
+/// it keeps open. Its pictures, fonts and films are none, nor what it only reports to somebody.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// How long ago it was asked for.
+    pub began: Duration,
+    /// How long ago it had come, or failed to. None while it is still to come.
+    pub ended: Option<Duration>,
+    /// It is the document the page itself goes to. A document has come when it is answered: the page says how much of it is there.
+    pub leaves: bool,
+    /// It is a channel (a socket, a stream of events): it stays open, and what it brings comes when it likes.
+    pub stays: bool,
+}
+
 /// The platform's page: one thing at a time, each answered or refused in its own words. Its answers that are no
 /// type of the harness's (the tab's state, the run's tabs) are the JSON the platform's window gives.
 pub trait Page: Send + Sync {
@@ -270,6 +284,12 @@ pub trait Page: Send + Sync {
     fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
         let _ = call;
         Err(PageError::new("This browser keeps no page of a site out of sight for a skill: use the site's own pages instead."))
+    }
+    /// What the page asked the network for in the last seconds (ten will do), and all of it that is still to come. A platform that
+    /// does not know says None, and a look then waits a little longer for the page to be still.
+    fn asked(&self, page: PageId) -> Option<Vec<Asked>> {
+        let _ = page;
+        None
     }
     /// The page's frames of other sites that the page script is ready in (`ready` makes it so in each). A platform that
     /// runs the script in every frame from the main one has none.

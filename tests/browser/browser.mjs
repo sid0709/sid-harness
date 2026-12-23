@@ -13,6 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { chromium } from 'playwright';
 
+import { Asked } from './asked.mjs';
 import { evaluateIn, listFrames } from './frames.mjs';
 import { RunTabs } from './tabs.mjs';
 
@@ -36,6 +37,8 @@ async function attach(page) {
   });
   await session.send('Page.enable');
   const main = (await session.send('Page.getFrameTree')).frameTree.frame.id;
+  tab.asked = new Asked(session, main);
+  await session.send('Network.enable');
   session.on('Page.frameStartedLoading', ({ frameId }) => { if (frameId === main) tab.loading = true; });
   session.on('Page.frameStoppedLoading', ({ frameId }) => { if (frameId === main) tab.loading = false; });
   return tab;
@@ -74,6 +77,7 @@ const answerFromFixtures = async (route) => {
     await route.fulfill({ status: 404, body: `no fixture for ${request.method()} ${request.url()}` });
     return;
   }
+  if (fixture.delay) await after(fixture.delay);
   await route.fulfill({ status: fixture.status, contentType: fixture.contentType, headers: cors(headers.origin), body: fixture.body });
 };
 if (!web) await context.route((url) => !url.href.startsWith('http://127.0.0.1'), answerFromFixtures);
@@ -130,6 +134,9 @@ const commands = {
     const tree = await tab.session.send('Page.getFrameTree');
     return { tree, startPage: !tab.started, loadFailure: tab.failure };
   },
+  async asked({ page }) {
+    return { asked: tabOf(page).asked.list() };
+  },
   // A look begins: the frames of other origins are listed afresh.
   async look({ page }) {
     tabOf(page).frames = null;
@@ -179,8 +186,8 @@ const commands = {
     research = [];
     return {};
   },
-  async fixture({ method, url, status, body, contentType }) {
-    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8' });
+  async fixture({ method, url, status, body, contentType, delay }) {
+    fixtures.push({ method: method || 'GET', url, status: status || 200, body: body || '', contentType: contentType || 'text/html; charset=utf-8', delay });
     return {};
   },
   async served() {

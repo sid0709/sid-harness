@@ -85,7 +85,7 @@ fn what_a_form_costs_is_measured() {
     let plain: Vec<(&str, Given)> = ANSWERS.iter().filter(|(name, _)| !["Level", "River", "Gauge", "Do you swim well?", "Story", "State"].contains(name)).copied().collect();
     let run = |given: &[(&str, Given)], one_go: bool| {
         let page = chromium(SURVEY);
-        let asked = page.asked();
+        let asked = page.calls();
         let mut browser = tab(page);
         let seen = look(&mut browser);
         let mut actions = entries(&seen, given);

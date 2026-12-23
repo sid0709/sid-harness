@@ -48,7 +48,7 @@ fn a_file_goes_first_and_what_the_page_makes_of_it_is_put_right() {
 fn no_script_is_given_the_words_of_a_private_detail() {
     let page = chromium(r#"<form><label>Name <input></label><label>Password <input type="password" id="word"></label><label>Card <input id="card" maxlength="6"></label></form>
         <pre id="heard"></pre><script>word.addEventListener("blur", () => { heard.textContent = JSON.stringify({length: word.value.length}); });</script>"#);
-    let asked = page.asked();
+    let asked = page.calls();
     let secrets = Secrets::default();
     secrets.set(BTreeMap::from([("door".to_string(), "swordfish-77".to_string())]));
     let mut browser = tab(page).with_vault(RunVault::default(), secrets);

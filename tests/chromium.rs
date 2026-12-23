@@ -8,11 +8,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use sid_harness::action::Kind;
 use sid_harness::base64::{Engine as _, engine::general_purpose::STANDARD};
-use sid_harness::browse::{ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
+use sid_harness::browse::{Asked, ChildFrame, FileAsk, FileHandle, Frame, Input, MouseButton, MouseEvent, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
 use sid_harness::page::{SCRIPT, answers_later};
 
 /// The helper's pipes: one request a line, one answer a line.
@@ -32,8 +33,10 @@ pub struct Chromium {
     frames: Mutex<HashMap<PageId, String>>,
     /// Whether the page takes real input; without it, the harness works it by the page script's events, as on a phone.
     real_input: bool,
+    /// How long each answer takes at the least: a browser inside an app answers when the app's own loop comes round to it.
+    pace: Duration,
     /// The calls the browser was asked, each by the end of its line, for a test that counts them or looks into them.
-    asked: Arc<Mutex<Vec<String>>>,
+    calls: Arc<Mutex<Vec<String>>>,
 }
 
 impl Chromium {
@@ -60,14 +63,15 @@ impl Chromium {
             worlds: Mutex::default(),
             frames: Mutex::default(),
             real_input: true,
-            asked: Arc::default(),
+            pace: Duration::ZERO,
+            calls: Arc::default(),
         })
     }
 
     /// The calls this browser is asked, as they come.
     #[allow(dead_code)]
-    pub fn asked(&self) -> Arc<Mutex<Vec<String>>> {
-        self.asked.clone()
+    pub fn calls(&self) -> Arc<Mutex<Vec<String>>> {
+        self.calls.clone()
     }
 
     /// The page as one that is not in front: the system's keyboard is elsewhere, and the browser tells the page nothing of what
@@ -81,6 +85,13 @@ impl Chromium {
     #[allow(dead_code)]
     pub fn without_real_input(mut self) -> Self {
         self.real_input = false;
+        self
+    }
+
+    /// The browser as one whose answers take `pace` each.
+    #[allow(dead_code)]
+    pub fn answering_in(mut self, pace: Duration) -> Self {
+        self.pace = pace;
         self
     }
 
@@ -98,6 +109,12 @@ impl Chromium {
         self.call(json!({"cmd": "fixture", "method": method, "url": url, "status": status, "body": body, "contentType": content_type})).map(|_| ()).map_err(String::from)
     }
 
+    /// The same for `GET`, answered after `delay`.
+    #[allow(dead_code)]
+    pub fn fixture_after(&self, delay: Duration, url: &str, body: &str, content_type: &str) -> Result<(), String> {
+        self.call(json!({"cmd": "fixture", "url": url, "body": body, "contentType": content_type, "delay": delay.as_millis() as u64})).map(|_| ()).map_err(String::from)
+    }
+
     /// The requests the fixtures answered, in order: `{method, url, headers, body}`.
     #[allow(dead_code)]
     pub fn served(&self) -> Vec<Value> {
@@ -109,9 +126,10 @@ impl Chromium {
         pipes.next_id += 1;
         request["id"] = json!(pipes.next_id);
         let line = serde_json::to_string(&request).map_err(|error| PageError::new(error.to_string()))?;
-        if let Ok(mut asked) = self.asked.lock() {
-            asked.push(line.chars().skip(line.chars().count().saturating_sub(6000)).collect());
+        if let Ok(mut calls) = self.calls.lock() {
+            calls.push(line.chars().skip(line.chars().count().saturating_sub(6000)).collect());
         }
+        std::thread::sleep(self.pace);
         let stdin = pipes.stdin.as_mut().ok_or_else(|| PageError::new("the browser is closing"))?;
         writeln!(stdin, "{line}")
             .and_then(|()| stdin.flush())
@@ -191,6 +209,17 @@ impl Page for Chromium {
             worlds.insert(page, world);
         }
         self.call(json!({"cmd": "look", "page": which(page)})).map(|_| ())
+    }
+
+    /// A phone's web view knows nothing of it.
+    fn asked(&self, page: PageId) -> Option<Vec<Asked>> {
+        if !self.real_input {
+            return None;
+        }
+        let reply = self.call(json!({"cmd": "asked", "page": which(page)})).ok()?;
+        let ago = |value: &Value| value.as_f64().map(|ms| Duration::from_secs_f64(ms.max(0.) / 1000.));
+        let one = |one: &Value| Asked { began: ago(&one["began"]).unwrap_or_default(), ended: ago(&one["ended"]), leaves: one["leaves"] == true, stays: one["stays"] == true };
+        Some(reply["asked"].as_array()?.iter().map(one).collect())
     }
 
     fn frames(&self, page: PageId) -> Result<Vec<ChildFrame>, PageError> {
