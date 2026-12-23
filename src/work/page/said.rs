@@ -32,6 +32,7 @@ impl Look {
         for (name, value) in &said {
             self.set(name, value, around, measure);
         }
+        self.stands(&said);
         if self.lifted && self.at_right {
             self.aside = Some(Align::Right);
         }
@@ -42,6 +43,19 @@ impl Look {
             self.letters.under |= self.lines[BOTTOM].is_some() && self.lines[TOP].is_none();
         }
         self
+    }
+
+    /// How a box stands and whether it is seen at all, which is said beside its kind and may be said before it.
+    fn stands(&mut self, said: &[(&str, String)]) {
+        let last = |names: &[&str]| said.iter().rev().find(|(name, _)| names.contains(name)).map(|(_, value)| value.to_ascii_lowercase());
+        if let Some(way) = last(&["flex-direction", "flex-flow"]).filter(|_| self.shown == Shown::Row) {
+            if way.contains("column") {
+                self.shown = Shown::Block;
+            }
+        }
+        if last(&["visibility"]).is_some_and(|seen| seen == "hidden" || seen == "collapse") {
+            self.shown = Shown::None;
+        }
     }
 
     /// The value with those it names (`var(--accent, red)`) in their places.
@@ -126,8 +140,6 @@ impl Look {
                 self.shown = shown(&low).unwrap_or(self.shown);
                 self.is_box = low.starts_with("inline-");
             }
-            "flex-direction" if low.starts_with("column") && self.shown == Shown::Row => self.shown = Shown::Block,
-            "visibility" if low == "hidden" || low == "collapse" => self.shown = Shown::None,
             "float" => self.aside = side(&low),
             "position" => self.lifted = low == "absolute" || low == "fixed",
             "right" => self.at_right = long(&low).is_some(),
@@ -153,6 +165,8 @@ impl Look {
             "font-variant" | "font-variant-caps" => {
                 if low.contains("small-caps") {
                     self.letters.caps = Caps::Small;
+                } else if self.letters.caps == Caps::Small && !taken {
+                    self.letters.caps = Caps::AsWritten;
                 }
             }
             "text-decoration" | "text-decoration-line" => {
@@ -184,6 +198,8 @@ impl Look {
                     self.ground = None;
                 }
             }
+            // What is drawn over the ground is its first colour here; a picture is left out.
+            "background-image" if low.contains("gradient(") => self.ground = any_colour(value, own).flatten().or(self.ground),
             "width" => self.width = long(&low),
             "max-width" => self.most = long(&low),
             "box-sizing" => self.holds_all = if taken { around.holds_all } else { low == "border-box" },
@@ -212,7 +228,7 @@ impl Look {
                     _ => Spread::Start,
                 }
             }
-            "flex-wrap" => self.wraps = low.starts_with("wrap"),
+            "flex-wrap" | "flex-flow" => self.wraps = words(&low).iter().any(|word| word.starts_with("wrap")),
             "gap" | "column-gap" | "grid-gap" | "grid-column-gap" => self.gap = words(&low).last().and_then(|gap| long(gap)).unwrap_or(self.gap),
             "grid-template-columns" => self.columns = Some(value.into()),
             "grid-column" | "grid-column-end" => self.over = over(&low),
@@ -229,19 +245,19 @@ impl Look {
             "content" => self.content = Some(value.to_owned()),
             _ => {
                 let Some((what, rest)) = name.split_once('-') else { return };
-                let (named, part) = rest.split_once('-').unwrap_or((rest, ""));
                 // The start and the end of a line are its left and right where lines are read that way.
-                let named = match (rest, self.from_right) {
-                    ("inline-start", false) | ("inline-end", true) => "left",
-                    ("inline-end", false) | ("inline-start", true) => "right",
-                    ("block-start", _) => "top",
-                    ("block-end", _) => "bottom",
-                    _ => named,
+                let (named, part) = match (rest, self.from_right) {
+                    ("inline-start", false) | ("inline-end", true) => ("left", ""),
+                    ("inline-end", false) | ("inline-start", true) => ("right", ""),
+                    ("block-start", _) => ("top", ""),
+                    ("block-end", _) => ("bottom", ""),
+                    _ => rest.split_once('-').unwrap_or((rest, "")),
                 };
                 let Some(at) = SIDES.iter().position(|side| *side == named) else { return };
                 match what {
                     "margin" | "padding" => self.space(what == "margin", at, &low, measure),
-                    "border" => self.line(at, part, value, measure),
+                    // Its corners are named by its sides too.
+                    "border" if matches!(part, "" | "width" | "color" | "style") => self.line(at, part, value, measure),
                     _ => {}
                 }
             }

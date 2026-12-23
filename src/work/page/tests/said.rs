@@ -31,6 +31,21 @@ fn a_box_is_as_wide_as_it_says_and_its_padding_comes_on_top_or_does_not() {
 }
 
 #[test]
+fn small_capitals_are_taken_back_and_other_capitals_are_not() {
+    let caps = |said: &str| look(said).letters.caps;
+    assert_eq!([caps("font-variant:small-caps"), caps("font-variant:small-caps;font-variant:normal"), caps("text-transform:uppercase;font-variant:normal")], [Caps::Small, Caps::AsWritten, Caps::Large]);
+}
+
+#[test]
+fn how_a_box_stands_is_what_is_said_last_of_it_in_whatever_order() {
+    let shown = |said: &str| look(said).shown;
+    assert_eq!([shown("display:flex;flex-direction:column"), shown("flex-direction:column;display:flex"), shown("display:flex;flex-flow:column wrap")], [Shown::Block; 3]);
+    assert_eq!([shown("display:flex"), shown("display:flex;flex-direction:column;flex-direction:row"), shown("flex-flow:row wrap;display:flex")], [Shown::Row; 3]);
+    assert!(look("display:flex;flex-flow:row wrap").wraps && !look("display:flex;flex-flow:row").wraps);
+    assert_eq!([shown("visibility:hidden;display:block"), shown("visibility:hidden;display:block;visibility:visible")], [Shown::None, Shown::Block]);
+}
+
+#[test]
 fn a_font_is_told_at_once_or_one_by_one() {
     let letters = look("font:italic 700 20px/1.5 'Some Face', serif").letters;
     assert_eq!((letters.italic, letters.bold, letters.size, &*letters.faces), (true, true, 15., "'Some Face', serif"));
@@ -50,6 +65,7 @@ fn a_line_is_said_for_all_sides_or_one_and_is_taken_back() {
     assert_eq!(lines("border:1px solid;border-bottom:none"), [solid, solid, None, solid]);
     assert_eq!(lines("border-left:4px dashed #0000ff"), [None, None, None, Some((3., Colour([0, 0, 255]), Stroke::Dashed))]);
     assert_eq!(lines("border:0"), [None; 4]);
+    assert_eq!(lines("border:1px solid;border-top-left-radius:4px;border-bottom-right-radius:0"), [solid; 4], "a round corner is no line");
     assert_eq!(lines("border:1px solid;border-width:2px 0"), [Some((1.5, RED, Stroke::Solid)), None, Some((1.5, RED, Stroke::Solid)), None]);
 }
 
@@ -80,6 +96,8 @@ fn a_value_is_known_by_the_name_it_was_given() {
 fn a_ground_goes_behind_the_words_of_a_line_and_is_the_own_of_anything_else() {
     let chip = look("background:red;border:1px solid red");
     assert_eq!((chip.letters.ground, chip.letters.frame.is_some()), (Some(RED), true));
+    let of = |said: &str| look(&format!("display:block;{said}")).ground;
+    assert_eq!([of("background:#0000ff;background-image:linear-gradient(red, #0000ff)"), of("background:red;background-image:url(a.png)"), of("background:red;background:none")], [Some(RED), Some(RED), None]);
     let block = look("display:block;background:red;border:1px solid red");
     assert_eq!((block.letters.ground, block.letters.frame.is_some(), block.ground), (None, false, Some(RED)));
     assert_eq!(within(&chip, "font-weight:bold").letters.ground, Some(RED), "it goes on behind the words within");

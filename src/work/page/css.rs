@@ -51,6 +51,8 @@ impl Css {
             let (kind, what) = at.split_once(|sign: char| sign.is_whitespace() || sign == '(').map_or((at, ""), |(kind, _)| (kind, at[kind.len()..].trim()));
             match kind.to_ascii_lowercase().as_str() {
                 "media" if is_for_paper(what) => self.rules(body),
+                // What is for browsers that lack something is not for one that has it.
+                "supports" if what.to_ascii_lowercase().starts_with("not") => {}
                 "supports" | "layer" | "container" => self.rules(body),
                 // `@page :first` and pages by name are for some of the pages, and a document has one paper here.
                 "page" if what.is_empty() => self.paper(body),
@@ -285,6 +287,7 @@ mod tests {
         assert_eq!([rules("a{b:c}", "print"), rules("a{b:c}", "screen"), rules("a{b:c}", "screen, print"), rules("a{b:c}", "not screen")], [1, 0, 1, 1]);
         assert_eq!(rules("@media screen{a{b:c}} @media print{a{b:c} @supports (display:grid){a{b:c}}}", ""), 2);
         assert_eq!(rules("@media (max-width:600px){a{b:c}} @media only screen and (min-width:10px){a{b:c}} @media (min-width:40em){a{b:c}}", ""), 1);
+        assert_eq!(rules("@supports not (display:grid){a{b:c}} @supports (display:grid) and (not (display:none)){a{b:c}}", ""), 1);
         assert_eq!(rules("@media (prefers-color-scheme:dark){a{b:c}} @keyframes x{from{a:b}} @font-face{src:url(x)}", ""), 0);
     }
 
