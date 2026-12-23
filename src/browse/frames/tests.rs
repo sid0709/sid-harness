@@ -14,12 +14,14 @@ struct Embedding {
     frame_size: (u32, u32),
     /// Whether the page passed the keyboard on to the frame.
     focus_in_frame: bool,
+    /// What the frame says of its rest; null is a frame that cannot say.
+    frame_rest: Value,
 }
 
 impl Embedding {
     fn new() -> (Self, Arc<Mutex<Vec<String>>>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
-        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true }, asked)
+        (Self { asked: asked.clone(), reads_frames: true, frame_size: (496, 394), focus_in_frame: true, frame_rest: Value::Null }, asked)
     }
 
     fn note(&self, what: String) {
@@ -60,8 +62,13 @@ impl Page for Embedding {
             "frame_box" => json!({"x": 102, "y": 203, "w": 496, "h": 394, "vw": 1200, "vh": 800}),
             "choose" => Value::Null,
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
+            "rest" => json!({"still": true, "restless": false, "loading": false, "quiet": 400}),
             _ => json!(true),
         })
+    }
+
+    fn asked(&self, _page: PageId) -> Option<Vec<Asked>> {
+        Some(Vec::new())
     }
 
     fn frames(&self, _page: PageId) -> Result<Vec<ChildFrame>, PageError> {
@@ -94,6 +101,7 @@ impl Page for Embedding {
             "target" => json!({"role": "combobox", "name": "Month", "x": 80, "y": 120}),
             "choose" => json!("January"),
             "read" => json!("Month"),
+            "rest" => self.frame_rest.clone(),
             "box" => json!({"x": 20, "y": 100, "w": 120, "h": 40}),
             _ => json!(true),
         })
@@ -310,4 +318,53 @@ fn a_dropdown_in_a_frame_that_is_not_on_the_map_is_still_chosen_in() {
     let state = framed.script(PageId::Run, "measure", Value::Null).unwrap();
     assert_eq!(state["editable"], json!(false));
     assert_eq!(state["focusBox"], json!({"x": 100, "y": 200, "w": 500, "h": 400}));
+}
+
+#[test]
+fn a_page_is_at_rest_when_the_frames_joined_to_it_are() {
+    let ask = json!({"still": 100, "least": 0, "most": 800, "load": 0});
+    let rest = |frame: Value| {
+        let (mut page, asked) = Embedding::new();
+        page.frame_rest = frame;
+        let framed = Framed::new(Box::new(page));
+        // Before the frame is on the map, the page alone is asked.
+        assert_eq!(framed.script(PageId::Run, "rest", ask.clone()).unwrap()["quiet"], 400);
+        assert!(!asked.lock().unwrap().iter().any(|line| line.starts_with("F1 ")));
+        framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+        let rest = framed.script(PageId::Run, "rest", ask.clone()).unwrap();
+        assert!(asked.lock().unwrap().iter().any(|line| line.starts_with("F1 rest ")));
+        rest
+    };
+    let still = json!({"still": true, "restless": false, "loading": false, "quiet": 150});
+    assert_eq!(rest(still), json!({"still": true, "restless": false, "loading": false, "quiet": 150}));
+    let moving = json!({"still": false, "restless": true, "loading": true, "quiet": 5});
+    assert_eq!(rest(moving), json!({"still": false, "restless": true, "loading": true, "quiet": 5}));
+    assert_eq!(rest(Value::Null)["still"], json!(true), "a frame that cannot say how it is keeps nobody waiting");
+}
+
+#[test]
+fn the_platform_is_not_heard_of_the_requests_of_a_page_the_run_works_in_a_frame_of() {
+    let (page, _) = Embedding::new();
+    let framed = Framed::new(Box::new(page));
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    let told = || framed.asked(PageId::Run).is_some();
+    assert!(told());
+    framed.script(PageId::Run, "target", json!([5, true])).unwrap();
+    assert!(!told(), "the click goes to the frame, whose requests the platform does not tell of");
+    framed.script(PageId::Run, "snapshot", Value::Null).unwrap();
+    framed.script(PageId::Run, "read", json!(1)).unwrap();
+    assert!(!told(), "looking at the page and reading in it change nothing about that");
+    framed.script(PageId::Run, "target", json!([1, true])).unwrap();
+    assert!(told(), "now the run works in the page itself");
+    for (operation, there, here) in [
+        ("scroll", json!([0, 0, true, 4]), json!([0, 0, true, 1])),
+        ("paste", json!({"target": {"id": 4}}), json!({"target": {"id": 1}})),
+        ("input", json!({"type": "retype", "id": 4}), json!({"type": "retype", "id": 1})),
+        ("fill", json!({"entries": [{"id": 1}, {"id": 4}, {"id": 3}]}), json!({"entries": [{"id": 1}, {"id": 3}]})),
+    ] {
+        framed.script(PageId::Run, operation, there).unwrap();
+        assert!(!told(), "{operation}");
+        framed.script(PageId::Run, operation, here).unwrap();
+        assert!(told(), "{operation}");
+    }
 }

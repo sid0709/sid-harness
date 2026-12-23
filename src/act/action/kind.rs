@@ -291,6 +291,15 @@ impl Kind {
         self.out_of_sight() || matches!(self, Kind::Read | Kind::Capture { .. } | Kind::Download { .. } | Kind::MailCode { want: super::Want::Code })
     }
 
+    /// An action after which the page may show something else, now or in a moment: the next look waits until it is at rest
+    /// (`browse/rest.rs`). Reading the page, keeping it as a picture and what goes on out of its sight leave it as it is.
+    pub(crate) fn touches_the_page(&self) -> bool {
+        !matches!(
+            self,
+            Kind::Read | Kind::ReadPages { .. } | Kind::ReadDocument { .. } | Kind::Capture { .. } | Kind::Download { .. } | Kind::MailCode { .. } | Kind::Survey
+        )
+    }
+
     /// Whether the action takes a code or a link from the person's mail (`MailCode`): the runner carries it out after the
     /// actions before it in the batch, and a plan ends at it.
     pub fn is_mail(&self) -> bool {

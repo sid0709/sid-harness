@@ -106,6 +106,10 @@ pub struct PageLoad {
     /// Whether the first burst of the page's requests is over.
     #[serde(default)]
     pub idle: bool,
+    /// The page was at rest when it was looked at, by all that it and the browser know (`browse/rest.rs`): its document has come,
+    /// nothing on it moves, and nothing it asked for is still to come.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_rest: bool,
     /// The browser had nothing left to do for the page when it let the look go, rather than running out of time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stalled: bool,

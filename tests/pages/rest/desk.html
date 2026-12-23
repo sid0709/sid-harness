@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- A made-up page whose parts answer a click each in their own way: at once, by a timer, by what they fetch, by a fade. -->
+<title>Desk</title>
+<style>
+  body { font: 14px sans-serif; margin: 12px }
+  .row { margin: 4px 0 }
+  #dialog { position: fixed; left: 420px; top: 40px; width: 260px; padding: 12px; background: #eee; opacity: 1; transition: opacity 250ms }
+  #dialog.gone { opacity: 0 }
+  #panel { overflow: hidden; height: 0; transition: height 300ms }
+  #panel.open { height: 60px }
+  .spin { width: 12px; height: 12px; background: #88f; animation: turn 1s linear infinite }
+  @keyframes turn { to { transform: rotate(360deg) } }
+</style>
+<h1>Desk</h1>
+<div class="row"><button id="b-now">Count</button> <span id="now"></span></div>
+<div class="row"><button id="b-timer">Sort</button> <span id="timer"></span></div>
+<div class="row"><button id="b-fetch">Load prices</button> <span id="fetch"></span></div>
+<div class="row"><button id="b-chain">Load stock</button> <span id="chain"></span></div>
+<div class="row"><button id="b-send">Send order</button> <span id="send"></span></div>
+<div class="row"><button id="b-chunk">Open editor</button> <span id="chunk"></span></div>
+<div class="row"><button id="b-panel">More options</button><div id="panel"></div></div>
+<div class="row"><label for="code">Postal code</label> <input id="code"> <span id="code-says"></span></div>
+<div class="row"><label for="city">City</label> <input id="city" role="combobox" aria-autocomplete="list" aria-expanded="false"><ul id="cities" role="listbox"></ul></div>
+<div class="row"><a href="/slow">Next page</a></div>
+<div id="dialog" role="dialog" aria-label="Offer"><p>Ten percent off today</p><button id="b-close">Close offer</button></div>
+<div id="live"></div>
+<script>
+  const at = id => document.getElementById(id);
+  const on = (id, run) => at(id).addEventListener("click", run);
+  const get = async path => (await fetch(path)).text();
+  on("b-now", () => { at("now").textContent = "One counted" });
+  on("b-timer", () => { setTimeout(() => { at("timer").textContent = "Sorted by name" }, 120) });
+  on("b-fetch", async () => { at("fetch").textContent = "One moment"; at("fetch").textContent = await get("/prices") });
+  on("b-chain", async () => { const first = await get("/stock"); at("chain").textContent = await get("/stock-of-" + first) });
+  on("b-send", async () => { at("b-send").disabled = true; at("send").textContent = await get("/order") });
+  on("b-chunk", () => { const part = document.createElement("script"); part.src = "/editor.js"; document.head.append(part) });
+  on("b-panel", () => {
+    at("panel").classList.add("open");
+    at("panel").addEventListener("transitionend", () => { at("panel").innerHTML = "<p>Gift wrapping</p>" }, { once: true });
+  });
+  on("b-close", () => {
+    at("dialog").classList.add("gone");
+    at("dialog").addEventListener("transitionend", () => at("dialog").remove(), { once: true });
+  });
+  at("code").addEventListener("blur", () => { setTimeout(() => { at("code-says").textContent = "That code has too few digits" }, 100) });
+  let typing;
+  at("city").addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(async () => {
+      at("cities").innerHTML = (await get("/cities")).split(",").map(name => `<li role="option">${name}</li>`).join("");
+      at("city").setAttribute("aria-expanded", "true");
+    }, 250);
+  });
+  // What some pages do all the time, whether anybody touches them or not.
+  const does = new URL(location).searchParams.get("does");
+  if (does === "polls") setInterval(() => get("/news"), 400);
+  if (does === "waits") get("/later");
+  if (does === "frames") at("live").innerHTML = `<iframe src="https://bank.example/" width="500" height="120" title="Bank"></iframe>`;
+  if (does === "moves") {
+    at("live").innerHTML = `<div class="spin"></div><span id="clock"></span>`;
+    const tick = () => { at("clock").textContent = performance.now().toFixed(0); at("clock").style.left = Math.random() + "px"; requestAnimationFrame(tick) };
+    tick();
+  }
+  if (does === "grows") setInterval(() => {
+    const line = document.createElement("p");
+    line.textContent = "Another visitor";
+    at("live").prepend(line);
+    at("live").children[8]?.remove();
+  }, 60);
+</script>

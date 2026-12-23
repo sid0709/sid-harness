@@ -10,14 +10,18 @@
 mod fill;
 mod join;
 mod place;
+mod rest;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, atomic::AtomicBool},
+};
 
 use serde_json::{Value, json};
 
-use super::{ChildFrame, Download, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
+use super::{Asked, ChildFrame, Download, FileAsk, Frame, Input, Navigation, Page, PageError, PageId, SessionFetch, Shot, SitePage};
 use crate::action::Kind;
 use join::join;
 
@@ -32,6 +36,8 @@ pub(super) struct Framed {
     inner: Box<dyn Page>,
     /// The frames joined to each page's last map.
     joined: Mutex<HashMap<PageId, Vec<Part>>>,
+    /// The last thing the run did to a control was done in a joined frame.
+    inside: AtomicBool,
 }
 
 /// A frame of another site joined to a page's last map.
@@ -60,7 +66,7 @@ struct Placed {
 
 impl Framed {
     pub(super) fn new(inner: Box<dyn Page>) -> Self {
-        Self { inner, joined: Mutex::default() }
+        Self { inner, joined: Mutex::default(), inside: AtomicBool::new(false) }
     }
 
     fn parts(&self, page: PageId) -> Vec<Part> {
@@ -234,9 +240,11 @@ impl Page for Framed {
     }
 
     fn script(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
+        self.works_at(page, operation, &args);
         match operation {
             "snapshot" => self.snapshot(page),
             "measure" => self.measure(page),
+            "rest" => self.rest(page, args),
             "choose" => self.choose(page, args),
             "fill" => self.fill(page, args),
             "target" => match number(&args[0]).and_then(|id| self.holder(page, id)) {
@@ -351,6 +359,10 @@ impl Page for Framed {
 
     fn site_page(&self, call: SitePage) -> Result<Value, PageError> {
         self.inner.site_page(call)
+    }
+
+    fn asked(&self, page: PageId) -> Option<Vec<Asked>> {
+        self.asks(page)
     }
 
     fn frames(&self, page: PageId) -> Result<Vec<ChildFrame>, PageError> {

@@ -9,6 +9,7 @@ mod look;
 pub mod markdown;
 mod pace;
 mod port;
+mod rest;
 mod tab;
 #[cfg(test)]
 mod tests;

@@ -71,7 +71,10 @@ impl Browser for Tab {
                 && !fresh_look
             {
                 let last = actions[index..].iter().take_while(|next| next.entry.as_ref().is_some_and(|next| next.of == entry.of)).count();
-                results.extend(self.fill(&actions[index..index + last])?);
+                let started = Instant::now();
+                let filled = self.fill(&actions[index..index + last]);
+                self.look.touched(started, false);
+                results.extend(filled?);
                 // The page is another one now, whatever comes after was planned for the one before.
                 fresh_look = true;
                 continue;
@@ -179,6 +182,11 @@ impl Browser for Tab {
                     }
                 }
                 result.ms = started.elapsed().as_millis() as u64;
+                match &action.kind {
+                    Kind::Wait { .. } => self.look.waited(started),
+                    kind if kind.touches_the_page() => self.look.touched(started, matches!(kind, Kind::Type { .. } | Kind::Paste { .. })),
+                    _ => {}
+                }
                 fresh_look = !result.ok
                     || action.kind.is_tab()
                     || action.kind.needs_fresh_look()

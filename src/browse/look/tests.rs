@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{Look, scroll};
 use crate::{
     action::Kind,
-    browse::{BLANK, FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
+    browse::{Asked, BLANK, FileAsk, Frame, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch},
     mission::Told,
     observe::Observation,
 };
@@ -31,6 +31,10 @@ struct Scripted {
     scroll_y: Mutex<f64>,
     /// The picture's size, or none for a page that gives no picture in time.
     picture: Option<(u32, u32)>,
+    /// What it says of its rest, the next one at each ask while more than one is left. Null is a page that cannot say.
+    rests: Mutex<Vec<Value>>,
+    /// What the platform tells that it asked for.
+    requests: Mutex<Option<Vec<Asked>>>,
 }
 
 impl Scripted {
@@ -42,7 +46,17 @@ impl Scripted {
             page_height: 600.,
             scroll_y: Mutex::new(0.),
             picture: Some((800, 600)),
+            rests: Mutex::new(vec![Value::Null]),
+            requests: Mutex::default(),
         }
+    }
+
+    /// A page that is at rest, on a platform that knows of nothing it still asks for.
+    fn at_rest(document: &str) -> Self {
+        let page = Self::new(document);
+        *page.rests.lock().unwrap() = vec![json!({"still": true, "loading": false, "quiet": 500})];
+        *page.requests.lock().unwrap() = Some(Vec::new());
+        page
     }
 
     fn note(&self, what: String) {
@@ -81,6 +95,12 @@ impl Page for Scripted {
     }
     fn script(&self, _page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
         self.note(format!("{operation} {args}"));
+        if operation == "rest" {
+            let mut rests = self.rests.lock().unwrap();
+            let says = if rests.len() > 1 { rests.remove(0) } else { rests[0].clone() };
+            // Words are a page that went away.
+            return if says.is_string() { Err(PageError::new("Execution context was destroyed.")) } else { Ok(says) };
+        }
         let url = self.url.lock().unwrap().clone();
         Ok(match operation {
             "snapshot" => json!({"screenshot": "", "url": url, "title": "A page", "viewport": self.viewport(), "revision": 3,
@@ -93,6 +113,9 @@ impl Page for Scripted {
             }
             _ => Value::Null,
         })
+    }
+    fn asked(&self, _page: PageId) -> Option<Vec<Asked>> {
+        self.requests.lock().unwrap().clone()
     }
     fn picture(&self, _page: PageId) -> Result<Vec<u8>, PageError> {
         self.note("picture".into());
@@ -183,7 +206,8 @@ fn a_look_reads_the_map_takes_the_picture_to_the_viewport_and_leaves_the_cursor(
     assert_eq!(size_of(&seen.screenshot), (800, 600));
     assert_eq!(seen.url, URL);
     assert!(seen.shell.as_ref().is_some_and(|shell| shell.can_go_back && !shell.can_go_forward));
-    assert_eq!(page.asked(), ["frame", "ready", "snapshot null", "picture", "measure null", "tab state", "cursor [762.0,558.0,false]"]);
+    let asked: Vec<String> = page.asked().into_iter().map(|ask| if ask.starts_with("rest ") { "rest".into() } else { ask }).collect();
+    assert_eq!(asked, ["frame", "ready", "rest", "snapshot null", "picture", "measure null", "tab state", "cursor [762.0,558.0,false]"]);
     assert!(look.ready() && told.is_empty());
     assert_eq!(look.layout_revision(), 3);
     assert_eq!(look.document(), Some(&("d1".to_owned(), URL.to_owned())));
@@ -224,6 +248,89 @@ fn a_look_after_a_navigation_waits_for_the_document_it_brings() {
     assert_eq!(asked.iter().filter(|ask| *ask == "picture").count(), 1, "the old document is not pictured: {asked:?}");
     assert_eq!(look.document().map(|(document, _)| document.as_str()), Some("d2"));
     assert!(told.is_empty(), "a quarter of a second is no wait to tell");
+}
+
+/// What the page's rest was asked with (`since`: whether it is a wait after something done to the page), and whether the look says
+/// that the page was at rest.
+fn rested(look: &mut Look, page: &Scripted) -> (bool, bool) {
+    page.asked();
+    let seen = look_at(look, page, false).0.unwrap();
+    let ask = page.asked().into_iter().find_map(|ask| ask.strip_prefix("rest ").map(str::to_owned)).expect("the page is asked how it is");
+    let ask: Value = serde_json::from_str(&ask).unwrap();
+    (ask["most"] != 0, seen.load.unwrap().at_rest)
+}
+
+#[test]
+fn the_look_after_an_action_waits_for_the_page_and_says_that_it_was_at_rest() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    assert_eq!(rested(&mut look, &page), (true, true), "a page that is new has its loading before it");
+    assert_eq!(rested(&mut look, &page), (false, true), "nobody did anything to it since");
+    look.touched(std::time::Instant::now(), false);
+    assert_eq!(rested(&mut look, &page), (true, true));
+    assert_eq!(rested(&mut look, &page), (false, true), "what was done to it is over");
+    look.waited(std::time::Instant::now());
+    assert_eq!(rested(&mut look, &page), (true, true), "what came during a wait is seen when it is there");
+}
+
+#[test]
+fn what_was_done_to_a_page_is_over_only_when_it_was_seen_at_rest() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    look_at(&mut look, &page, false).0.unwrap();
+    // A click sends something that is not answered yet: nobody waits for it for ever, and the page is not known to be at rest.
+    let began = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(2)).unwrap();
+    look.touched(began, false);
+    let open = |ms: u64| Asked { began: std::time::Duration::from_millis(ms), ..Asked::default() };
+    *page.requests.lock().unwrap() = Some(vec![open(1900)]);
+    assert_eq!(rested(&mut look, &page), (true, false));
+    // The run waits. What the click sent is still what is waited for, and so the page is not at rest.
+    look.waited(std::time::Instant::now());
+    assert_eq!(rested(&mut look, &page), (true, false));
+    *page.requests.lock().unwrap() = Some(Vec::new());
+    assert_eq!(rested(&mut look, &page), (true, true), "it was answered");
+    assert_eq!(rested(&mut look, &page), (false, true));
+}
+
+#[test]
+fn what_is_done_next_is_told_apart_from_what_was_done_before_the_look() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    let now = std::time::Instant::now;
+    let first = now();
+    look.touched(first, true);
+    look.touched(now(), false);
+    let touched = look.touched.unwrap();
+    assert!(touched.first == first && touched.last > first && !touched.typed && !touched.seen, "one batch is one touch: {touched:?}");
+    *page.requests.lock().unwrap() = None;
+    look_at(&mut look, &page, false).0.unwrap();
+    assert!(look.touched.unwrap().seen, "it was looked at, and nobody knows whether it was at rest");
+    let second = now();
+    look.touched(second, false);
+    assert!(look.touched.unwrap().first == second && !look.touched.unwrap().seen);
+    look.reset_page();
+    assert!(look.touched.is_none() && look.looked.is_none(), "another tab is another page");
+}
+
+#[test]
+fn a_page_that_goes_elsewhere_while_it_is_waited_for_is_looked_at_where_it_went() {
+    let page = Scripted::at_rest("d1");
+    let mut look = Look::new();
+    look_at(&mut look, &page, false).0.unwrap();
+    look.touched(std::time::Instant::now(), false);
+    // It is asked how it is and goes away: the frame shows the next document from then on.
+    *page.rests.lock().unwrap() = vec![json!("gone"), json!({"still": true, "loading": false, "quiet": 500})];
+    *page.frames.lock().unwrap() = vec![frame("d1"), frame("d2")];
+    let (seen, told) = look_at(&mut look, &page, false);
+    assert!(seen.unwrap().load.unwrap().at_rest && told.is_empty());
+    assert_eq!(look.document().map(|(document, _)| document.as_str()), Some("d2"));
+    assert_eq!(page.asked().iter().filter(|ask| ask.starts_with("rest ")).count(), 2 + 1, "the first look's, and one of each document");
+    // One that fails in place says so, as a load that failed.
+    look.touched(std::time::Instant::now(), false);
+    *page.rests.lock().unwrap() = vec![json!("gone")];
+    *page.frames.lock().unwrap() = vec![frame("d2"), Frame { load_failure: Some("net::ERR_FAILED".into()), ..frame("d2") }];
+    let error = look_at(&mut look, &page, false).0.unwrap_err();
+    assert!(error.message.contains("net::ERR_FAILED"), "{}", error.message);
 }
 
 #[test]

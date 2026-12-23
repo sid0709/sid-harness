@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- A made-up form that another site shows in a frame. -->
+<title>Bank</title>
+<button id="ask">Ask the bank</button> <p id="says"></p>
+<script>
+  document.getElementById("ask").addEventListener("click", async () => {
+    document.getElementById("says").textContent = await (await fetch("/agrees")).text();
+  });
+</script>
