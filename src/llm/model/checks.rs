@@ -187,7 +187,7 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         };
         action.label = clip_text(input.label.as_deref().unwrap_or("").trim(), MAX_LABEL_CHARS);
         action.commit = commit_of(&input, &action.kind);
-        if action.kind.is_tab() {
+        if action.kind.leaves_page() {
             tab_action = Some(n);
         }
         if action.kind.is_mail() {

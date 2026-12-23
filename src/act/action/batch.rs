@@ -57,7 +57,7 @@ pub fn split_plan(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<B
             continue;
         }
         let is_upload = matches!(action.kind, Kind::Upload { .. });
-        let is_tab = action.kind.is_tab() || action.kind.is_mail();
+        let is_tab = action.kind.leaves_page() || action.kind.is_mail();
         let commits = action.commit != Commit::None;
         if commits && let Some(last) = current.last() {
             let expect = last.check.clone();
@@ -101,7 +101,7 @@ pub fn split_plan_for_checks(mut actions: Vec<Action>, limit: usize, at_uploads:
     drop_opening_checks(&mut actions);
     let end = actions
         .iter()
-        .position(|a| a.entry.is_none() && (matches!(a.kind, Kind::Upload { .. }) || a.kind.is_tab() || a.kind.is_mail() || a.commit != Commit::None))
+        .position(|a| a.entry.is_none() && (matches!(a.kind, Kind::Upload { .. }) || a.kind.leaves_page() || a.kind.is_mail() || a.commit != Commit::None))
         .unwrap_or(actions.len());
     let rest = actions.split_off(end);
     let mut out = Vec::new();

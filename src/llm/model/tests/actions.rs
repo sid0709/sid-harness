@@ -34,12 +34,16 @@ fn a_tab_action_names_a_tab_and_ends_the_plan() {
     assert_eq!(valid.len(), 1);
     assert_eq!(valid[0].kind, Kind::ParkTab { tab: 1 });
     assert!(dropped[0].contains("needs the number"), "{}", dropped[0]);
-    // A new tab names a whole address, and ends the plan too; with "background" the run stays where it is.
+    // A new tab names a whole address, and ends the plan too; with "background" the run stays where it is, and the plan goes on.
     let (valid, dropped) = check_actions(1, vec![raw(r#"{"kind":"new_tab","url":" https://shop.example/item ","background":true}"#), raw(r#"{"kind":"click","x":5,"y":5}"#)], &vp, 30, &[], None, &NoResolver);
-    assert_eq!(valid.len(), 1);
+    assert_eq!((valid.len(), dropped.len()), (2, 0));
     assert_eq!(valid[0].kind, Kind::NewTab { url: "https://shop.example/item".to_string(), background: true });
-    assert_eq!(dropped.len(), 1);
-    let (valid, _) = check_actions(1, vec![raw(r#"{"kind":"new_tab","url":"https://shop.example/"}"#)], &vp, 30, &[], None, &NoResolver);
+    let six: Vec<_> = (1..=6).map(|n| raw(&format!(r#"{{"kind":"new_tab","url":"https://shop.example/{n}","background":true}}"#))).collect();
+    let (valid, dropped) = check_actions(1, six, &vp, 30, &[], None, &NoResolver);
+    assert_eq!((valid.len(), dropped.len()), (6, 0));
+    assert_eq!(crate::action::split_plan(valid, 0, true).len(), 1, "they go out together");
+    let (valid, dropped) = check_actions(1, vec![raw(r#"{"kind":"new_tab","url":"https://shop.example/"}"#), raw(r#"{"kind":"click","x":5,"y":5}"#)], &vp, 30, &[], None, &NoResolver);
+    assert_eq!((valid.len(), dropped.len()), (1, 1));
     assert_eq!(valid[0].kind, Kind::NewTab { url: "https://shop.example/".to_string(), background: false });
     let (valid, dropped) = check_actions(1, vec![raw(r#"{"kind":"new_tab","url":"the shop"}"#)], &vp, 30, &[], None, &NoResolver);
     assert!(valid.is_empty());
