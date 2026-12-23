@@ -1,6 +1,9 @@
 //! The parts at work: how many at once, what each knows and keeps, how each ends, and what the run that gave them out hears.
 
-use std::{thread, time::Duration};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 use super::*;
 use crate::work::{End, Offers, Origin, Program, Ran};
@@ -191,4 +194,26 @@ fn a_platform_with_no_tabs_to_spare_and_a_run_that_is_followed_have_no_such_tool
     assert!(!crate::conduct::workers::offered(options, 0));
     options.unattended = Some(crate::conduct::options::Unattended { sites: Vec::new(), limits: Default::default(), start_page: None });
     assert!(!crate::conduct::workers::offered(options, 3), "nobody is there for what the parts of a scheduled run would ask");
+}
+
+/// Ten parts take little longer than one of them does: none waits for the model, the page or the record of another. Each needs seven
+/// answers here, and each answer takes the same time. `-- --nocapture` prints both times.
+#[test]
+fn ten_parts_take_little_longer_than_one() {
+    const ANSWER: Duration = Duration::from_millis(40);
+    let took = |at_once: usize| {
+        let titles = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+        let show = Show::new(&format!("side-time-{at_once}"), carries(at_once), &[json!({"parts": parts(&titles)})], |_, turn| {
+            thread::sleep(ANSWER);
+            if turn < 5 { json!({"status": "working", "message": format!("Reading {turn}."), "actions": [{"kind": "wait", "ms": 100 + turn}]}).to_string() } else { done("Open.") }
+        });
+        let began = Instant::now();
+        let played = show.play();
+        let took = began.elapsed();
+        assert_eq!((played.states(), played.parts.len()), (vec![PieceState::Done; 10], 70));
+        took
+    };
+    let (one, ten) = (took(1), took(10));
+    println!("ten parts of seven answers each, {ANSWER:?} an answer: one after the other {one:?}, side by side {ten:?}");
+    assert!(one > ten * 4, "one after the other {one:?}, side by side {ten:?}");
 }
