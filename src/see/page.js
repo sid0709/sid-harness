@@ -36,7 +36,8 @@
             || el.getAttribute("title") || (tag(el) === "input" && el.type === "submit" ? "Submit" : ""));
     };
     const value = el => {
-        if (tag(el) === "input" && ["password", "hidden", "file"].includes(el.type)) return "";
+        if (tag(el) === "input" && ["password", "hidden"].includes(el.type)) return "";
+        if (tag(el) === "input" && el.type === "file") return clean(Array.from(el.files || [], file => file.name).join(", "));
         if (tag(el) === "select") return clean(Array.from(el.selectedOptions, option => option.text).join(", "));
         if (el.isContentEditable) return clean(el.innerText);
         return clean(el.value || el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow"));
