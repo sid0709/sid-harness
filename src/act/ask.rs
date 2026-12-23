@@ -10,6 +10,7 @@
 //! `events.jsonl`, each with a code.
 
 mod decisions;
+mod same_wish;
 mod surely;
 
 use std::collections::BTreeMap;
