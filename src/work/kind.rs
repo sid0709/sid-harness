@@ -234,6 +234,19 @@ mod tests {
         assert_eq!(of_bytes(b"\xFF\xFB\x90\x64\0\0\0\0", "song").media, "audio/mpeg");
         assert_eq!(of_bytes(&[0, 1, 2, 3, 0, 9, 8, 255], "a.txt").shape, Shape::Other);
         assert_eq!(of_bytes(&pack(&[("a.txt", b"x")]), "a.docx").shape, Shape::Archive);
+        assert_eq!(of_bytes(b"\0\0\0\x18ftypavif....", "photo").media, "image/avif");
+        assert_eq!(of_bytes(b"\0\0\0\x18ftypqt  ....", "clip.mp4").extension, "mov");
+        assert_eq!(of_bytes(b"RIFF\x10\0\0\0AVI LIST", "a").shape, Shape::Video);
+        assert_eq!(of_bytes(&[&[0; 257], b"ustar\x0000".as_slice()].concat(), "all").extension, "tar");
+    }
+
+    #[test]
+    fn documents_kept_alike_are_told_apart() {
+        // Those from before 2007 by their names, for nothing else in their first bytes tells.
+        let old = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1\0\0";
+        assert_eq!(["a.xls", "a.PPT", "a.doc", "a"].map(|name| of_bytes(old, name).extension), ["xls", "ppt", "doc", "doc"]);
+        let open = |media: &str| of_bytes(&pack(&[("mimetype", media.as_bytes()), ("content.xml", b"<a/>")]), "a").extension;
+        assert_eq!(["text", "spreadsheet", "presentation"].map(|named| open(&format!("application/vnd.oasis.opendocument.{named}\n"))), ["odt", "ods", "odp"]);
     }
 
     #[test]
@@ -243,6 +256,9 @@ mod tests {
         assert_eq!(of_bytes(b"BMW is a car maker.", "notes").media, "text/plain");
         assert_eq!(of_bytes(b"BM\x36\x10\0\0\0\0\0\0\x36\0", "x").media, "image/bmp");
         assert_eq!(of_bytes(b"{\"a\": 1}", "data").media, "text/plain", "nothing but the name says it is data");
+        assert_eq!(of_bytes(b"<svg xmlns='x'/>", "a.txt").extension, "svg");
+        assert_eq!(of_bytes(b"<?xml version='1.0'?>\n<svg/>", "a.xml").extension, "svg");
+        assert_eq!(of_bytes(b"<?xml version='1.0'?>\n<a/>", "a").extension, "xml");
         assert_eq!(of_bytes(b"", "x.pdf").called, "empty file");
         assert_eq!(extension("a.tar.GZ"), "gz");
         assert_eq!(extension("folder.d/file"), "");
@@ -252,9 +268,10 @@ mod tests {
     #[test]
     fn a_file_on_disk_is_looked_into_when_it_is_an_archive() {
         let folder = tempfile::tempdir().unwrap();
-        let padding = vec![b'x'; 3 * HEAD];
-        // The list of what is in an archive stands at its end, past what tells the other kinds.
+        // Bytes that cannot be packed smaller: the list of what is in an archive stands at its end, past what tells the other kinds.
+        let padding: Vec<u8> = (0..3 * HEAD as u32).scan(1u32, |last, _| Some({ *last = last.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (*last >> 24) as u8 })).collect();
         let book = pack(&[("a.bin", &padding), ("xl/workbook.xml", b"<workbook/>")]);
+        assert!(book.len() > 2 * HEAD);
         let path = folder.path().join("figures");
         std::fs::write(&path, book).unwrap();
         assert_eq!(of(&path).unwrap().extension, "xlsx");

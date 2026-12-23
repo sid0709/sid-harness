@@ -139,6 +139,11 @@ mod tests {
         assert_eq!(north.write("North branch/letter.md", b"again", Origin::Made, "").unwrap().name, "North branch/letter.md");
         assert_eq!(south.write("North branch/letter.md", b"other", Origin::Made, "").unwrap().name, "South branch/North branch/letter.md");
         assert_eq!(std::fs::read(all.path("North branch/letter.md").unwrap()).unwrap(), b"again");
+        // What another part made is not what a name without its folder means.
+        north.write("offer from the north.txt", b"9", Origin::Made, "").unwrap();
+        assert!(south.find("offer from the north").is_none() && all.find("offer from the north").is_some());
+        assert_eq!(north.of_the_part(), ["North branch/sent.png", "North branch/letter.md", "North branch/offer from the north.txt"]);
+        assert!(all.of_the_part().is_empty());
     }
 
     #[test]
@@ -150,6 +155,7 @@ mod tests {
         assert!(written(&[&"long ".repeat(40)])[0].len() < 80);
         // Given out again, a part goes on where it was.
         assert_eq!(written(&["dr. a"]), ["Dr. A/a.txt"]);
+        assert_eq!(all.parts(&["dr. a"])[0].write("b.txt", b"x", Origin::Made, "").unwrap().name, "Dr. A/b.txt");
     }
 
     #[test]

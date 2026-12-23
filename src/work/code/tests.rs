@@ -77,6 +77,13 @@ fn the_answer_says_how_it_ended_what_became_of_the_files_and_what_it_printed() {
         "Your program ended with an error. To mend it, send only \"old\" and \"new\".\nIt printed:\nTraceback\nZeroDivisionError: division by zero"
     );
     assert_eq!(chat.call(json!({"code": "1"}), |_| Err("Python is gone.".into())), "Not done: Python is gone.");
+    // What it did not have, and what came out otherwise than it did it.
+    fs::remove_file(chat.files.path("total.txt").unwrap()).unwrap();
+    let answer = chat.call(json!({"code": "…"}), |program| {
+        fs::remove_file(program.folder.join("sales.csv")).unwrap();
+        Ok(said("", End::Done))
+    });
+    assert!(answer.starts_with("Your program ran to its end.\nIt did not have these files, which could not be copied for it: total.txt (") && answer.ends_with("\nStill there, for what was not made in this chat stays as it came: sales.csv.\nIt printed nothing."), "{answer}");
     // One of several parts knows its files by its folder's name, which its program does not find.
     let [part]: [Workspace; 1] = chat.files.parts(&["North"]).try_into().unwrap();
     let shop = Shop(|_: &Program<'_>| Ok(said("No such file", End::Failed)));

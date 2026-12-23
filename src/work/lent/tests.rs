@@ -86,6 +86,7 @@ fn what_was_not_made_here_stays_as_it_came_whatever_a_program_does_to_it() {
     assert!(left.gone.is_empty());
     let kept = |name: &str| chat.holds(name).unwrap();
     assert_eq!([kept("given.csv"), kept("given (2).csv"), kept("saved/page.html"), kept("shot.png")], ["a,1\n", "a,9\n", "<p>c", "\u{89}PNG"]);
+    assert_eq!(Workspace::open(chat.files.folder()).files(), chat.files.files(), "what is said of them is kept too");
 }
 
 #[test]
@@ -219,15 +220,20 @@ fn names_the_chat_does_not_take_are_changed_or_told() {
     fs::write(lent.folder().join("9:30?.txt"), "t").unwrap();
     // As a disk may give it: the letters in the parts they are made of. That is the same name.
     fs::write(lent.folder().join("\u{1112}\u{1161}\u{11AB}.txt"), "h").unwrap();
+    // Two names that come out as one are two files.
+    fs::write(lent.folder().join("9|30|.txt"), "u").unwrap();
     fs::write(lent.folder().join(".state.json"), "{}").unwrap();
+    fs::create_dir(lent.folder().join(".cache")).unwrap();
+    fs::write(lent.folder().join(".cache/x.txt"), "x").unwrap();
     fs::create_dir(lent.folder().join("__pycache__")).unwrap();
     fs::write(lent.folder().join("__pycache__/x.pyc"), "x").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", lent.folder().join("hosts")).unwrap();
     let left = lent.back(&chat.files);
-    assert_eq!(told(&left), [("9-30-.txt", "written as \"9:30?.txt\""), ("한.txt", "")]);
+    assert_eq!(told(&left), [("9-30-.txt", "written as \"9:30?.txt\""), ("9-30- (2).txt", "written as \"9|30|.txt\""), ("한.txt", "")]);
+    assert_eq!((chat.holds("9-30-.txt").as_deref(), chat.holds("9-30- (2).txt").as_deref()), (Some("t"), Some("u")));
     #[cfg(unix)]
-    assert_eq!(left.notes, ["Not kept, being links or having names the chat does not take: .state.json, hosts."]);
+    assert_eq!(left.notes, ["Not kept, being links or having names the chat does not take: .cache, .state.json, hosts."]);
     assert!(chat.files.find("9-30-.txt").is_some() && chat.files.find("hosts").is_none());
 }
 
@@ -276,6 +282,37 @@ fn what_cannot_be_read_any_more_is_told_and_not_taken_for_gone() {
         }
     }
     assert_eq!(chat.names(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn what_the_disk_does_not_let_go_of_is_told_and_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let chat = Chat::new();
+    chat.files.write("out/kept.txt", b"kept", Origin::Made, "").unwrap();
+    let held = |mode: u32| fs::set_permissions(chat.files.folder().join("out"), fs::Permissions::from_mode(mode)).unwrap();
+    let lent = chat.lent();
+    fs::remove_file(lent.folder().join("out/kept.txt")).unwrap();
+    held(0o500);
+    let left = lent.back(&chat.files);
+    held(0o700);
+    assert!(left.gone.is_empty() && left.notes.len() == 1 && left.notes[0].starts_with("These could not be taken away: out/kept.txt ("), "{left:?}");
+    assert_eq!(chat.holds("out/kept.txt").as_deref(), Some("kept"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_folder_of_a_program_is_its_own_and_new() {
+    use std::os::unix::fs::PermissionsExt;
+    let one = Own::new().unwrap();
+    assert_eq!(fs::metadata(&one.0).unwrap().permissions().mode() & 0o777, 0o700, "nobody else reads it");
+    let (start, number) = one.0.to_str().unwrap().rsplit_once('-').unwrap();
+    let number: u32 = number.parse().unwrap();
+    // As an app that ended in the middle and had the same number left them.
+    let left: Vec<PathBuf> = (1..=60).map(|more| PathBuf::from(format!("{start}-{}", number + more))).filter(|path| fs::create_dir(path).is_ok()).collect();
+    let next = Own::new().unwrap();
+    assert!(!left.is_empty() && !left.contains(&next.0) && next.0.exists());
+    left.iter().for_each(|path| fs::remove_dir(path).unwrap());
 }
 
 #[test]

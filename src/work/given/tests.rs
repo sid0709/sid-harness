@@ -41,6 +41,8 @@ fn a_look_says_what_it_is_and_how_large_or_why_it_cannot_be_handed_over() {
     assert_eq!((kind.called, bytes), ("PNG picture", PNG.len() as u64));
     assert_eq!(Handed::File(desk.folder.path().join("none.txt")).look(), Err(Unfit::Gone));
     assert_eq!(Handed::File(desk.folder.path().to_owned()).look(), Err(Unfit::Folder));
+    #[cfg(unix)]
+    assert_eq!(Handed::File("/dev/null".into()).look(), Err(Unfit::Unreadable), "a device has no end to read to");
     assert!(!desk.files.folder().exists(), "a look keeps nothing");
 }
 
@@ -69,7 +71,8 @@ fn everything_handed_over_is_taken_in_and_let_go_of_again() {
     assert_eq!(fs::read(desk.files.path("cv (2).txt").unwrap()).unwrap(), b"Bob");
     desk.files.put_back(&taken);
     assert_eq!(desk.names(), ["cv.txt"], "what the chat had before stays");
-    assert_eq!(Workspace::open(desk.files.folder()).files(), desk.files.files());
+    let kept: Vec<WorkFile> = serde_json::from_slice(&fs::read(desk.files.folder().join(LIST)).unwrap()).unwrap();
+    assert_eq!(kept, desk.files.files());
     desk.files.put_back(&had);
     assert!(!desk.files.folder().exists(), "a chat with no file has no folder");
 }

@@ -6,6 +6,11 @@ fn workspace() -> (tempfile::TempDir, Workspace) {
     (folder, workspace)
 }
 
+/// The list of the files as the disk has it.
+fn kept_list(workspace: &Workspace) -> Vec<WorkFile> {
+    serde_json::from_slice(&std::fs::read(workspace.folder().join(LIST)).unwrap()).unwrap()
+}
+
 #[test]
 fn a_file_the_person_gave_is_kept_as_it_was_and_the_same_one_given_again_is_the_one_it_has() {
     let (folder, workspace) = workspace();
@@ -27,7 +32,7 @@ fn a_file_the_person_gave_is_kept_as_it_was_and_the_same_one_given_again_is_the_
     std::fs::set_permissions(&sealed, only_read).unwrap();
     let copy = workspace.folder().join(workspace.give(&sealed).unwrap().name);
     assert!(!std::fs::metadata(copy).unwrap().permissions().readonly(), "the chat's copy can be taken away again");
-    assert!(workspace.give(folder.path()).is_err(), "a folder is no file");
+    assert!(workspace.give(folder.path()).unwrap_err().ends_with(" is not a file."));
     assert!(workspace.give(&folder.path().join("none")).is_err());
 }
 
@@ -40,6 +45,10 @@ fn a_file_the_run_made_is_written_over_and_keeps_its_note_until_it_gets_another(
     assert_eq!(workspace.files().len(), 1);
     assert_eq!(workspace.table(), "- out/notes.md — Markdown text, 15 bytes, made in this chat: What was found");
     assert!(std::fs::read_dir(workspace.folder().join("out")).unwrap().count() == 1, "nothing is left beside it");
+    // Nor when it cannot take its place.
+    std::fs::create_dir(workspace.folder().join("out/taken.txt")).unwrap();
+    assert!(workspace.write("out/taken.txt", b"x", Origin::Made, "").unwrap_err().starts_with("out/taken.txt could not be written: "));
+    assert_eq!(std::fs::read_dir(workspace.folder().join("out")).unwrap().count(), 2);
 }
 
 #[test]
@@ -51,6 +60,7 @@ fn a_name_never_leads_out_of_the_folder_and_is_one_a_disk_takes() {
     assert_eq!(names::safe("/etc/hosts").unwrap(), "etc/hosts");
     assert_eq!(names::safe(".hidden/.x.txt").unwrap(), "hidden/x.txt");
     assert_eq!(names::safe("a:b?.txt\n").unwrap(), "a-b-.txt");
+    assert_eq!(names::safe("one\ttwo\u{7}.txt").unwrap(), "one-two-.txt");
     let long = names::safe(&format!("{}.pdf", "이".repeat(200))).unwrap();
     assert!(long.len() <= 200 && long.ends_with("이.pdf"), "{long}");
     // "한글" as a disk may keep it, in the parts its letters are made of.
@@ -68,6 +78,7 @@ fn a_name_means_the_file_it_can_only_be() {
     assert_eq!(found("\"One\"").as_deref(), Some("shots/one.png"));
     assert_eq!(found("data.csv").as_deref(), Some("data.csv"), "the one named so, though another ends alike");
     assert_eq!(found("RESUME.PDF").as_deref(), Some("resume.pdf"));
+    assert_eq!(found("DATA.CSV").as_deref(), Some("data.csv"), "in whatever letters");
     assert_eq!(found("resume"), None, "it can be two");
     assert_eq!(found("old/data").as_deref(), Some("old/data.csv"));
     assert_eq!(found("data").as_deref(), Some("data.csv"), "the one whose whole name it is, but for its end");
@@ -89,6 +100,11 @@ fn what_a_program_wrote_changed_and_took_away_is_seen() {
     assert_eq!(changed.iter().map(|file| (file.name.as_str(), file.origin)).collect::<Vec<_>>(), [("a.txt", Origin::Given), ("plots/c.png", Origin::Made)]);
     assert_eq!(changed[0].note, "from the person");
     assert_eq!(workspace.files().len(), 2);
+    std::fs::remove_file(workspace.folder().join("a.txt")).unwrap();
+    assert!(workspace.changes().is_empty());
+    assert_eq!(kept_list(&workspace), workspace.files(), "what is gone is not on the list that is kept either");
+    std::fs::remove_dir_all(workspace.folder()).unwrap();
+    assert!(workspace.changes().is_empty() && workspace.is_empty(), "with the folder all of them are gone");
 }
 
 #[cfg(unix)]
@@ -143,8 +159,21 @@ fn runs_that_work_at_the_same_time_share_the_files() {
     assert_eq!(workspace.files().len(), 40);
     assert_eq!(Workspace::open(workspace.folder()).files().len(), 40);
     workspace.write("last.txt", b"x", Origin::Made, "").unwrap();
-    let table = workspace.table();
-    assert!(table.starts_with("- 1 earlier files, which the files tool lists\n") && table.contains("last.txt"));
+    let (table, first) = (workspace.table(), workspace.files()[0].name.clone());
+    assert!(table.starts_with("- 1 earlier files, which the files tool lists\n") && table.contains("last.txt") && !table.contains(&first));
+    assert_eq!(table.lines().count(), 1 + SHOWN);
+    // Whoever checks the work of the run is told of the same ones.
+    let told = shown(Some(&workspace));
+    assert!(told.contains("last.txt") && !told.contains(&first) && told.matches("made in this chat\"").count() == SHOWN, "{told}");
+}
+
+#[test]
+fn nothing_is_told_of_files_where_there_are_none() {
+    let (_folder, workspace) = workspace();
+    assert_eq!([listed(None), listed(Some(&workspace)), shown(None), shown(Some(&workspace))], ["", "", "", ""]);
+    workspace.write("cv.txt", b"x", Origin::Given, "").unwrap();
+    assert!(listed(Some(&workspace)).ends_with(":\n- cv.txt — text, 1 bytes, given by the person\n"));
+    assert_eq!(shown(Some(&workspace)), "", "what the person gave is no work of the run's");
 }
 
 #[test]

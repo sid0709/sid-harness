@@ -99,8 +99,9 @@ mod tests {
         assert_eq!(read(r"import csv\nif True:\n\tprint(1)\n"), "import csv\nif True:\n\tprint(1)\n");
         assert_eq!(read(r#"import csv\nprint("a\nb")"#), "import csv\nprint(\"a\\nb\")", "what a string holds is its own");
         assert_eq!(read(r#"import csv\nprint(\"a\\nb\", 'c')"#), "import csv\nprint(\"a\\nb\", 'c')", "all of it was escaped");
+        assert_eq!(read(r#"say = \"it's\\n\"\nprint(say)"#), "say = \"it's\\n\"\nprint(say)", "all of it, a quote alone in it as well");
         // One line is one line, whatever its strings hold.
-        for one in [r#"print("a\nb")"#, r#"print('it\'s\n', "\"x\"")"#, r"print('\\'.join(['a', 'b']))"] {
+        for one in [r#"print("a\nb")"#, r#"print('say \"hi\"\n')"#, r#"print('it\'s\n', "\"x\"")"#, r"print('\\'.join(['a', 'b']))"] {
             assert_eq!(read(one), one);
         }
         // A program with lines of its own is as it was meant.
