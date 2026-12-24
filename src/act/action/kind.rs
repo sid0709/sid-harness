@@ -269,7 +269,7 @@ impl Kind {
     }
 
     /// Whether the action is about the run's tabs rather than a page: the runner's desk carries it
-    /// out. A plan ends at one that leaves the page (`leaves_page`).
+    /// out. After one that leaves the page (`leaves_page`) a plan goes on only with what needs none (`needs_no_page`).
     pub fn is_tab(&self) -> bool {
         matches!(self, Kind::SwitchTab { .. } | Kind::NewTab { .. } | Kind::CloseTab { .. } | Kind::ParkTab { .. })
     }
@@ -290,6 +290,12 @@ impl Kind {
     /// (`model::check_actions`).
     pub fn out_of_sight(&self) -> bool {
         matches!(self, Kind::ReadPages { .. } | Kind::Eval { .. } | Kind::Search { .. } | Kind::ReadDocument { .. })
+    }
+
+    /// An action that needs no look at the page in view, for it works on nothing of it: the run's tabs, and what is read out of sight. It
+    /// goes out with the one before it that left the page the plan was made for.
+    pub fn needs_no_page(&self) -> bool {
+        self.is_tab() || self.out_of_sight()
     }
 
     /// Progress comes from the result. A Wait still expects a visible change.

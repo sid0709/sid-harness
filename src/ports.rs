@@ -121,6 +121,14 @@ pub struct Message {
     /// here; one that caches every repeated prefix on its own ignores it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cache: bool,
+    /// How many bytes at the start of the text the next request repeats word for word, when that is not all of it: of the look of a
+    /// step the history keeps the beginning. A provider told where to cache is told there. 0 when nothing is known of it.
+    #[serde(default, skip_serializing_if = "none")]
+    pub kept: usize,
+}
+
+fn none(bytes: &usize) -> bool {
+    *bytes == 0
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

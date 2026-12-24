@@ -30,6 +30,7 @@ impl Agent {
             problem: problem.clone(),
             action: format!("Sign in to {title} in the tab Sid opened; the run goes on once you have."),
         };
+        s.drop_calls(crate::tools::NOT_WHOLE);
         s.forget_plan();
         let url = skill.sign_in.to_string();
         let kind = if s.task.tabs { Kind::NewTab { url, background: false } } else { Kind::Navigate { url } };

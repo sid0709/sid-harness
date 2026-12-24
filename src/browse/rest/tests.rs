@@ -67,11 +67,13 @@ struct Scripted {
     says: Mutex<Vec<Result<Value, &'static str>>>,
     /// What it asked for, as the platform tells it.
     asked: Mutex<Vec<Option<Vec<Asked>>>>,
+    /// Which document it shows.
+    shows: Mutex<Vec<&'static str>>,
 }
 
 impl Scripted {
     fn new(says: Vec<Result<Value, &'static str>>, asked: Vec<Option<Vec<Asked>>>) -> Self {
-        Self { asks: Mutex::default(), says: Mutex::new(says), asked: Mutex::new(asked) }
+        Self { asks: Mutex::default(), says: Mutex::new(says), asked: Mutex::new(asked), shows: Mutex::new(vec!["first"]) }
     }
 }
 
@@ -82,7 +84,7 @@ fn next<T: Clone>(list: &Mutex<Vec<T>>) -> T {
 
 impl Page for Scripted {
     fn frame(&self, _: PageId) -> Result<Frame, PageError> {
-        Ok(Frame::default())
+        Ok(Frame { document: next(&self.shows).into(), ..Frame::default() })
     }
     fn ready(&self, _: PageId) -> Result<(), PageError> {
         Ok(())
@@ -279,4 +281,58 @@ fn a_page_on_its_way_elsewhere_is_not_asked_and_the_person_is_told_when_it_takes
     let began = Instant::now();
     let (rest, asks, told) = waited(&page, &touched(0));
     assert!(rest.unwrap().known && asks.len() == 1 && !told && (AGAIN * 2..MOST).contains(&began.elapsed()), "{:?}", began.elapsed());
+}
+
+/// How long a planned wait of `ms` took, and whether it was over before its time.
+fn planned(page: &Scripted, ms: u64) -> (bool, Duration) {
+    let began = Instant::now();
+    let over = wait_for_news(page, &Pace::default(), ago(ms)).unwrap();
+    (over, began.elapsed())
+}
+
+fn says(still: bool, quiet: u64) -> Result<Value, &'static str> {
+    Ok(json!({"still": still, "restless": false, "loading": false, "quiet": quiet}))
+}
+
+#[test]
+fn a_planned_wait_is_over_once_what_it_waits_for_has_come() {
+    // The page stood still before the wait, then something changed, then it stands still again.
+    let page = Scripted::new(vec![says(true, 9000), says(false, 40), says(true, 200)], vec![Some(Vec::new())]);
+    let (over, took) = planned(&page, 5000);
+    assert!(over && (WATCH * 3..WATCH * 3 + ago(400)).contains(&took), "{took:?}");
+    assert_eq!(page.asks.lock().unwrap()[0], json!({"still": 1500, "most": 0}), "it is asked how it is, and does not wait itself");
+    // It asked for something with the change: that is waited for first.
+    let page = Scripted::new(vec![says(true, 100)], vec![Some(vec![asked(90, None)]), Some(vec![asked(300, Some(20))]), Some(vec![asked(600, Some(300))])]);
+    let (over, took) = planned(&page, 5000);
+    assert!(over && took >= WATCH * 3 && page.asks.lock().unwrap().len() == 1, "{took:?}");
+    // Another document.
+    let page = Scripted { shows: Mutex::new(vec!["first", "first", "second"]), ..Scripted::new(vec![says(true, 9000)], vec![Some(Vec::new())]) };
+    let (over, took) = planned(&page, 5000);
+    assert!(over && took < WATCH * 2 + ago(400), "{took:?}");
+}
+
+#[test]
+fn a_planned_wait_takes_its_time_where_nothing_shows_that_it_came() {
+    let quiet = || vec![Some(Vec::new())];
+    let restless = Ok(json!({"still": true, "restless": true, "loading": false, "quiet": 10}));
+    let pages = [
+        ("the page stays as it is", Scripted::new(vec![says(true, 9000)], quiet())),
+        ("it goes on changing", Scripted::new(vec![says(false, 300)], quiet())),
+        ("it never rests", Scripted::new(vec![restless], quiet())),
+        ("an answer is still to come", Scripted::new(vec![says(true, 10)], vec![Some(vec![asked(90, None)])])),
+        ("the platform does not tell", Scripted::new(vec![says(true, 10)], vec![None])),
+        ("the page cannot say", Scripted::new(vec![Err("gone"), Ok(Value::Null)], quiet())),
+    ];
+    std::thread::scope(|scope| {
+        for (why, page) in &pages {
+            scope.spawn(move || {
+                let (over, took) = planned(page, 1800);
+                assert!(!over && (ago(1800)..ago(2300)).contains(&took), "{why}: {took:?}");
+            });
+        }
+    });
+    // A short one is not worth asking.
+    let page = Scripted::new(vec![says(true, 10)], quiet());
+    let (over, took) = planned(&page, 300);
+    assert!(!over && took >= ago(300) && page.asks.lock().unwrap().is_empty());
 }

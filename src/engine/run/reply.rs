@@ -17,7 +17,7 @@ pub(super) struct AnsweredLook {
     pub(super) calls: Vec<ModelCall>,
     pub(super) observed_map: Option<String>,
     /// The map of the page this step was sent, whole: none when it stood in the history.
-    pub(super) map: Option<crate::page::Written>,
+    pub(super) map: Option<memory::SentMap>,
     /// The parts of the instruction this step was given (`guides`).
     pub(super) guides: Vec<crate::history::kept::KeptSkill>,
 }
@@ -67,7 +67,7 @@ impl Agent {
         s.inbox.clear();
         let earlier_memo = s.memo.clone();
         if let Some(memo) = reply.memo.take() {
-            s.memo = model::clip_text(memo.trim(), model::MAX_MEMO_CHARS);
+            s.memo = model::noted(&s.memo, &memo);
         }
         // What the model says it saw is put to the decision model against the page's text, and against what the connected tools returned at
         // this look, while the plan runs (`ask::start_audit`).
@@ -117,9 +117,6 @@ impl Agent {
         }
         s.questions.extend(questions.iter().cloned());
 
-        if reply.status == Status::Working && reply.tool.is_some() && !s.task.tools.is_empty() {
-            reply.actions.clear();
-        }
         let screens: Vec<f64> = obs.survey.iter().map(|screen| screen.scroll_y).collect();
         let written = reply.actions.len();
         let capabilities = s.task.browser;
@@ -182,6 +179,7 @@ impl Agent {
                 s.notes.push(unsent_note(&unsent));
             }
         }
+        let nudged = unavailable.iter().filter(|why| why.contains(" held back: ")).count();
         dropped.extend(unavailable);
         // How many actions of the plan could not be carried out, an entry of a fill for each it holds: the click that sends the
         // page waits for them. A survey or a resume is a request the harness grants, not an action lost.
@@ -280,20 +278,26 @@ impl Agent {
         // Whether the answer asked for a connected tool, made or not: an answer whose call was refused did not ask for nothing.
         let asked_tool = reply.tool.is_some() || reply.tools.as_ref().is_some_and(|tools| !tools.is_empty());
         let mut waiting_for_tool = false;
-        if reply.status == Status::Working && s.awaiting.is_none() && questions.is_empty() {
-            // Calls asked for together are made one after another: the first now, the rest before the next look (`Agent::step`).
-            let mut choices: std::collections::VecDeque<_> =
-                reply.tool.take().into_iter().chain(reply.tools.take().unwrap_or_default()).take(crate::tools::MAX_TOOL_CALLS).collect();
-            while let Some(choice) = choices.pop_front() {
-                if let Some(question) = s.request_tool(choice) {
+        if reply.status == Status::Working && s.awaiting.is_none() {
+            // Calls asked for together are made one after another: the first now, the rest before the next look (`Agent::step`). Actions
+            // beside them go out first, and the calls follow if all of them went well (`tools::after_plan`).
+            let choices = reply.tool.take().into_iter().chain(reply.tools.take().unwrap_or_default()).take(crate::tools::MAX_TOOL_CALLS).collect();
+            // A page not gone to because a tool reaches its site, and a scroll with nothing to bring, are no loss to the plan.
+            let whole = dropped.len() == nudged + usize::from(blue > 0) && !s.sent_back;
+            if !whole || resume || !planned.is_empty() || !questions.is_empty() {
+                s.after_plan = choices;
+                if !whole {
+                    s.drop_calls(crate::tools::NOT_WHOLE);
+                }
+            } else {
+                s.queued_tools = choices;
+                if let Some(question) = s.next_queued() {
                     questions.push(question);
                     waiting_for_tool = true;
-                    s.queued_tools = choices;
-                    break;
                 }
             }
         }
-        if !waiting_for_tool {
+        if !waiting_for_tool && s.after_plan.is_empty() {
             // A step that is not a tool call ends the run of the same call asked for again.
             s.last_tool_call.clear();
             s.tool_repeats = 0;
@@ -339,9 +343,11 @@ impl Agent {
         } else {
             if planned.is_empty() && !survey_asked && !recalled && !skill_read && !captcha_read {
                 // A working run with nothing valid to do waits and looks again, and is told so (`idle_note`).
-                dropped.push("no usable action; waiting before the next look".to_string());
+                idle = s.after_plan.is_empty();
+                if idle {
+                    dropped.push("no usable action; waiting before the next look".to_string());
+                }
                 planned.push(Action::new(format!("s{number}a1"), Kind::Wait { ms: 200 }));
-                idle = true;
             }
             // Where this plan came from: kept when it carries the page on, and counted against when a kept one does not hold.
             let site = crate::recipes::site_of(&obs.url);
@@ -363,6 +369,7 @@ impl Agent {
         let remembered = crate::history::kept::without_repeated_data(content, &s.memo, &actions);
         s.memory.record(Turn { number, text: kept_view, images, map, returned, answer: remembered, summary, person, read: crate::history::kept::of(&obs.pages_read), skills, guides });
         s.memory.release_images(self.config.keep_images);
+        s.instruction.answered();
 
         // The gate may have asked the person for leave: that question goes with the step too.
         let mut questions = questions;
@@ -379,6 +386,8 @@ impl Agent {
         // Background scripts can mutate remote state without changing the visible page.
         if !actions.is_empty() && (!s.last_plan_read_only || actions.iter().any(|a| matches!(a.kind, Kind::Eval { .. }))) {
             s.tool_seen.clear();
+            s.last_tool_call.clear();
+            s.tool_repeats = 0;
         }
         s.last_plan_sent_back = std::mem::take(&mut s.sent_back);
         if reply.status != Status::Working

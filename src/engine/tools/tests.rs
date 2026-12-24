@@ -8,7 +8,7 @@ use crate::task::{Autonomy, Mode, StopReason, Task};
 use crate::testing::{Asked, Sequenced, look};
 use crate::vault::{Answer, Vault};
 
-const CALL: &str = r#"{"status":"working","message":"Reading the calendar","tool":{"id":"calendar","argumentsJson":"{}"},"actions":[{"kind":"navigate","url":"https://example.test"}]}"#;
+const CALL: &str = r#"{"status":"working","message":"Reading the calendar","tool":{"id":"calendar","argumentsJson":"{}"},"actions":[]}"#;
 pub(super) const DONE: &str = r#"{"status":"done","answer":"You have a meeting tomorrow."}"#;
 
 pub(super) fn task() -> Task {

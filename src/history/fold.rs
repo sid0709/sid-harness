@@ -3,15 +3,47 @@
 //!
 //! The summary is a model call of several seconds. So it is begun ahead, on a thread of its own,
 //! once the history is near the budget, from the turns the fold will take; when the fold comes the
-//! step finds it written and does not wait. A fold with no summary ready writes one then and
-//! there; and a model that cannot write one costs the run its detail, never the run.
+//! step finds it written and does not wait. One look can bring more than the budget, and a fold
+//! with no summary ready is put off while one is written, the run going on with its history whole:
+//! each fold makes the whole history new to the provider, and one that left lines for a summary to
+//! replace did it twice. A model that cannot write one costs the run its detail, never the run.
+//!
+//! How much history is too much depends on the provider (`Reads`). One that reads back from its
+//! cache what a request repeats takes a long history in no time and for next to nothing, and it is
+//! the folds that cost: there the history is let grow (`Config::history_read_back`).
 
 use std::thread::JoinHandle;
 
-use crate::ports::Error;
+use crate::ports::{Error, Usage};
 use crate::run::Agent;
 use crate::session::Session;
 use crate::summary::{self, Written};
+
+/// How many looks a fold is put off for while its summary is written, and how many times its budget the history may be meanwhile.
+const PUT_OFF: u32 = 4;
+const FAR_OVER: usize = 2;
+/// The part of what it was sent that a provider which reads prompts back has read from its cache, at the least. The instruction alone
+/// is more of most requests.
+const READS_BACK: f64 = 0.1;
+
+/// What the providers of the run's driving models were sent, and how much of it they read from their caches.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Reads {
+    sent: u64,
+    cached: u64,
+}
+
+impl Reads {
+    pub fn add(&mut self, usage: Usage) {
+        self.sent += usage.input_tokens;
+        self.cached += usage.cached_tokens;
+    }
+
+    /// Whether what a request repeats of the one before it is read back, and costs next to nothing.
+    pub fn back(self) -> bool {
+        self.cached > 0 && self.cached as f64 >= READS_BACK * self.sent as f64
+    }
+}
 
 /// A summary being written ahead: how many of the oldest turns it covers, the number of the last
 /// of them (so a summary of turns that have since gone another way is not used), and the thread.
@@ -19,6 +51,8 @@ use crate::summary::{self, Written};
 pub struct Prepared {
     pub count: usize,
     pub through: u32,
+    /// How many looks the fold it is for was put off.
+    put_off: u32,
     handle: JoinHandle<Result<Written, Error>>,
 }
 
@@ -31,14 +65,28 @@ pub struct Behind {
 }
 
 impl Agent {
+    /// The tokens of history a run keeps before it folds the oldest, with the provider it has.
+    pub(crate) fn history_budget(&self, s: &Session) -> usize {
+        let config = &self.config;
+        if s.reads.back() { config.history_tokens.max(config.history_read_back) } else { config.history_tokens }
+    }
+
     /// Folds the history when it passes its budget, and begins the summary of the next fold when
     /// it is near. Counts the turns folded for the trace.
     pub(crate) fn compact(&self, s: &mut Session) {
         let config = &self.config;
         self.settle_behind(s);
-        let count = s.memory.fold_count(config.keep_turns, config.history_tokens, config.history_headroom);
+        let budget = self.history_budget(s);
+        let count = s.memory.fold_count(config.keep_turns, budget, config.history_headroom);
         if count == 0 {
-            self.prepare_summary(s);
+            // The pages kept past earlier folds are paid for on top of the budget, as `fold_count` pays for them.
+            let near = (budget as f64 * config.summary_ahead) as usize + s.memory.kept_tokens();
+            if s.memory.budget_used() >= near {
+                self.prepare_summary(s, s.memory.len().saturating_sub(config.keep_turns));
+            }
+            return;
+        }
+        if self.put_off(s, count, budget) {
             return;
         }
         if config.summary_fold
@@ -53,6 +101,23 @@ impl Agent {
             s.memory.fold();
         }
         s.folded_now += count;
+    }
+
+    /// Whether the fold of `count` turns is put off while its summary is written, which is begun now when it was not: for a few looks,
+    /// and while the history is not far over its budget. One look of a tool's answer took a run of 2026-12-24 past its budget four
+    /// times, and 12 of its 40 requests were read anew for the lines each fold left and for the summary that replaced them.
+    fn put_off(&self, s: &mut Session, count: usize, budget: usize) -> bool {
+        if s.memory.budget_used() > FAR_OVER * budget + s.memory.kept_tokens() {
+            return false;
+        }
+        self.prepare_summary(s, count);
+        match &mut s.prepared {
+            Some(prepared) if prepared.put_off < PUT_OFF && !prepared.handle.is_finished() => {
+                prepared.put_off += 1;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Folds `count` turns away behind a summary, and never waits for one. The one written ahead, when it is done and is of the
@@ -122,17 +187,9 @@ impl Agent {
         }
     }
 
-    /// Begins the summary of the turns the next fold will take, when the history is near its
-    /// budget and none is being written.
-    fn prepare_summary(&self, s: &mut Session) {
-        let config = &self.config;
-        if !config.summary_fold || s.prepared.is_some() || s.summary_behind.is_some() {
-            return;
-        }
-        // The pages kept past earlier folds are paid for on top of the budget, as `fold_count` pays for them.
-        let near = (config.history_tokens as f64 * config.summary_ahead) as usize + s.memory.kept_tokens();
-        let count = s.memory.len().saturating_sub(config.keep_turns);
-        if count == 0 || s.memory.budget_used() < near {
+    /// Begins the summary of the `count` oldest turns, which the next fold will take, when none is being written.
+    fn prepare_summary(&self, s: &mut Session, count: usize) {
+        if count == 0 || !self.config.summary_fold || s.prepared.is_some() || s.summary_behind.is_some() {
             return;
         }
         let turns = s.memory.oldest(count).to_vec();
@@ -142,7 +199,7 @@ impl Agent {
         let person = s.memory.person().to_vec();
         let model = self.writer();
         let handle = std::thread::spawn(move || summary::write(model.as_ref(), prior.as_deref(), &lines, &person, &turns));
-        s.prepared = Some(Prepared { count, through, handle });
+        s.prepared = Some(Prepared { count, through, put_off: 0, handle });
     }
 
     /// The model that writes summaries: the one named for it, else the one that drives the run.
@@ -202,6 +259,26 @@ mod tests {
 
     fn config() -> Config {
         Config { history_tokens: 2400, keep_turns: 2, summary_ahead: 0.9, max_stale: 100, ..Config::default() }
+    }
+
+    /// What a request repeats is paid for again with a provider that does not read it back, and costs next to nothing with one that does:
+    /// there the history is kept longer, for a fold makes all of it new.
+    #[test]
+    fn the_history_is_kept_longer_where_the_provider_reads_it_back() {
+        let usage = |input_tokens, cached_tokens| Usage { input_tokens, cached_tokens, ..Default::default() };
+        let both = Arc::new(Both { summaries: Mutex::new(0), fail_summaries: false, calls: Mutex::default() });
+        let agent = Agent::new(Config { history_read_back: 9_000, ..config() }, Box::new(Shared(both)));
+        let id = agent.start(Task::new("fill in the form"), Profile::default());
+        let session = agent.session(&id).unwrap();
+        let mut s = session.lock().unwrap();
+        assert_eq!(agent.history_budget(&s), 2_400, "nothing is known of the provider yet");
+        s.reads.add(usage(20_000, 0));
+        assert_eq!(agent.history_budget(&s), 2_400, "it read nothing back");
+        s.reads.add(usage(21_000, 19_000));
+        assert_eq!(agent.history_budget(&s), 9_000);
+        // One that did so once, long ago, does not.
+        s.reads.add(usage(400_000, 0));
+        assert_eq!(agent.history_budget(&s), 2_400);
     }
 
     fn run_steps(agent: &Agent, id: &str, steps: u32) {

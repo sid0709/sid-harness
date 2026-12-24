@@ -166,15 +166,25 @@ pub(super) fn summarize(
 /// How many tokens of history a run keeps before it folds the oldest, by the model that drives
 /// it: a fifth of the model's window, within 30 000 and 80 000, less the 10 000 its instruction takes.
 pub(super) fn history_budget(model: &str) -> usize {
+    (window(model) / 5).clamp(30_000, 80_000) - 10_000
+}
+
+/// The same for a model whose provider reads the history back from its cache (`Config::history_read_back`): under half of the
+/// window, since a look, the instruction and the reply take theirs, and 100 000 at the most.
+pub(super) fn history_read_back(model: &str) -> usize {
+    (window(model) / 100 * 45).min(100_000)
+}
+
+/// How many tokens a model takes in at once, by its name.
+fn window(model: &str) -> usize {
     let name = model.to_lowercase();
-    let window: usize = if name.contains("gemini") {
+    if name.contains("gemini") {
         1_000_000
     } else if name.contains("claude") {
         200_000
     } else {
         128_000
-    };
-    (window / 5).clamp(30_000, 80_000) - 10_000
+    }
 }
 
 /// A new folder for this run, named by the time it began, holding the request as it was typed.

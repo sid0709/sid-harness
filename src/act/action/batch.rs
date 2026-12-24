@@ -41,13 +41,17 @@ pub fn split_plan(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<B
         });
     };
     let ends: Vec<bool> = (0..actions.len()).map(|at| fill::ends_at(&actions, at)).collect();
-    for (action, fill_ends) in actions.into_iter().zip(ends) {
+    let mut left = actions.into_iter().zip(ends).peekable();
+    while let Some((action, fill_ends)) = left.next() {
         let is_scroll = matches!(action.kind, Kind::Scroll { .. });
         if is_scroll && let Some(last) = current.last() {
             let expect = last.check.clone();
             flush(&mut current, &mut out, &expect);
         }
-        let check = action.check.clone();
+        let next = left.peek().map(|(next, _)| &next.kind);
+        // Reads out of sight that go together come with one look, and the page in view shows at most one of them: no check of theirs is asked.
+        let together = action.kind.out_of_sight() && (next.is_some_and(Kind::out_of_sight) || current.last().is_some_and(|last| last.kind.out_of_sight()));
+        let check = if together { String::new() } else { action.check.clone() };
         if action.entry.is_some() {
             current.push(action);
             if fill_ends {
@@ -57,14 +61,16 @@ pub fn split_plan(actions: Vec<Action>, limit: usize, at_uploads: bool) -> Vec<B
             continue;
         }
         let is_upload = matches!(action.kind, Kind::Upload { .. });
-        let is_tab = action.kind.leaves_page() || action.kind.is_mail();
+        // A tab action is the last of its batch, since what comes after is for another page, but for what needs no page at all: three tabs
+        // opened together are one batch, and so is closing one tab to go on in another.
+        let goes_along = check.is_empty() && next.is_some_and(Kind::needs_no_page);
+        let is_tab = action.kind.is_mail() || action.kind.leaves_page() && !goes_along;
         let commits = action.commit != Commit::None;
         if commits && let Some(last) = current.last() {
             let expect = last.check.clone();
             flush(&mut current, &mut out, &expect);
         }
         current.push(action);
-        // A tab action is the last of its batch: what comes after is for another page.
         if (is_upload && at_uploads) || commits || is_tab {
             flush(&mut current, &mut out, &check);
             continue;

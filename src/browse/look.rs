@@ -401,7 +401,7 @@ impl Look {
                         && let Ok(now) = time::OffsetDateTime::now_utc().format(&Rfc3339)
                         && let Ok(local) = clock::local_now().format(&Rfc3339)
                     {
-                        observation.notes.push(format!("Run started at {started}. Current observation at {now} ({local} on the person's clock)."));
+                        observation.notes.push(format!("{}{started}. Current observation at {now} ({local} on the person's clock).", crate::observe::CLOCK_NOTE));
                     }
                     self.observation = Some((observation.url.clone(), observation.viewport));
                     if tabs {

@@ -79,6 +79,12 @@ impl Browser for Tab {
                 fresh_look = true;
                 continue;
             }
+            // The tab shows the results of one search: the ones planned with it are read beside it (`aside.rs`).
+            if fresh_look && self.tabs && matches!(action.kind, Kind::Search { .. }) {
+                let last = actions[index..].iter().take_while(|next| matches!(next.kind, Kind::Search { .. })).count();
+                results.extend(self.search_aside(&actions[index..index + last])?);
+                continue;
+            }
             // A scheduled task's run does alone only what the policy lets it.
             if let Some(why) = self.barred(action)? {
                 result.error = why;
@@ -115,7 +121,7 @@ impl Browser for Tab {
             if layout_changed {
                 result.held = true;
                 result.effect = "The page controls changed since the last look.".into();
-            } else if fresh_look {
+            } else if fresh_look && !aside::goes_on(&action.kind, results.iter().all(|result| result.ok)) {
                 result.skipped = true;
                 result.error = "A fresh look is needed before any more actions.".into();
             } else {
@@ -189,7 +195,7 @@ impl Browser for Tab {
                     kind if kind.touches_the_page() => self.look.touched(started, matches!(kind, Kind::Type { .. } | Kind::Paste { .. })),
                     _ => {}
                 }
-                fresh_look = !result.ok
+                fresh_look |= !result.ok
                     || action.kind.leaves_page()
                     || action.kind.needs_fresh_look()
                     || matches!(

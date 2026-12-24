@@ -52,6 +52,19 @@ fn the_reply_is_read_past_leading_text_and_the_schema_keeps_its_order() {
     assert!(hybrid.contains("\"target\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}") && hybrid.contains("\"x\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"number\"}]}"), "{hybrid}");
 }
 
+#[test]
+fn notes_after_a_plus_are_added_and_any_others_take_their_place() {
+    let held = "Task: a room for three nights.\nPrice: 40 EUR.";
+    assert_eq!(noted(held, "+Left: the dates."), format!("{held}\nLeft: the dates."));
+    assert_eq!(noted("", " + Price: 40 EUR.\n\n+ Left: the dates. "), "Price: 40 EUR.\nLeft: the dates.", "each line may have its own mark");
+    assert_eq!(noted(held, "Price: 50 EUR."), "Price: 50 EUR.");
+    assert_eq!(noted(held, ""), "", "they may be emptied");
+    assert_eq!(noted(held, "+"), held);
+    // A model that writes a line whole again with something after it has it once.
+    assert_eq!(noted(held, "+Price: 40 EUR. Breakfast: 9 EUR.\nTask: a room for three nights."), "Price: 40 EUR. Breakfast: 9 EUR.\nTask: a room for three nights.");
+    assert_eq!(noted(held, "+Telephone:\n+1 650 555 0100"), format!("{held}\nTelephone:\n+1 650 555 0100"));
+}
+
 /// What in a schema some provider's strict mode refuses, by where it is: OpenAI's wants every object closed and every
 /// property required, and the objects of an `anyOf` told apart by their first property (its name, or the words it may hold);
 /// Anthropic's refuses an `enum` on a list of types, and keywords outside the few used here.

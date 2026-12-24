@@ -13,7 +13,7 @@ fn a_check_keeps_none_of_the_debris_of_a_broken_reply() {
 }
 
 #[test]
-fn a_tab_action_names_a_tab_and_ends_the_plan() {
+fn a_tab_action_names_a_tab_and_ends_the_plan_for_its_page() {
     let vp = Viewport { width: 800, height: 600, page_height: 3000.0, ..Default::default() };
     let written = vec![
         raw(r#"{"kind":"click","x":10,"y":10}"#),
@@ -48,6 +48,19 @@ fn a_tab_action_names_a_tab_and_ends_the_plan() {
     let (valid, dropped) = check_actions(1, vec![raw(r#"{"kind":"new_tab","url":"the shop"}"#)], &vp, 30, &[], None, &NoResolver);
     assert!(valid.is_empty());
     assert!(dropped[0].contains("not a web address"), "{}", dropped[0]);
+    // What needs no page in view goes on after a tab action, up to the first action that is refused.
+    let together = vec![
+        raw(r#"{"kind":"close_tab","tab":3}"#),
+        raw(r#"{"kind":"switch_tab","tab":1}"#),
+        raw(r#"{"kind":"search","query":"opening hours"}"#),
+        raw(r#"{"kind":"click","x":5,"y":5}"#),
+        raw(r#"{"kind":"close_tab"}"#),
+    ];
+    let (valid, dropped) = check_actions(1, together, &vp, 30, &[], None, &NoResolver);
+    assert!(matches!(&valid[..], [Action { kind: Kind::CloseTab { tab: Some(3) }, .. }, Action { kind: Kind::SwitchTab { tab: 1 }, .. }, Action { kind: Kind::Search { .. }, .. }]), "{valid:?}");
+    assert_eq!(dropped.len(), 2, "the tab is not closed when the click before it was not made: {dropped:?}");
+    let (valid, dropped) = check_actions(1, vec![raw(r#"{"kind":"switch_tab","tab":2}"#), raw(r#"{"kind":"new_tab","url":"the shop"}"#), raw(r#"{"kind":"close_tab"}"#)], &vp, 30, &[], None, &NoResolver);
+    assert_eq!((valid.len(), dropped.len()), (1, 2), "{dropped:?}");
     // The tab actions are in the schema of a run that has tabs, and only there.
     let with = reply_schema_for(false, true, true, false, &Vault::default(), true).to_string();
     let without = reply_schema(false, true, true, false, &Vault::default()).to_string();
@@ -363,4 +376,21 @@ fn a_file_is_downloaded_by_its_address_or_by_the_link_that_leads_to_it() {
     assert_eq!(valid.iter().map(|action| action.kind.clone()).collect::<Vec<_>>(), [from("https://files.example/prices.pdf"), from("https://files.example/list.pdf?key=1")]);
     assert_eq!(valid[1].target.as_ref().map(|target| target.id), Some(3));
     assert!(dropped.len() == 3 && dropped[..2].iter().all(|why| why.contains("name the file to download")) && dropped[2].contains("is not a web address"), "{dropped:?}");
+}
+
+#[test]
+fn the_names_of_the_actions_that_need_no_page_are_those_of_their_kinds() {
+    let kinds = [
+        ("switch_tab", Kind::SwitchTab { tab: 1 }),
+        ("new_tab", Kind::NewTab { url: "https://shop.example/".into(), background: false }),
+        ("close_tab", Kind::CloseTab { tab: None }),
+        ("park_tab", Kind::ParkTab { tab: 1 }),
+        ("eval", Kind::Eval { origin: String::new(), source: "return 1;".into(), write: false, skills: vec![], allowed: vec![] }),
+        ("read_pages", Kind::ReadPages { urls: vec![], extract: vec![] }),
+        ("read_document", Kind::ReadDocument { url: "https://shop.example/a.pdf".into() }),
+        ("search", Kind::Search { query: "shop".into() }),
+    ];
+    assert!(kinds.iter().all(|(_, kind)| kind.needs_no_page()));
+    assert_eq!(kinds.map(|(name, _)| name), crate::model::checks::NEEDS_NO_PAGE);
+    assert!(![Kind::Navigate { url: "https://shop.example/".into() }, Kind::Back, Kind::Wait { ms: 1 }, Kind::Read].iter().any(Kind::needs_no_page));
 }

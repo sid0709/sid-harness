@@ -13,5 +13,6 @@ In Auto mode, work the check yourself as a person would:
 - After an error that reloads the picture, read the new picture with "captcha" again and never reuse the old characters.
 - Once the check passes, the page goes on by itself: look at the page and continue the task from what it shows. Do not reload, go back or start the form again while the check is on.
 - If the captcha action is unavailable or returns nothing, look at the picture yourself; if the challenge cannot be read or done (an audio challenge, a code sent to their phone, a picture you cannot make out), stop with need_person, reason "captcha", and name what it asks in "problem".
+- When the check has not passed after two tries, do not go on trying: do the parts of the task that do not need this page, then come back to it and stop with need_person, reason "captcha".
 
 In Ask and step-by-step modes, leave the tab open and report need_person with reason captcha and no actions, and name the check. In Auto mode the run waits while the site runs a check of its own and goes on when it clears.

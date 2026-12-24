@@ -74,7 +74,7 @@ pub fn draft_online(model: &dyn Model, request: &str, on_answer: &mut dyn FnMut(
     let mut shown = String::new();
     let response = model.complete_streaming(
         ModelRequest {
-            messages: vec![Message { role: Role::User, text: render(DRAFT_ONLINE_TEMPLATE, &values), images: vec![], cache: false }],
+            messages: vec![Message { role: Role::User, text: render(DRAFT_ONLINE_TEMPLATE, &values), ..Default::default() }],
             // Asked for in words: these models take no schema.
             schema_name: String::new(),
             schema: Value::Null,
@@ -173,7 +173,7 @@ pub fn write_answer(model: &dyn Model, decider: Option<&(dyn Decider + Send + Sy
     values.insert("said", draft.answer.clone());
     values.insert("answer_style", crate::prompt::ANSWER_STYLE.to_string());
     let response = model.complete(ModelRequest {
-        messages: vec![Message { role: Role::User, text: render(WRITE_ANSWER_TEMPLATE, &values), images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text: render(WRITE_ANSWER_TEMPLATE, &values), ..Default::default() }],
         schema_name: "answer".to_string(),
         schema: json!({"type": "object", "additionalProperties": false, "required": ["answer"], "properties": {"answer": {"type": "string"}}}),
     })?;

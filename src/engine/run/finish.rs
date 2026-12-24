@@ -133,12 +133,13 @@ impl Agent {
             "The run is ending now: {why} No action you plan will be carried out. This is your last reply: give the person your answer to their request from what the run has found (this page, the pages read out of sight, your notes). When it answers the request, write it in \"answer\" with the lines it was read from in \"source\". When nothing settles it, write in \"answer\" the best-supported answer you have, and say what is not confirmed. Plan no actions and call no tool."
         ));
         let shown_now = format!("{}{}{}", s.milestones.text(false), crate::ledger::table(&s.ledger), s.refusal_line(obs));
+        let Standing { system, schema, changed } = self.standing(s);
+        notes.extend(changed);
         let text = prompt::observation_text(s.step + 1, s.step_limit, obs, &obs.results, &notes, &s.inbox, &s.memo, stale, map, &shown_now);
         let images = if !obs.screenshot.is_empty() && (!dom || hybrid) { vec![obs.screenshot.clone()] } else { Vec::new() };
-        let Standing { system, schema } = self.standing(s);
-        let messages = self.messages(s, &system, text, images);
-        let history_tokens = s.memory.budget_used();
-        let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
+        let messages = self.messages(s, &system, text, images, "");
+        let (history_tokens, budget) = (s.memory.budget_used(), self.history_budget(s));
+        let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, budget)).collect::<Vec<_>>();
         // The models are asked in the order of a step: the last word is not lost to a driving model that is down.
         let mut made = Vec::new();
         for planner in self.planners(s, false) {

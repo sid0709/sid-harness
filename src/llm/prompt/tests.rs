@@ -292,6 +292,10 @@ fn the_observation_text_says_where_the_run_stands() {
     assert!(text.contains("(1 step in a row)"));
     assert!(text.contains("The person wrote to you while you worked (oldest first):\n- use my work email\n"));
     assert!(text.ends_with("Your notes so far:\npay by card\nAnswer with the JSON object."));
+    // Once what was done had no effect twice, the run is not to go on with it.
+    let again = observation_text(3, 150, &obs, &results, &[], &[], "", 2, None, "");
+    assert!(text.contains("press the button again") && !text.contains("do not do it again"), "{text}");
+    assert!(again.contains("(2 steps in a row). What you did has no effect here: do not do it again.") && !again.contains("press the button again"), "{again}");
 }
 
 #[test]
@@ -316,17 +320,24 @@ fn the_history_keeps_a_step_without_its_map_and_its_table_of_filled_fields() {
     let ledger = "Filled in so far:\n- First name: Jane\n";
     let results = vec![ActionResult { id: "s1a1".into(), ok: true, ..Default::default() }];
     let whole = observation_text(2, 150, &obs, &results, &["a note".to_string()], &["use my work email".to_string()], "first name done", 0, Some(map), ledger);
-    let kept = kept_text(2, 150, &obs, &results, &["a note".to_string()], &["use my work email".to_string()], "first name done", 0, Some(map));
-    assert!(whole.contains("textbox[3] \"First name\"") && whole.contains("Filled in so far:") && !whole.contains(MAP_NOT_KEPT), "{whole}");
-    // The page in view and the table are gone from the kept form; everything else stays.
-    assert!(!kept.contains("textbox[3]") && !kept.contains("Filled in so far:") && kept.contains(MAP_NOT_KEPT), "{kept}");
+    let kept = kept_text(2, 150, &obs, &results, &["a note".to_string()], &["use my work email".to_string()], 0, Some(map));
+    assert!(whole.contains("textbox[3] \"First name\"") && whole.contains("Filled in so far:"), "{whole}");
+    // The page in view, the table and the model's own notes are gone from the kept form; everything else stays.
+    assert!(!kept.contains("textbox[3]") && !kept.contains("Filled in so far:") && !kept.contains("first name done"), "{kept}");
     assert!(kept.contains("== Other (https://jobs.test/other)") && kept.contains("\"Salary 85000\""), "pages read out of sight stay: {kept}");
-    for line in ["Step 2 of at most 150.", "Page: Apply (https://jobs.test/apply)", "- s1a1 done", "Note: a note", "- use my work email", "Your notes so far:\nfirst name done"] {
-        assert!(kept.contains(line) && whole.contains(line), "{line}");
+    for line in ["Step 2 of at most 150.", "Page: Apply (https://jobs.test/apply)", "- s1a1 done", "Note: a note", "- use my work email"] {
+        assert!(kept.contains(line), "{line}");
     }
-    assert!(kept.len() < whole.len());
-    // Without a map (image mode) the two forms are the same.
-    assert_eq!(observation_text(2, 150, &obs, &[], &[], &[], "", 0, None, ""), kept_text(2, 150, &obs, &[], &[], &[], "", 0, None));
+    // The look begins with it, so a provider that has read the look reads the history back from its cache. Its map comes next, as the
+    // history has it for as long as it tells the page.
+    assert!(whole.starts_with(&format!("{kept}{}\n{view}\n", map_line(&obs.viewport))), "{whole}");
+    // What the person wrote stands before the page, and the end of the look points to it.
+    assert!(whole.contains("their words stand above, before the page. Go by them first.\nYour notes so far:\nfirst name done\nAnswer with the JSON object."), "{whole}");
+    let changed = MapText { stands: Some(&crate::memory::Stands { step: 1, changed: Some("~ textbox[3] \"First name\" value=\"Jane\"".into()) }), ..map };
+    let whole = observation_text(2, 150, &obs, &results, &[], &[], "", 0, Some(changed), "");
+    assert!(whole.starts_with(&kept_text(2, 150, &obs, &results, &[], &[], 0, Some(changed))) && whole.contains("value=\"Jane\"") && !whole.contains("their words stand above"), "{whole}");
+    // Without a map (image mode) the look begins with it too.
+    assert!(observation_text(2, 150, &obs, &[], &[], &[], "", 0, None, "").starts_with(&kept_text(2, 150, &obs, &[], &[], &[], 0, None)));
 }
 
 /// A run opened the page of a site its tools reached, with the tools in hand and a request that said "open", because nothing it was told
@@ -398,7 +409,7 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
         assert!(!ask.contains("solve it yourself as that skill says"), "{ask}");
         let auto = told(&task.clone().with_autonomy(Autonomy::Auto), &Config::default());
         assert!(auto.contains("when the skill for its provider is listed under Skills (captcha, hcaptcha or cloudflare-turnstile): solve it yourself as that skill says"), "{auto}");
-        assert!(auto.contains("reason \"captcha\" only when the check will not pass or you cannot solve it"), "{auto}");
+        assert!(auto.contains("After two failed tries, or when you cannot solve it, do all else the task asks, then go back and stop with need_person and reason \"captcha\""), "{auto}");
         assert!(auto.contains("that you could not solve yourself after following the verification skill that is on"), "{auto}");
         assert!(auto.contains("- captcha: \"target\", the number of a CAPTCHA picture"), "{auto}");
         assert!(!ask.contains("- captcha: \"target\""), "{ask}");

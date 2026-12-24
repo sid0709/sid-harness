@@ -8,8 +8,8 @@ mod answers;
 fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
     let request = ModelRequest {
         messages: vec![
-            Message { role: Role::System, text: "rules".into(), images: vec![], cache: true },
-            Message { role: Role::User, text: "look".into(), images: vec!["data:image/png;base64,x".into()], cache: false },
+            Message { role: Role::System, text: "rules".into(), cache: true, ..Default::default() },
+            Message { role: Role::User, text: "look".into(), images: vec!["data:image/png;base64,x".into()], ..Default::default() },
         ],
         schema_name: "step".into(),
         schema: json!({"type": "object"}),
@@ -23,11 +23,28 @@ fn the_body_marks_the_cached_system_prompt_and_sets_the_schema() {
     assert_eq!(body["usage"]["include"], true);
 }
 
+/// Of the last look the history keeps the beginning. It goes as a part of its own, marked for the providers that cache only where they
+/// are told to, and the words are the same as one text would be.
+#[test]
+fn the_part_of_a_look_that_the_next_request_repeats_is_marked_for_the_cache() {
+    let body = |kept: usize| {
+        let look = Message { role: Role::User, text: "Step 2. é The map".into(), images: vec!["data:image/png;base64,x".into()], kept, ..Default::default() };
+        build_body("some/model", "", &ModelRequest { messages: vec![look], schema_name: String::new(), schema: Value::Null })["messages"][0]["content"].clone()
+    };
+    let parts = body(8);
+    assert_eq!((parts[0]["text"].as_str(), parts[1]["text"].as_str()), (Some("Step 2. "), Some("é The map")));
+    assert!(parts[0]["cache_control"]["type"] == "ephemeral" && parts[1].get("cache_control").is_none() && parts[2]["type"] == "image_url", "{parts}");
+    // One that is all of the text, or that would cut a letter in two, is no part of it.
+    for kept in [0, 9, 18, 400] {
+        assert_eq!(body(kept)[0]["text"], "Step 2. é The map", "{kept}");
+    }
+}
+
 #[test]
 fn what_is_shown_goes_as_the_kind_its_data_says() {
     let shown = |data: &str| {
         let request = ModelRequest {
-            messages: vec![Message { role: Role::User, text: "what is it".into(), images: vec![data.into()], cache: false }],
+            messages: vec![Message { role: Role::User, text: "what is it".into(), images: vec![data.into()], ..Default::default() }],
             schema_name: String::new(),
             schema: Value::Null,
         };
@@ -47,8 +64,8 @@ fn what_is_shown_goes_as_the_kind_its_data_says() {
 fn claude_is_given_a_schema_with_many_unions_in_words_and_a_small_one_strictly() {
     let request = |schema: Value| ModelRequest {
         messages: vec![
-            Message { role: Role::System, text: "rules".into(), images: vec![], cache: true },
-            Message { role: Role::User, text: "look".into(), images: vec![], cache: false },
+            Message { role: Role::System, text: "rules".into(), cache: true, ..Default::default() },
+            Message { role: Role::User, text: "look".into(), ..Default::default() },
         ],
         schema_name: "step".into(),
         schema,
@@ -71,7 +88,7 @@ fn claude_is_given_a_schema_with_many_unions_in_words_and_a_small_one_strictly()
 #[test]
 fn the_openai_body_drops_what_only_openrouter_takes() {
     let request = ModelRequest {
-        messages: vec![Message { role: Role::System, text: "rules".into(), images: vec![], cache: true }],
+        messages: vec![Message { role: Role::System, text: "rules".into(), cache: true, ..Default::default() }],
         schema_name: "step".into(),
         schema: json!({"type": "object"}),
     };

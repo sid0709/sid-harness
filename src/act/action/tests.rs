@@ -258,3 +258,35 @@ fn after_an_upload_the_fields_are_checked_one_by_one_as_before() {
     let batches = split_plan_for_checks(plan, 6, true);
     assert_eq!(ids_of(&batches), vec![vec!["c1", "t1", "c2", "t2"], vec!["u"], vec!["c3", "t3"], vec!["c4", "t4"]]);
 }
+
+/// What needs no page in view goes out with a tab action, in one batch: three tabs opened together, a tab closed to go on in another, a
+/// read out of sight after either. A check on the tab action is a look of its own, as ever.
+#[test]
+fn a_tab_action_takes_along_what_needs_no_page() {
+    let action = |id: &str, kind: Kind| Action::new(id, kind);
+    let open = |id: &str| action(id, Kind::NewTab { url: format!("https://shop.example/{id}"), background: false });
+    let read = action("r", Kind::ReadPages { urls: vec!["https://shop.example/terms".into()], extract: vec![] });
+    let plan = vec![open("a"), open("b"), action("c", Kind::CloseTab { tab: Some(2) }), action("d", Kind::SwitchTab { tab: 1 }), read];
+    for batches in [split_plan(plan.clone(), 0, true), split_plan_for_checks(plan.clone(), 6, true)] {
+        assert_eq!(ids_of(&batches), [["a", "b", "c", "d", "r"]]);
+        assert!(batches[0].expect.is_empty());
+    }
+    let mut checked = plan.clone();
+    checked[1].check = "exists \"Terms\"".into();
+    let batches = split_plan(checked, 0, true);
+    assert_eq!(ids_of(&batches), [vec!["a", "b"], vec!["c", "d", "r"]]);
+    assert_eq!(batches[0].expect, "exists \"Terms\"");
+    // What acts on a page still waits for the page.
+    let batches = split_plan(vec![action("s", Kind::SwitchTab { tab: 2 }), click("k", "")], 0, true);
+    assert_eq!(ids_of(&batches), [["s"], ["k"]]);
+}
+
+#[test]
+fn searches_that_go_together_are_one_batch_with_no_check() {
+    let search = |id: &str, check: &str| Action { check: check.into(), ..Action::new(id, Kind::Search { query: id.into() }) };
+    let batches = split_plan(vec![search("a", "url~=\"q=a\""), search("b", "url~=\"q=b\""), search("c", "")], 6, true);
+    assert_eq!(ids_of(&batches), [["a", "b", "c"]]);
+    assert!(batches[0].expect.is_empty(), "the tab shows the results of one of them");
+    let batches = split_plan(vec![search("a", "url~=\"q=a\"")], 6, true);
+    assert_eq!(batches[0].expect, "url~=\"q=a\"");
+}

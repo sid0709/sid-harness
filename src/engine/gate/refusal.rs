@@ -118,6 +118,11 @@ impl Session {
         shows.then_some(refusal)
     }
 
+    /// Whether the page refused what the plan before this very look sent.
+    pub(crate) fn refused_now(&self, obs: &Observation) -> bool {
+        self.refusal_here(obs).is_some_and(|refusal| refusal.looks == 0)
+    }
+
     /// Whether that refusal says why the screen stays as it is: it was told at this very look, or no answer can change it. The line
     /// about a screen that did not change, which takes a message still showing for an old one, is then not told.
     pub(crate) fn refusal_explains(&self, obs: &Observation) -> bool {
@@ -162,7 +167,7 @@ impl Agent {
         let earlier = s.refusal.clone().filter(|refusal| refusal.url == pressed.url || refusal.url == here);
         let fresh = now.new_since(&pressed.before);
         // Where the page can be read and has not a word more than before the click, there is nothing to judge yet.
-        let mute = obs.page.is_some() && obs.notes.is_empty() && fresh.is_empty() && now.loud.is_empty() && now.marked.is_empty() && earlier.is_none();
+        let mute = obs.page.is_some() && obs.said().next().is_none() && fresh.is_empty() && now.loud.is_empty() && now.marked.is_empty() && earlier.is_none();
         if mute || pressed.read.as_ref() == Some(&now) || !self.checks_on(s) {
             return self.keep_pressed(s, obs, pressed);
         }
@@ -172,7 +177,7 @@ impl Agent {
         self.log_event(s, "submit", serde_json::json!({"outcome": outcome.option(), "click": pressed.click, "said": said, "new": fresh.len(), "waits": pressed.waits, "refusedBefore": earlier.as_ref().map_or(0, |refusal| refusal.times)}));
         // A refusal is told on what the page says: one that no line of the map bears out, no field it marks as wrong and nothing the
         // browser reports beside it, is only what the decision model thinks.
-        let borne_out = !said.is_empty() || obs.page.is_none() || !obs.notes.is_empty() || (outcome == Outcome::Answers && !now.marked.is_empty());
+        let borne_out = !said.is_empty() || obs.page.is_none() || obs.said().next().is_some() || (outcome == Outcome::Answers && !now.marked.is_empty());
         if matches!(outcome, Outcome::Answers | Outcome::Other) && !borne_out {
             outcome = Outcome::Silent;
         }

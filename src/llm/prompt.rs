@@ -3,7 +3,7 @@
 mod guides;
 mod observation;
 pub use guides::Guide;
-pub use observation::{MAP_NOT_KEPT, MapText, evidence_text, kept_text, observation_text, page_evidence};
+pub use observation::{MapText, evidence_text, kept_text, map_line, observation_text, page_evidence};
 
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};

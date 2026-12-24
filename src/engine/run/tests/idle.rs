@@ -26,6 +26,25 @@ fn an_answer_with_no_action_is_told_so_and_counted_until_the_model_acts() {
     assert!(prompts[4].contains("Note: Your last answer kept the run working, but"), "{}", prompts[4]);
 }
 
+/// What a look shows of the model's notes: those it wrote after a "+" stand under the ones before, and its answers in the history keep
+/// what each of them added.
+#[test]
+fn notes_that_are_added_stand_under_the_ones_before() {
+    let wrote = |memo: &str| format!(r#"{{"status":"working","message":"Reading.","memo":{memo},"actions":[{{"kind":"wait","ms":100}}]}}"#);
+    let answers = [wrote(r#""Rent: 1,925 dollars.""#), wrote(r#""+Left: the second listing.""#), wrote("null"), wrote(r#""Both are read.""#)];
+    let (model, seen) = crate::testing::Sequenced::new(&answers.each_ref().map(String::as_str));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model);
+    let id = agent.start(Task::new("read both listings"), Profile::default());
+    for _ in 0..5 {
+        agent.step(&id, look()).unwrap();
+    }
+    let prompts = seen.lock().unwrap();
+    let both = "Your notes so far:\nRent: 1,925 dollars.\nLeft: the second listing.\nAnswer with";
+    assert!(prompts[1].contains("Your notes so far:\nRent: 1,925 dollars.\nAnswer with"), "{}", prompts[1]);
+    assert!(prompts[2].contains(both) && prompts[3].contains(both), "{}", prompts[3]);
+    assert!(prompts[4].contains("Your notes so far:\nBoth are read.\nAnswer with"), "{}", prompts[4]);
+}
+
 /// A key action of thirteen keys was dropped, and the next look listed the actions that ran as if the plan had been whole
 /// (2026-12-10). What does not go out is told with why; a plan none of whose actions could go out is an answer with nothing to do.
 #[test]

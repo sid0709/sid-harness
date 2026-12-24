@@ -19,9 +19,12 @@ mod question;
 mod reply;
 mod sign_in;
 mod standing;
+mod unread;
 mod verification;
 
 pub use config::Config;
+pub(crate) use standing::Instruction;
+pub(crate) use unread::Unread;
 use observation::*;
 pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};
 
@@ -305,23 +308,25 @@ impl Agent {
     }
 
     /// Answers one look with the next actions.
-    pub fn step(&self, id: &str, obs: Observation) -> Result<Step, StepError> {
+    pub fn step(&self, id: &str, mut obs: Observation) -> Result<Step, StepError> {
         let session = self.session(id).ok_or(StepError::NoSession)?;
         let mut s = session.lock().unwrap();
         if let Some(pending) = &s.pending_tool {
-            return Ok(pending.step(s.step));
+            let step = pending.step(s.step);
+            s.unread.hold(&mut obs);
+            return Ok(step);
         }
         if s.tool_running {
+            s.unread.hold(&mut obs);
             return Ok(Step { number: s.step, waiting_for_tool: true, ..Step::default() });
         }
         // The next of the calls the model asked for together, with no model call; a message from the person comes first.
-        if !s.inbox.is_empty() {
-            s.queued_tools.clear();
+        if !s.inbox.is_empty() && !s.queued_tools.is_empty() {
+            s.drop_calls(crate::tools::PERSON_WROTE);
         }
-        while let Some(choice) = s.queued_tools.pop_front() {
-            if let Some(question) = s.request_tool(choice) {
-                return Ok(Step { status: Status::Working, number: s.step, questions: vec![question], waiting_for_tool: true, ..Step::default() });
-            }
+        if let Some(question) = s.next_queued() {
+            s.unread.hold(&mut obs);
+            return Ok(Step { status: Status::Working, number: s.step, questions: vec![question], waiting_for_tool: true, ..Step::default() });
         }
         let first_event = s.resource_events.len();
         let url = obs.url.clone();

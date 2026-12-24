@@ -11,7 +11,10 @@ const UNMAPPED_LOOKS: u32 = 3;
 impl Agent {
     pub(super) fn step_locked(&self, s: &mut Session, mut obs: Observation) -> Result<Step, StepError> {
         let prepared = match self.prepare_look(s, &mut obs)? {
-            LookOutcome::Reply(step) => return Ok(*step),
+            LookOutcome::Reply(step) => {
+                s.unread.hold(&mut obs);
+                return Ok(*step);
+            }
             LookOutcome::Ready(look) => look,
         };
         let PreparedLook { sig, results, stale, failure, streak, mut uneasy, hollow_told, undrawn_told, undrawn_seen } = prepared;
@@ -209,16 +212,22 @@ impl Agent {
         // What only some pages need to be told comes with the first look that calls for it.
         let guides = self.guides_due(s, &obs);
         notes.extend(guides.iter().map(|guide| guide.text.clone()));
-        let Standing { system, schema } = self.standing(s);
         // Fold the oldest turns before building the prompt when the history passes budget.
         self.compact(s);
+        let Standing { mut system, schema, mut changed } = self.standing(s);
         // A page that is as it was, but for some of its lines, is not sent again: its map stands in the history, unless its turn was
         // folded away, and the look says what has changed.
         let mut stands = view_map.as_ref().and_then(|view| s.memory.stands(view));
-        let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
-        let mut text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
-        // What the history keeps of this step once it is answered: the same, without its map.
-        let mut kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
+        // The text of the look, and what the history keeps of it once it is answered, which it begins with.
+        let tell = |s: &Session, notes: &[String], changed: &Option<String>, read: &str, stands: Option<&memory::Stands>| {
+            let notes: Vec<String> = notes.iter().chain(changed).cloned().collect();
+            let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read, stands });
+            (
+                prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now),
+                prompt::kept_text(number, s.step_limit, &obs, &results, &crate::tools::kept_notes(&notes), &s.inbox, same, map),
+            )
+        };
+        let (mut text, mut kept_view) = tell(s, &notes, &changed, &read, stands.as_ref());
         // What the person wrote since the last answer is kept word for word past any fold.
         let person = s.inbox.clone();
         // A survey's screens go to the model with their numbers written on them; DOM mode sends
@@ -257,9 +266,9 @@ impl Agent {
         let answer = if let Some((replayed, _)) = replay {
             replayed
         } else { loop {
-            let messages = self.messages(s, &system, text.clone(), images.clone());
-            let history_tokens = s.memory.budget_used();
-            let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, self.config.history_tokens)).collect::<Vec<_>>();
+            let messages = self.messages(s, &system, text.clone(), images.clone(), &kept_view);
+            let (history_tokens, budget) = (s.memory.budget_used(), self.history_budget(s));
+            let driving = |made: &[recover::Call]| made.iter().map(|call| ModelCall::driving(call, history_tokens, budget)).collect::<Vec<_>>();
             // A prompt too long for the stronger model goes to the next one as it is, and is shortened for that one if it must be.
             let shortens = planner != Planner::Stronger || line.is_empty();
             match recover::ask(self.planner_model(planner), messages, REPLY_SCHEMA_NAME, schema.clone()) {
@@ -275,9 +284,8 @@ impl Agent {
                     compacted_for_overflow = true;
                     s.folded_now += s.memory.fold_to(1);
                     stands = view_map.as_ref().and_then(|view| s.memory.stands(view));
-                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
-                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
+                    Standing { system, changed, .. } = self.standing(s);
+                    (text, kept_view) = tell(s, &notes, &changed, &read, stands.as_ref());
                     continue;
                 }
                 // Still too long, and an answer of a connected tool is long: it is the one thing cut, and only now that the provider has said so.
@@ -286,9 +294,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     crate::tools::shrink_notes(&mut notes, crate::tools::OVERFLOW_KEEP[shrunk]);
                     shrunk += 1;
-                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
-                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
+                    (text, kept_view) = tell(s, &notes, &changed, &read, stands.as_ref());
                     continue;
                 }
                 // Still too long, with pages read out of sight in it: they are told whole, and it is the provider that says they do not fit, so
@@ -297,9 +303,7 @@ impl Agent {
                     calls.extend(driving(&made));
                     read = read_text(&obs.pages_read, Some(observation::READ_LESS[read_less]));
                     read_less += 1;
-                    let map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: stands.as_ref() });
-                    text = prompt::observation_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, &s.memo, same, map, &shown_now);
-                    kept_view = prompt::kept_text(number, s.step_limit, &obs, &results, &notes, &s.inbox, "", same, map);
+                    (text, kept_view) = tell(s, &notes, &changed, &read, stands.as_ref());
                     continue;
                 }
                 Err(error) => {
@@ -330,6 +334,10 @@ impl Agent {
         // The stronger model plans the one step, and the driving model goes on.
         s.by_stronger = meant_stronger || planner == Planner::Stronger;
         s.escalate_next = false;
+        // What the providers read back from their caches says how long a history is worth keeping (`fold::Reads`).
+        for response in answer.calls.iter().filter_map(|call| call.response.as_ref().ok()) {
+            s.reads.add(response.usage);
+        }
         // The provider's own count of the request teaches the budget what a token is worth here.
         if let Some(reported) = answer.calls.iter().find_map(|call| call.response.as_ref().ok().map(|response| response.usage.input_tokens)) {
             // Some providers count the form of the reply too, which they put before the model as words.
@@ -338,7 +346,7 @@ impl Agent {
             s.memory.calibrate(sent, reported);
         }
         let observed_map = view_map.as_ref().map(|view| prompt::MapText { view: &view.text, read: &read, stands: None }).map(|map| map.joined());
-        let map = view_map.filter(|_| stands.is_none());
+        let map = view_map.filter(|_| stands.is_none()).map(|map| memory::SentMap::new(prompt::map_line(&obs.viewport), map));
         Ok(self.apply_model_reply(s, &obs, AnsweredLook {
             sig, stale, failure, streak, number, checks, hybrid, images, kept_view,
             person, replay_origin, replay_origin_used, answer, calls, observed_map, map, guides,

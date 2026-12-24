@@ -21,8 +21,10 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
     } else { max_actions };
     let mut valid = Vec::new();
     let mut dropped = Vec::new();
-    // The action that went to another tab, or let one go: what the model planned after it was made for the page it left.
-    let mut tab_action: Option<usize> = None;
+    // The action that went to another tab, or let one go, with how many were refused before it. What the model planned after it was made
+    // for the page it left, but for what needs no page: the next tab action, a read out of sight. Those go with it, up to the first that
+    // is refused.
+    let mut tab_action: Option<(usize, usize)> = None;
     let mut mail_action: Option<usize> = None;
     let mut fresh_look = None;
     // Whether every action from the first that waits for its result on is a read out of sight: reads that follow it go with it. A run
@@ -38,7 +40,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         let entry = !mark.is_empty();
         let whole = format!("action {n} ({})", if entry { "fill" } else { input.kind.as_str() });
         let begun = entry && valid.last().and_then(|action: &Action| action.entry.as_ref()).is_some_and(|entry| entry.of == of);
-        if let Some(first) = tab_action {
+        if let Some((first, refused)) = tab_action
+            && (dropped.len() > refused || !NEEDS_NO_PAGE.contains(&input.kind.as_str()))
+        {
             dropped.push(format!("{whole}: not sent, since action {first} is a tab action and the rest of the plan was made for the page it leaves; plan it again at the next look"));
             refused_whole = n;
             continue;
@@ -189,8 +193,8 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
         };
         action.label = clip_text(input.label.as_deref().unwrap_or("").trim(), MAX_LABEL_CHARS);
         action.commit = commit_of(&input, &action.kind);
-        if action.kind.leaves_page() {
-            tab_action = Some(n);
+        if action.kind.leaves_page() && tab_action.is_none() {
+            tab_action = Some((n, dropped.len()));
         }
         if action.kind.is_mail() {
             mail_action = Some(n);
@@ -208,6 +212,9 @@ pub fn check_actions(step: u32, raw: Vec<RawAction>, vp: &Viewport, max_actions:
     entries::settle_checks(&mut valid);
     (valid, dropped)
 }
+
+/// The actions that need no page in view (`Kind::needs_no_page`), by the names the model gives them.
+pub(super) const NEEDS_NO_PAGE: &[&str] = &["switch_tab", "new_tab", "close_tab", "park_tab", "eval", "read_pages", "read_document", "search"];
 
 /// A check as the model wrote it, without what a broken reply leaves in it. A reply whose string was closed too early
 /// (a quote inside a check, unescaped) is repaired to JSON that holds the rest of the reply in the check: a recorded plan

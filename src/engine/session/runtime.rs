@@ -102,6 +102,8 @@ impl Session {
             last_tool_call: String::new(),
             tool_repeats: 0,
             queued_tools: Default::default(),
+            after_plan: Default::default(),
+            unread: Default::default(),
             tool_seen: Vec::new(),
             tool_nudged: std::collections::BTreeSet::new(),
             tool_health: Default::default(),
@@ -109,6 +111,8 @@ impl Session {
             tool_verified_milestone: None,
             page_url: String::new(),
             page_title: String::new(),
+            reads: Default::default(),
+            instruction: Default::default(),
             prepared: None,
             summary_behind: None,
             memo: String::new(),
@@ -339,9 +343,10 @@ impl Session {
         });
     }
 
-    /// Drops the model's plan and the count of it: nothing of it is sent or checked again.
+    /// Drops the model's plan and the count of it: nothing of it is sent or checked again, nor the calls that were to follow it.
     pub fn forget_plan(&mut self) {
         self.plan.clear();
+        self.after_plan.clear();
         self.sent_actions.clear();
         self.verify.clear();
         self.planned = 0;
