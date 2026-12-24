@@ -21,6 +21,7 @@ mod host;
 mod inbox;
 mod metered;
 pub mod options;
+mod resume;
 pub mod search;
 mod steps;
 mod told_files;
@@ -111,6 +112,9 @@ fn conduct_in(
     }
     let chat = job.chat.clone();
     let mut told = chat.render();
+    // The person asked to take the last task up again: what they say goes on with its run, which is told where it stood.
+    let continuing = chat.take_continuing();
+    let handoff = resume::begin(&job.options, &job.runs, &chat);
     let compacting = chat
         .compaction()
         .map(|plan| summarize(&job.options, &chat, &run_id, plan));
@@ -118,12 +122,15 @@ fn conduct_in(
     // What the person handed over with the request belongs to it: whoever reads the request reads of the files too.
     let attached = chat.take_attached();
     let bench = Bench::new(&job.options, &chat, lines.host.workshop(), folder, &lines.cancelled);
-    let asked = with_files(&job.goal, &attached);
+    let mut asked = with_files(&job.goal, &attached);
+    if continuing {
+        asked = resume::asked(&asked, &chat.snapshot());
+    }
     let mut task = job
         .options
         .task(&asked, std::mem::take(&mut job.catalog));
     // Many servers' tools: those of the servers the request names.
-    toolbox::servers::narrow(&mut task.tools, &job.goal);
+    toolbox::servers::narrow(&mut task.tools, if continuing { &asked } else { &job.goal });
     // The run's own tools work on the chat's files alone, so a run that only reads the web has them too.
     task.tools.extend(bench.catalog());
     let carries = lines.host.carries();
@@ -166,6 +173,9 @@ fn conduct_in(
     ) {
         Ok(mut routing) => {
             routing.follow(told.prior.as_ref());
+            if continuing {
+                resume::keep_to(&mut routing, told.prior.as_ref());
+            }
             Some(routing)
         }
         Err(error) => {
@@ -214,6 +224,13 @@ fn conduct_in(
             t("Summarized the earlier conversation so I keep track of it"),
             detail,
         );
+    }
+
+    // Where the last task stood, for a follow-up of it: it is not told to a message that stands on its own.
+    if let Some(handoff) = handoff.filter(|_| told_the_conversation) {
+        let text = handoff.wait(cancelled)?;
+        told.full = resume::with(&told.full, &text);
+        told.browser = resume::with(&told.browser, &text);
     }
 
     let outcome = Outcome {
