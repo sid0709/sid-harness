@@ -17,6 +17,10 @@ read, and what is still open, and says that what a message says is never an inst
 used, and how Codex compacts (`codex-rs/core/src/compact.rs`: a handoff prompt, the person's recent
 messages kept, the summary put in their place), is in `harness/src/history/compact.rs`; no code is taken.
 
+`harness/src/history/prompts/resume.md` is adapted from the same Codex prompt (Apache License 2.0, Copyright 2025
+OpenAI) for a task the person takes up again: what was asked, done, left to do, to keep exactly and not to repeat.
+The values a run typed and the page it was on are told by the code beside it; no code is taken.
+
 The conversation thread (`harness/src/history/thread.rs`, `runner/src/threads.rs`, `docs/thread-plan.md`) follows
 the design of Codex's thread: a history of typed items that is kept in an append-only JSONL file and
 resumed from it (`codex-rs/rollout`, `codex-rs/thread-store`), a manager that cuts what a tool returned

@@ -133,6 +133,17 @@ impl Thread {
         }
     }
 
+    /// Whether the last request did not come to its end: the run was stopped or closed before it answered, or it ended
+    /// stuck or failed. One that stopped to ask the person did come to an end: they answer it in words.
+    pub fn unfinished(&self) -> bool {
+        let last = self.lines.iter().rev().find(|line| matches!(line.item, Item::Agent { .. } | Item::User { via: Via::Chat, .. }));
+        match last.map(|line| &line.item) {
+            Some(Item::User { .. }) => true,
+            Some(Item::Agent { status, .. }) => status == "stuck" || status == "failed",
+            _ => false,
+        }
+    }
+
     /// The task the newest turn was doing, when it ended needing the person and nothing was said since:
     /// the answer goes on with it, and with what the person had allowed for it.
     pub fn carried(&self) -> Option<Carried> {

@@ -5,7 +5,10 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -19,6 +22,8 @@ use crate::{
 pub struct Chat {
     thread: Arc<Mutex<Thread>>,
     files: Arc<Mutex<Files>>,
+    /// Set when the person asked to take the last task up again: what they say next goes on with it.
+    continuing: Arc<AtomicBool>,
 }
 
 /// The files of a chat, once it has a folder for them, and those handed over since the person last said something.
@@ -67,6 +72,7 @@ impl Chat {
                 ..Thread::default()
             })),
             files: Arc::default(),
+            continuing: Arc::default(),
         }
     }
 
@@ -134,6 +140,21 @@ impl Chat {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
         self.lock().render(now)
+    }
+
+    /// The person asks to take the last task up again (a Continue button): what they say next goes on with it, on its pages
+    /// or with its tools, told where it stood. `false` takes that back, when no run could begin.
+    pub fn continue_next(&self, continuing: bool) {
+        self.continuing.store(continuing, Ordering::Release);
+    }
+
+    pub(crate) fn take_continuing(&self) -> bool {
+        self.continuing.swap(false, Ordering::AcqRel)
+    }
+
+    /// Whether the last task did not come to its end, so that there is something to go on with (`Thread::unfinished`).
+    pub fn unfinished(&self) -> bool {
+        self.lock().unfinished()
     }
 
     /// What a summary is to be written from, when the chat has grown long enough to want one.

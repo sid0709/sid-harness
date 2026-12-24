@@ -39,7 +39,7 @@ pub(crate) mod testing;
 // the code that uses them, here and in the runner, the kit and the app, names each one the same way.
 pub use act::{action, ask, check, ledger, pointcheck, repl, review, todo, verify};
 pub use engine::{evidence, gate, milestones, progress, recover, run, session, state, task, tools};
-pub use history::{chat, compact, fold, memory, summary, thread};
+pub use history::{chat, compact, fold, memory, resume, summary, thread};
 pub use learned::{learn, plans, recipes};
 pub use llm::{decisions, model, openrouter, prompt, spoken};
 pub use person::{answers, diary, grants, handed, keys, memories, profile, secrets, skill, vault};
