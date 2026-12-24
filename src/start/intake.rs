@@ -454,7 +454,7 @@ fn allowance_of(name: &str, kind: Irreversible, in_force: &BTreeMap<Irreversible
 
 /// The strict schema of the sheet. A request that has a conversation behind it may say "keep" of
 /// what the person allowed before.
-fn schema(conversation: bool) -> Value {
+pub(crate) fn schema(conversation: bool) -> Value {
     let allowance = if conversation { json!({"type": "string", "enum": ["auto", "ask", "never", "keep"]}) } else { json!({"type": "string", "enum": ["auto", "ask", "never"]}) };
     json!({
         "type": "object",

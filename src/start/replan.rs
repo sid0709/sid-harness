@@ -155,7 +155,7 @@ pub fn read(content: &str) -> Result<Replan, String> {
     })
 }
 
-fn schema() -> Value {
+pub(crate) fn schema() -> Value {
     json!({
         "type": "object",
         "additionalProperties": false,

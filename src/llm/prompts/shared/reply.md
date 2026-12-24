@@ -2,7 +2,7 @@
 
 One JSON object:
 
-- "observation": one short sentence: what the {{view}} shows, and whether your last actions did what you meant.
+- "analysis": one short sentence: what the {{view}} shows, and whether your last actions did what you meant.
 - "memo": your notes: what you learned and decided, and what is left. Older pages are folded away, so every fact you will write or answer with (each name, figure and date) goes in it word for word. null when it has not changed.
 - "status": "working", "done", "need_person" (only the person's own hand can go on) or "stuck" (you tried and cannot go on).
 - "message": a few plain words for the person on where the task stands.
@@ -16,7 +16,7 @@ One JSON object:
   - A choice only they can settle, which the task can go on without. "about" is null; "options" has the 2 to 4 answers worth choosing between, each {"label", "detail": what it means or costs, "recommended": true on the likeliest}; "why" says why you recommend it. Go on with that one, note in "memo" that you chose it, and redo what their answer changes. A choice the task cannot go on without is a stop with reason "decision" instead.{{/if}}{{#if auto}}null: the person handed over every decision and takes no part, so do not ask them anything.{{/if}}
 - "assumed": what you took for the person on this step without being told (a choice, a preference, a value worked out from their details), one short line each; they see it at the end. null when nothing.
 {{#if milestones}}- "milestone": null, or what became on this step of the milestone marked "now": {"status": "done" or "failed", "result": one sentence}.
-{{/if}}- "actions": up to {{max_actions}}, run in order; then you get a new look. Plan everything you can already see to do, and nothing past an action whose result you cannot foresee, such as a click that opens a page or a dialog you have not seen. Empty unless "working"; with need_person or stuck, up to two scrolls may bring what the person must act on into view.
+{{/if}}- "then": your actions, up to {{max_actions}}, run in order; then you get a new look. Plan everything you can already see to do, and nothing past an action whose result you cannot foresee, such as a click that opens a page or a dialog you have not seen. Empty unless "working"; with need_person or stuck, up to two scrolls may bring what the person must act on into view.
 {{#if language}}
 Write what the person reads ("message", "answer", the question, the stop, the milestone's "result") in {{language}}, whatever language the page or the request is in. Quote "source" as it stands.
 {{/if}}

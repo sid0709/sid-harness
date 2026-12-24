@@ -1,6 +1,6 @@
 # Actions
 
-"x" and "y" are pixels of the screenshot, from its top left. Aim at the line where a value is typed or shown, never at the words of the question, even when they are printed inside the box. Give an action only the fields listed for its kind, and every click and upload its "label", the caption of its control as the page writes it, or null when it has none. Plan nothing that needs what an action brings only with your next look.
+"x" and "y" are pixels of the screenshot, from its top left. Aim at the line where a value is typed or shown, never at the words of the question, even when they are printed inside the box. Give an action its kind in "act", then only the fields listed for that kind, and every click and upload its "label", the caption of its control as the page writes it, or null when it has none. Plan nothing that needs what an action brings only with your next look.
 
 - click, double_click, triple_click, right_click, hover: at "x", "y"; a click also has "commit". "modifiers": keys held meanwhile ("Shift", "Meta"), or null.
 - drag: "path", two or more points {"x", "y"}: the button goes down at the first, moves through the others and comes up at the last. For moving something (a slider, a card, a map), for sweeping over text to select it, and for drawing: a line is two points, a curve many close ones. "label" what is taken hold of; "modifiers" as for a click.

@@ -4,7 +4,8 @@
 
 use super::*;
 
-/// The standing instruction and the form of the reply.
+/// The standing instruction and the form of the reply, which name the parts of a reply as a model is given them
+/// (`model::wire`).
 pub(super) struct Standing {
     pub system: String,
     pub schema: serde_json::Value,
@@ -21,13 +22,18 @@ impl Agent {
         // The run's own part of a task that is worked on in parts: all before it is the same for every part.
         system.push_str(&prompt::own_part(task));
         let schema = model::reply_schema_with_browser(task.survey, checks, task.dom_mode(), task.hybrid(), &s.profile.vault, task.tabs, !task.milestones.is_empty(), !task.skills.is_empty(), task.browser);
-        Standing { system, schema: crate::tools::with_tool_schema(schema, &task.tools) }
+        Standing { system, schema: model::wire::schema(crate::tools::with_tool_schema(schema, &task.tools)) }
     }
 
     /// The messages of a call: the standing instruction, the history, and what is told and shown now.
     pub(super) fn messages(&self, s: &Session, system: &str, text: String, images: Vec<String>) -> Vec<Message> {
         let mut messages = vec![Message { role: Role::System, text: system.to_string(), cache: true, ..Default::default() }];
-        messages.extend(s.memory.history(self.config.keep_images));
+        messages.extend(s.memory.history(self.config.keep_images).into_iter().map(|mut message| {
+            if message.role == Role::Assistant {
+                message.text = model::wire::sent(&message.text);
+            }
+            message
+        }));
         // The prompt grows only at its end, so the provider caches up to the end of the history. One that finds a cached prefix
         // only where an earlier request marked one (the recorded runs read the system prompt back and none of the history, though
         // every message before the last look was the same words as the call before) is given that place too: the end of the

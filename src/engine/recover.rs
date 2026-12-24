@@ -165,7 +165,8 @@ fn sent(messages: &[Message]) -> Vec<Sent> {
 /// Asks the model for one step and reads its reply. When the reply does not parse, the model is
 /// asked once more, shown its own answer and told to send only the JSON; a reply cut off for
 /// length is told to answer shorter. The repair call adds only its two messages, so the prompt
-/// prefix stays cached.
+/// prefix stays cached. What comes back is under the harness's own names (`model::wire`); the calls, for the trace, are as
+/// they were sent and answered.
 pub fn ask(model: &(dyn Model + Send + Sync), mut messages: Vec<Message>, schema_name: &str, schema: Value) -> Result<Answer, AskError> {
     let mut usage = Usage::default();
     let mut last = String::new();
@@ -179,10 +180,11 @@ pub fn ask(model: &(dyn Model + Send + Sync), mut messages: Vec<Message>, schema
             Err(error) => return Err(AskError::Model { error, calls }),
         };
         usage.add(response.usage);
-        match model::parse_reply(&response.content) {
+        let answered = model::wire::read(&response.content);
+        match model::parse_reply(&answered) {
             Ok(reply) => {
                 // What the history keeps is the object the run acts on, not the whole text the model sent: the trace holds that.
-                return Ok(Answer { reply, content: model::first_json_object(&response.content).to_string(), usage, attempts: attempt as u32 + 1, calls });
+                return Ok(Answer { reply, content: model::first_json_object(&answered).to_string(), usage, attempts: attempt as u32 + 1, calls });
             }
             Err(why) => {
                 last = why.clone();

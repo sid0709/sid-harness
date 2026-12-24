@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use super::options::Clients;
+use super::options::{Clients, THINKING};
 use crate::{
     decisions::Decisions,
     mission::picture::Drawer,
@@ -83,9 +83,9 @@ impl Clients for KeyClients {
         Box::new(self.engine(model, "none", None))
     }
 
-    /// A key's models are asked for no reasoning, since the efforts of one company's models are not another's.
+    /// A key's models think before each step. A server of the person's own is asked for no reasoning, as in its other calls.
     fn driver(&self, model: &str) -> Box<dyn Model + Send + Sync> {
-        self.client(model)
+        if self.server.is_some() { self.client(model) } else { self.thinking(model, THINKING) }
     }
 
     fn summarizer(&self, model: &str, timeout: Duration) -> Box<dyn Model + Send + Sync> {

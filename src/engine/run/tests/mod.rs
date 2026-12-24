@@ -28,6 +28,7 @@ mod key_vault;
 mod keys;
 mod limits;
 mod misfiled;
+mod names;
 mod questions;
 mod loading;
 mod recovery;
