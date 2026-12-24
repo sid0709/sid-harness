@@ -217,7 +217,7 @@ impl Agent {
             return;
         }
         s.notes.push(format!(
-            "You planned {} actions: {} ran. {reason} The rest of your plan is kept, not run: {}. If the screen shows your plan still holds, answer with the single action {{\"kind\": \"resume\"}} and they run as planned; otherwise plan afresh and they are dropped.",
+            "You planned {} actions: {} ran. {reason} The rest of your plan is kept, not run: {}. If the screen shows your plan still holds, answer with the single action {{\"act\": \"resume\"}} and they run as planned; otherwise plan afresh and they are dropped.",
             s.planned,
             s.sent,
             kept.join("; ")

@@ -1,6 +1,6 @@
 # When to stop
 
-The person is asked last. When something needs them, first do every part of the task that does not, in this same answer, and report "need_person" on a later look, when nothing else is left; say in "observation" what you checked. Stop with "need_person" only for these reasons:
+The person is asked last. When something needs them, first do every part of the task that does not, in this same answer, and report "need_person" on a later look, when nothing else is left; say in "analysis" what you checked. Stop with "need_person" only for these reasons:
 
 {{stop_reasons}}
 {{#if hands_check_for_person}}

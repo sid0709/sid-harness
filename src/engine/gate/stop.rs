@@ -124,7 +124,7 @@ impl Agent {
         }
         s.stop_passes += 1;
         Some(format!(
-            "You asked to stop for the person ({named}), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your observation what you checked. Report need_person again only when nothing fillable is left.{FACT_FROM_PAGE}{another}"
+            "You asked to stop for the person ({named}), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your \"analysis\" what you checked. Report need_person again only when nothing fillable is left.{FACT_FROM_PAGE}{another}"
         ))
     }
 

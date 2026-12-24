@@ -260,12 +260,12 @@ impl Agent {
         let quote = clip(&said, AUDIT_QUOTE_CHARS);
         let found = if conflated >= AUDIT_CONFLATED_AT {
             s.notes.push(format!(
-                "A check of your last observation against the page text found it treating two different things as one: {quote:?}. Compare the names (first names or initials), titles, years and numbers on the page with your notes before you build on it: the same surname or a similar title is not the same person or paper."
+                "A check of your last analysis against the page text found it treating two different things as one: {quote:?}. Compare the names (first names or initials), titles, years and numbers on the page with your notes before you build on it: the same surname or a similar title is not the same person or paper."
             ));
             "conflated"
         } else if supported.is_some_and(|sure| sure < AUDIT_SUPPORTED_BELOW) {
             s.notes.push(format!(
-                "A check of your last observation against the page text could not find what you wrote there: {quote:?}. Read the page text again for the exact names, figures and dates before you build on it."
+                "A check of your last analysis against the page text could not find what you wrote there: {quote:?}. Read the page text again for the exact names, figures and dates before you build on it."
             ));
             "unsupported"
         } else {

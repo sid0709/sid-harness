@@ -133,6 +133,95 @@ fn every_reply_schema_is_one_every_provider_takes() {
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
+/// What a form would lose where a provider holds a model to the alphabet's order, by where it is: of the objects of an
+/// `anyOf`, one whose first property then begins another alone. A model begins it as it has learned to, and is left with the
+/// others: this is how every action but `wait`, `resume` and `captcha` was out of reach (`wire`).
+fn lost_when_sorted(form: &Value, at: &str, lost: &mut Vec<String>) {
+    let names = |shape: &Value| -> Vec<String> { shape.get("properties").and_then(Value::as_object).map(|fields| fields.keys().cloned().collect()).unwrap_or_default() };
+    let sorted_first = |shape: &Value| names(shape).into_iter().min();
+    let shapes = form.get("anyOf").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    for shape in shapes {
+        let Some(first) = names(shape).into_iter().next() else { continue };
+        if sorted_first(shape).as_ref() != Some(&first) && shapes.iter().any(|other| sorted_first(other).as_ref() == Some(&first)) {
+            lost.push(format!("{at}: {}", shape["properties"][&first]));
+        }
+    }
+    for (name, inner) in form.get("properties").and_then(Value::as_object).into_iter().flatten() {
+        lost_when_sorted(inner, &format!("{at}.{name}"), lost);
+    }
+    for inner in form.get("items").into_iter().chain(shapes) {
+        lost_when_sorted(inner, at, lost);
+    }
+}
+
+/// A model that is held to the alphabet's order still reads the page before it plans, and can still plan every action.
+#[test]
+fn every_form_that_is_sent_keeps_its_sense_in_the_alphabets_order() {
+    let full = Vault {
+        fields: vec![
+            crate::vault::Field::new("national_id", "National ID number", "", crate::vault::Policy::Ask, true),
+            crate::vault::Field::new(crate::vault::MAIL_CODE_KEY, "The code from the e-mail", "", crate::vault::Policy::Fill, true),
+        ],
+        answers: vec![crate::vault::Answer { id: "why".into(), title: "Why".into(), text: "Because.".into() }],
+        ..Default::default()
+    };
+    let every = crate::task::BrowserActions { read_pages: true, read_document: true, paste: true, chrome: true, session: true, files: true };
+    let tool = crate::tools::Tool { id: "notes".into(), title: "Notes".into(), description: "Reads the notes.".into(), kind: crate::resource::ResourceKind::App, reaches: Vec::new() };
+    let mut own_names_lose = false;
+    for flags in 0..512u32 {
+        let on = |bit: u32| flags & (1 << bit) != 0;
+        let vault = if on(5) { full.clone() } else { Vault::default() };
+        let browser = if on(8) { every } else { crate::task::BrowserActions::default() };
+        let bare = reply_schema_with_browser(on(0), on(1), on(2), on(3), &vault, on(4), on(6), on(7), browser);
+        let mut problems = Vec::new();
+        unportable(&wire::schema(bare.clone()), "reply", &mut problems);
+        assert!(problems.is_empty(), "flags {flags:09b}: {problems:#?}");
+        let own = crate::tools::with_tool_schema(bare, std::slice::from_ref(&tool));
+        let mut lost = Vec::new();
+        lost_when_sorted(&own, "reply", &mut lost);
+        own_names_lose |= !lost.is_empty();
+
+        let sent = wire::schema(own);
+        lost.clear();
+        lost_when_sorted(&sent, "reply", &mut lost);
+        assert!(lost.is_empty(), "flags {flags:09b}: {lost:#?}");
+        let mut parts: Vec<&String> = sent["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(parts[0], "analysis", "the page is read first");
+        parts.sort();
+        assert_eq!(parts[0], "analysis", "and first in the alphabet's order");
+        let place = |name: &str| parts.iter().position(|part| *part == name).unwrap();
+        assert!(["memo", "message", "question", "status", "stop"].iter().all(|before| place(before) < place("then")), "what is decided comes before what is done: {parts:?}");
+        for shape in sent["properties"]["then"]["items"]["anyOf"].as_array().unwrap() {
+            let fields = shape["properties"].as_object().unwrap();
+            assert!(fields.keys().next().unwrap() == "act" && fields.keys().min().unwrap() == "act", "an action begins with its kind in either order: {shape}");
+        }
+    }
+    assert!(own_names_lose, "the check finds what the harness's own names lose");
+    for (name, form) in [("summary", crate::history::summary::schema()), ("sheet", crate::intake::schema(true)), ("plan", crate::replan::schema())] {
+        let mut lost = Vec::new();
+        lost_when_sorted(&form, name, &mut lost);
+        assert!(lost.is_empty(), "{lost:#?}");
+    }
+}
+
+#[test]
+fn a_reply_goes_to_a_model_under_its_names_and_comes_back_under_the_harnesss() {
+    // As a provider that sorts wrote it: the kinds come back in the actions, the order stays as it was written.
+    let answered = r#"{"analysis":"A dialog.","message":"Closing it.","status":"working","then":[{"act":"click","check":"[2] gone","target":2},{"act":"wait","ms":100}]}"#;
+    let own = wire::read(answered);
+    assert_eq!(own, r#"{"observation":"A dialog.","message":"Closing it.","status":"working","actions":[{"kind":"click","check":"[2] gone","target":2},{"kind":"wait","ms":100}]}"#);
+    let reply = parse_reply(&own).unwrap();
+    assert_eq!((reply.observation.as_str(), reply.actions[0].kind.as_str(), reply.actions[0].target), ("A dialog.", "click", Some(2)));
+    assert_eq!(wire::sent(&own), answered, "the history shows the model its answer as it wrote it");
+    // Words before and after the object are not the answer.
+    assert_eq!(wire::read(&format!("Sure. {answered}\n```")), own);
+    // The harness's own names are read as they are, and so is what is no answer; a value is never taken for a name.
+    for as_it_is in [r#"{"status":"done", "answer":"Then \"act\" two.","actions":[]}"#, "no object here", "{ broken", ""] {
+        assert_eq!(wire::read(as_it_is).replace(' ', ""), as_it_is.replace(' ', ""), "{as_it_is}");
+    }
+    assert_eq!(wire::sent("not an answer"), "not an answer");
+}
+
 #[test]
 fn what_a_secret_typed_is_never_put_in_a_check_and_typing_the_map_can_answer_for_is_checked() {
     use crate::page::{PageMap, PageNode};

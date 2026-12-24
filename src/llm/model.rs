@@ -6,6 +6,7 @@ mod actions;
 mod entries;
 mod meant;
 mod schema;
+pub(crate) mod wire;
 pub(crate) use schema::reply_schema_with_browser;
 pub use actions::is_action_kind;
 pub use entries::RawEntry;

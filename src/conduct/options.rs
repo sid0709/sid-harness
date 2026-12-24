@@ -19,12 +19,14 @@ use crate::{
 
 /// What the model is told of the person when they gave nothing about themselves.
 pub const DEFAULT_FACTS: &str = "The person gave no details about themselves.";
-/// How much a model is asked to think when it plans the step after the run went round in circles, or one the driving model
-/// failed. The steps of a run ask for no thinking, which costs little and answers in seconds; browser-use's benchmark of 200
-/// browser tasks (read 2026-12-21) puts what it buys where it is needed: GPT-6 Luna goes from 38 points to 69 with it, and
-/// DeepSeek V4.1 Flash reaches 74, past Claude Sonnet 5.5's 73, at a tenth of its price a task. Sonnet planned these steps until
-/// then: 16 of the 1,424 calls of the runs of 2026-12-21, and 29 % of what they cost.
-const THINKING: &str = "high";
+/// How much a model is asked to think: the one that drives the page at each of its steps, on a key (`Clients::driver`), and the
+/// one that plans the step after the run went round in circles, or one the driving model failed. browser-use's benchmark of 200
+/// browser tasks (read 2026-12-21) says what it buys: GPT-6 Luna goes from 38 points to 69 with it, and DeepSeek V4.1 Flash
+/// reaches 74, past Claude Sonnet 5.5's 73, at a tenth of its price a task. The steps of a run asked for none until 2026-12-23.
+/// A model thinks as long as a step needs: over the 79 steps of six tasks run again that day, DeepSeek V4.1 Flash wrote 719
+/// tokens of thought to the middle one and 14,697 to the longest; a step took 13 seconds in the middle, from under 5, and cost
+/// 0.22 cents, from 0.18.
+pub const THINKING: &str = "high";
 /// How long a model that thinks is given before its request is sent again beside itself.
 const THINKING_HEDGE: Duration = Duration::from_secs(60);
 /// The models that stand in for a driving model that fails, on OpenRouter: the first that is of another company than the
@@ -63,8 +65,8 @@ const SCHEDULED_NOTE: &str = "This is a scheduled task and the person is not wat
 pub trait Clients: Send + Sync {
     /// A model of the run's provider.
     fn client(&self, model: &str) -> Box<dyn Model + Send + Sync>;
-    /// The model that drives the page. On a plan it thinks as much as the person chose; a key's models are asked for no
-    /// reasoning.
+    /// The model that drives the page. On a plan it thinks as much as the person chose; a key's models are asked for
+    /// `THINKING`, and those of a server of the person's own for none, since what such a server takes is not known.
     fn driver(&self, model: &str) -> Box<dyn Model + Send + Sync>;
     /// The model that writes the summary of a conversation: asked for no reasoning, and given at most `timeout`.
     fn summarizer(&self, model: &str, timeout: Duration) -> Box<dyn Model + Send + Sync>;

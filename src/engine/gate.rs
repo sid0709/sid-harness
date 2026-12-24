@@ -140,7 +140,7 @@ const MAX_ANSWER_CHARS: usize = crate::TEXT_CHARS;
 
 /// What the person and the model are told when a check of an observation came in after the model had gone on from it.
 const AUDIT_PASS_MESSAGE: &str = "Checking what was read once more.";
-const AUDIT_CAME_LATE: &str = "Your last answer was not carried out: the check above, of the observation before it, came in only then. Put right what rests on it, or give the same answer again when nothing does.";
+const AUDIT_CAME_LATE: &str = "Your last answer was not carried out: the check above, of the analysis before it, came in only then. Put right what rests on it, or give the same answer again when nothing does.";
 
 /// Sends the model's reply back with a note: its plan becomes a pause, and the model looks again. That look is the
 /// harness's, not a step of the run's (`Session::sent_back`): it does not count toward a page that stopped changing.

@@ -467,16 +467,18 @@ fn an_unavailable_stop_is_earned_it_stands_when_the_decision_model_reads_the_tas
     assert!(seen.lock().unwrap()[3].contains("You asked to stop because the task cannot be done here (unavailable)"));
 }
 
-/// Each requirement is one question. A result the site's own search, set exactly, shows empty is no reason to call one
-/// unmet when the answer says so; the items an answer names each meet it, and a control the site lacks is no proof
-/// that it cannot be met.
+/// Each requirement is one question. An empty result is no reason to call one unmet once the answer says what the same search
+/// does find, and proves nothing before (a date filter whose last month was not counted showed none of the four papers there
+/// were, and the run answered "0", 2026-12-23); the items an answer names each meet it, and a control the site lacks is no
+/// proof that it cannot be met.
 #[test]
-fn each_requirement_is_one_question_that_counts_a_shown_empty_result_as_met() {
+fn each_requirement_is_one_question_that_counts_an_empty_result_only_of_a_search_that_finds_things() {
     let questions = requirement_questions(&["a kettle".to_string(), "under 20 euros".to_string()]);
     assert_eq!(questions.keys().cloned().collect::<Vec<_>>(), vec!["r1", "r2"]);
     let text = &questions["r2"].instructions;
     assert!(text.starts_with("The request asks for this: \"under 20 euros\"."), "{text}");
-    assert!(text.contains("nothing on the site meets it (the site's own search or filters, set exactly to it, showing no result)"), "{text}");
+    assert!(text.contains("nothing on the site meets it and how that was found: the same search or filters, with a condition loosened, did find items"), "{text}");
+    assert!(text.contains("A search or a filter that shows no result, with nothing said of what it does find, is not that"), "{text}");
     assert!(text.contains("answer yes only when each item it names meets it"), "{text}");
     assert!(text.contains("A filter or a sort the site does not have is not that"), "{text}");
     assert!(!text.contains("offers no way"), "{text}");
