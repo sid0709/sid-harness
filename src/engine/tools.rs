@@ -5,11 +5,13 @@ use crate::resource::{ResourceEvent, ResourceKind, ResourceStatus};
 use crate::run::{Agent, Question, Status, Step, StepError};
 use crate::session::Session;
 
+mod after_plan;
 mod arguments;
 mod catalog;
 pub mod clock;
 pub(crate) mod health;
 
+pub(crate) use after_plan::{NOT_WHOLE, PERSON_WROTE};
 pub(crate) use catalog::{catalog_prompt, reaching, with_tool_schema};
 
 const MAX_ARGUMENT_BYTES: usize = crate::TEXT_BYTES;
@@ -20,6 +22,9 @@ pub(crate) const MAX_EVIDENCE: usize = 8;
 /// What the answer of a tool is cut to, in turn, once the model's provider has said that the request does not fit (`shrink_notes`). Nothing
 /// is cut before that: the answers are given whole.
 pub(crate) const OVERFLOW_KEEP: [usize; 2] = [40_000, 4_000];
+/// How much of the answer of a tool stays in the history once the model has read all of it (`kept_notes`). An answer of 137 000
+/// characters is more than all the steps of most runs, and one that stayed whole had them folded away for it (2026-12-24).
+const HISTORY_KEEP: usize = 40_000;
 /// The same call asked for this many times in a row is told to the model that asks.
 const TOOL_REPEAT_WARN: u32 = 3;
 /// The most tool calls one reply asks for together (`Reply::tools`): the first is asked for with the reply, the rest one after another
@@ -453,6 +458,20 @@ pub(crate) fn shrink_notes(notes: &mut [String], keep: usize) -> bool {
     let head = crate::model::clip_text(body, keep);
     *longest = format!("{head}{CUT_MARK}{keep} of the {total} characters are shown, because the whole did not fit what the model can take in at once. If the answer needs the rest, ask the tool for less: a filter, a narrower question, one item at a time.]");
     true
+}
+
+/// The notes of a look as the history keeps them: an answer longer than `HISTORY_KEEP` by its beginning, which the provider reads back
+/// from its cache, and a line that says so.
+pub(crate) fn kept_notes(notes: &[String]) -> Vec<String> {
+    let kept = |note: &String| {
+        let (body, total) = whole_and_total(note);
+        if !is_answer(note) || body.chars().nth(HISTORY_KEEP).is_none() {
+            return note.clone();
+        }
+        let head = crate::model::clip_text(body, HISTORY_KEEP);
+        format!("{head}{CUT_MARK}{HISTORY_KEEP} of the {total} characters stay here after the step that was given them all. What you need of the rest and did not note, ask for again.]")
+    };
+    notes.iter().map(kept).collect()
 }
 
 #[cfg(test)]

@@ -29,7 +29,9 @@ pub(super) fn unions(schema: &Value) -> usize {
 }
 
 /// Builds the chat request body. A message with images, or one that ends a cached part of the
-/// prompt, sends its content as parts, with the cache marker on its text. A schema the provider
+/// prompt, sends its content as parts, with the cache marker on its text; one the next request
+/// repeats the beginning of (`Message::kept`) sends that beginning as a part of its own, with the
+/// marker. A schema the provider
 /// cannot take strictly (`takes_schema`) is not sent as one: it is written at the end of the
 /// system prompt, which already says each field in words and is cached with it, and the reply is
 /// read as JSON in words are (`model::parse_json`, and `recover::ask`'s one repair).
@@ -49,14 +51,16 @@ pub fn build_body(model: &str, reasoning: &str, request: &ModelRequest) -> Value
                 Some(note) if index == system => format!("{}\n\n{note}", message.text),
                 _ => message.text.clone(),
             };
-            if message.images.is_empty() && !message.cache {
+            let kept = Some(message.kept).filter(|kept| *kept > 0 && *kept < content.len() && content.is_char_boundary(*kept));
+            if message.images.is_empty() && !message.cache && kept.is_none() {
                 return json!({"role": role, "content": content});
             }
-            let mut text = json!({"type": "text", "text": content});
-            if message.cache {
-                text.as_object_mut().unwrap().insert("cache_control".into(), json!({"type": CACHE_EPHEMERAL}));
-            }
-            let mut parts = vec![text];
+            let marked = |text: &str| json!({"type": "text", "text": text, "cache_control": {"type": CACHE_EPHEMERAL}});
+            let mut parts = match kept {
+                Some(kept) => vec![marked(&content[..kept]), json!({"type": "text", "text": &content[kept..]})],
+                None if message.cache => vec![marked(&content)],
+                None => vec![json!({"type": "text", "text": content})],
+            };
             parts.extend(message.images.iter().map(|shown| part_of(shown)));
             json!({"role": role, "content": parts})
         })

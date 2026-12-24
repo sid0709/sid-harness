@@ -173,3 +173,23 @@ fn a_tool_that_reaches_no_site_is_told_to_take_another_way() {
     assert!(told.contains("another way: the pages of the site or service the tool stands for"), "{told}");
     assert!(!told.contains("open the page the tool was for"), "{told}");
 }
+
+/// The model reads a long answer whole at the look it comes with. The history then keeps its beginning, as it was sent, so that what
+/// follows it does not carry all of it to the end of the run.
+#[test]
+fn the_history_keeps_a_long_answer_by_its_beginning() {
+    let start = format!("{}\"Files\" returned data. ", NOTE_STARTS[0]);
+    let long = format!("{start}{}", "row é of the table\n".repeat(4_000));
+    let notes = [long.clone(), format!("{start}Short."), "x".repeat(HISTORY_KEEP + 10)];
+    let kept = kept_notes(&notes);
+    let (head, said) = kept[0].split_once(CUT_MARK).unwrap();
+    assert!(long.starts_with(head) && head.chars().count() == HISTORY_KEEP, "{}", head.chars().count());
+    assert!(said.starts_with(&format!("{HISTORY_KEEP} of the {} characters stay here", long.chars().count())), "{said}");
+    assert_eq!(kept[1..], notes[1..], "a short answer, and what is none, stay as they are");
+    assert_eq!(kept_notes(&kept), kept);
+    // One that was cut before it was sent, for it did not fit, says how long it was at first.
+    let mut cut = vec![long.clone()];
+    assert!(shrink_notes(&mut cut, HISTORY_KEEP + 5_000));
+    let again = kept_notes(&cut);
+    assert!(again[0].contains(&format!("of the {} characters stay here", long.chars().count())) && again[0].matches(CUT_MARK).count() == 1);
+}

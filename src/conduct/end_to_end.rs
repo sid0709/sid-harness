@@ -13,7 +13,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Sender},
     },
     time::Duration,
@@ -164,8 +164,9 @@ pub(super) struct Seen {
     pub(super) told: Arc<Mutex<Vec<Told>>>,
     /// What the person does when the run at work tells them something.
     hears: Arc<Mutex<Option<Hears>>>,
-    /// What the run did on the page.
+    /// What the run did on the page, and how many times it looked at it.
     acted: Arc<Mutex<Vec<String>>>,
+    looks: Arc<AtomicUsize>,
     /// The stop of the run, which the browser hears.
     stopped: Arc<AtomicBool>,
     /// Where the files are that the browser was given to work with.
@@ -197,6 +198,7 @@ struct Page {
 
 impl Browser for Page {
     fn observe(&mut self, _survey: bool) -> Result<Observation, Error> {
+        self.seen.looks.fetch_add(1, Ordering::Relaxed);
         let mut look = crate::testing::look(false, &[]);
         look.url = self.url.clone();
         look.title = "Opening hours".into();

@@ -14,7 +14,7 @@ pub(super) fn read_text(pages: &[observe::ReadPage], cap: Option<usize>) -> Stri
         return String::new();
     }
     let budget = cap.map_or(usize::MAX, |cap| (cap / pages.len()).max(READ_PAGE_MIN_BUDGET));
-    let mut out = String::from("PAGES READ OUT OF SIGHT (as your read_pages or read_document asked, or ahead of your first look; they are closed again, and your actions still go to the page above):\n");
+    let mut out = String::from("PAGES READ OUT OF SIGHT (as your read_pages, read_document or searches asked, or ahead of your first look; they are closed again, and your actions still go to the page above):\n");
     for page in pages {
         let title = if page.title.trim().is_empty() { "(no title)" } else { page.title.trim() };
         match &page.page {

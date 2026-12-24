@@ -371,6 +371,20 @@ pub fn first_json_object(content: &str) -> &str {
     }
 }
 
+/// The model's notes once it wrote `memo`: what follows a "+" is added to them, any other text takes their place. Models wrote all of
+/// them anew at every step, more than half of it word for word as it stood: a third of all they wrote (2,600 saved answers, 2026-12-24).
+pub fn noted(notes: &str, memo: &str) -> String {
+    let memo = memo.trim();
+    let Some(new) = memo.strip_prefix('+') else { return clip_text(memo, MAX_MEMO_CHARS) };
+    // A mark before each line is one as well; the "+" of a telephone number is not.
+    let bare = |line: &'_ str| line.strip_prefix('+').filter(|rest| !rest.starts_with(|c: char| c.is_ascii_digit())).map_or(line, str::trim).to_string();
+    let new: Vec<String> = new.lines().map(|line| bare(line.trim())).filter(|line| !line.is_empty()).collect();
+    // A line that is told again, with more after it or without, stands once.
+    let held = notes.lines().map(str::trim_end).filter(|held| !held.is_empty() && !new.iter().any(|line| line.contains(held.trim())));
+    let all: Vec<&str> = held.chain(new.iter().map(String::as_str)).collect();
+    clip_text(&all.join("\n"), MAX_MEMO_CHARS)
+}
+
 /// The first `max_chars` characters of the text.
 pub fn clip_text(text: &str, max_chars: usize) -> String {
     match text.char_indices().nth(max_chars) {

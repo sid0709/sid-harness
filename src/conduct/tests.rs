@@ -3,7 +3,7 @@ use std::fs;
 use crate::resource::ResourceKind;
 use crate::route::Routing;
 
-use super::{history::history_budget, *};
+use super::{history::{history_budget, history_read_back}, *};
 
 #[test]
 fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {
@@ -34,6 +34,10 @@ fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {
     assert_eq!(history_budget("openai/gpt-6-luna"), 20_000);
     assert_eq!(history_budget("anthropic/claude-opus-5-5"), 30_000);
     assert_eq!(history_budget("google/gemini-3-pro"), 70_000);
+    // Longer where the provider reads it back from its cache, and never half of what the model takes in.
+    assert_eq!(history_read_back("openai/gpt-6-luna"), 57_600);
+    assert_eq!(history_read_back("anthropic/claude-opus-5-5"), 90_000);
+    assert_eq!(history_read_back("google/gemini-3-pro"), 100_000);
 }
 
 #[test]

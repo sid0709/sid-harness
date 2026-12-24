@@ -6,8 +6,9 @@ use super::*;
 use crate::page::{PageMap, PageNode};
 use crate::tools::Tool;
 
-/// One call as the provider reads it: the form of the reply, then the messages, each with whether it ends a part to cache.
-struct Call(Vec<(String, bool)>);
+/// One call as the provider reads it: the form of the reply, then the messages, each with whether it ends a part to cache; and how much
+/// of the last one, the look, the next call is to repeat.
+struct Call(Vec<(String, bool)>, usize);
 
 impl Call {
     fn bytes(&self) -> String {
@@ -17,6 +18,12 @@ impl Call {
     /// Everything but the last message, which is the look the call was made for.
     fn before_the_look(&self) -> usize {
         self.0[..self.0.len() - 1].iter().map(|(text, _)| text.len()).sum()
+    }
+
+    /// Everything the next call is to repeat: all before the look, and what the history keeps of it.
+    fn before_the_page(&self) -> usize {
+        let look = &self.0.last().unwrap().0;
+        self.before_the_look() + look.find("Step ").unwrap() + self.1
     }
 
     /// The form of the reply and the standing instruction.
@@ -40,7 +47,7 @@ impl Model for Filling {
         let mut calls = self.0.lock().unwrap();
         let mut parts = vec![(request.schema.to_string(), false)];
         parts.extend(request.messages.iter().map(|m| (format!("\n<{:?}>\n{}{}", m.role, m.text, m.images.concat()), m.cache)));
-        calls.push(Call(parts));
+        calls.push(Call(parts, request.messages.last().unwrap().kept));
         let n = calls.len();
         let reply = serde_json::json!({
             "status": "working", "message": format!("Filling in page {n}."), "observation": format!("Page {n} of the form is shown."),
@@ -110,7 +117,7 @@ fn told(calls: &[Call]) -> Vec<usize> {
 }
 
 /// A step adds to the prompt and changes nothing of it: the person's words, a note, the memo and the last look's results come with the
-/// look they came with, and stand in the history as they were told.
+/// look they came with, and stand in the history as they were told. The page comes after them, so they are read back at the next step.
 #[test]
 fn a_step_leaves_every_byte_before_the_last_look_as_it_was() {
     let calls = calls(config(), task(), 12, |agent, id, n| {
@@ -121,14 +128,15 @@ fn a_step_leaves_every_byte_before_the_last_look_as_it_was() {
     assert_eq!(calls.len(), 12);
     let same = told(&calls);
     for (n, pair) in calls.windows(2).enumerate() {
-        assert!(same[n] >= pair[0].before_the_look(), "call {}: {} of {}", n + 2, same[n], pair[0].before_the_look());
+        assert!(pair[0].1 > 0 && same[n] >= pair[0].before_the_page(), "call {}: {} of {}", n + 2, same[n], pair[0].before_the_page());
         // A provider that caches only where it is told to finds the place the call before marked.
         assert_eq!(pair[0].marked().last(), pair[1].marked().iter().rev().nth(1), "call {}", n + 2);
     }
 }
 
 /// While a run works with something else and its page stays as it was, the page is sent once and pointed to after that: what is new in
-/// each call is a small part of the page's own size. The page that comes after is sent whole again.
+/// each call is a small part of the page's own size. The page that comes after is sent whole again, and leaves the one before it where it
+/// stands: more was said after it than it is long, and all of that would be new without it.
 #[test]
 fn a_page_that_stays_as_it_was_is_sent_once() {
     let stays = |n: u32| if n < 3 { n } else if n < 9 { 3 } else { n };
@@ -138,7 +146,7 @@ fn a_page_that_stays_as_it_was_is_sent_once() {
         let n = at + 1;
         let (last, before) = call.0.split_last().unwrap();
         let held = before.iter().filter(|(text, _)| text.contains(map)).count();
-        assert_eq!((held, last.0.contains(map)), (usize::from((4..9).contains(&n)), n == 3), "call {n}");
+        assert_eq!((held, last.0.contains(map)), (usize::from(n >= 4), n == 3), "call {n}");
         assert_eq!(last.0.contains("has not changed since step 3"), (4..9).contains(&n), "call {n}");
     }
     let same = told(&calls);
@@ -148,13 +156,16 @@ fn a_page_that_stays_as_it_was_is_sent_once() {
         let new = calls[n - 1].bytes().len() - same[n - 2];
         assert!(new * 2 < page_bytes, "call {n}: {new} new bytes, the page has {page_bytes}");
     }
+    for n in 9..=10 {
+        assert!(same[n - 2] >= calls[n - 2].before_the_page(), "call {n}");
+    }
 }
 
 /// A fold makes the history new once, and leaves the standing instruction; the summary that stands for it was written ahead.
 #[test]
 fn a_fold_costs_one_call_its_history_and_none_its_standing_instruction() {
     let standing = calls(config(), task(), 1, |_, _, _| {})[0].standing();
-    let config = Config { history_tokens: 4_000, ..config() };
+    let config = Config { history_tokens: 3_000, ..config() };
     let calls = calls(config, task(), 24, |_, _, _| std::thread::sleep(std::time::Duration::from_millis(5)));
     let same = told(&calls);
     let new: Vec<usize> = calls.windows(2).enumerate().filter(|(n, pair)| same[*n] < pair[0].before_the_look()).map(|(n, _)| n).collect();
@@ -175,10 +186,10 @@ fn the_last_word_of_a_run_is_asked_with_the_prompt_of_its_steps() {
     assert_eq!(before.marked().last(), last.marked().iter().rev().nth(1));
 }
 
-/// What a run comes to know of its task while it goes on (its request, read while it began by its tools; a yes of the person's) stands
-/// after the rules, the tools and what is known of the person, and those are read back all the same.
+/// What a run comes to know of its task while it goes on (its request, read while it began by its tools; a yes of the person's) is told
+/// with the look it comes with, and the instruction stays as it was sent: a line of it that changed made all that came after it new.
 #[test]
-fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
+fn what_a_run_learns_of_its_task_leaves_all_that_was_sent_as_it_was() {
     let calls = calls(config(), task(), 9, |agent, id, n| match n {
         4 => {
             let sheet = crate::intake::Sheet { done_when: "the form is sent".into(), requirements: vec!["the parcel is left at the door".into()], ..Default::default() };
@@ -188,12 +199,61 @@ fn what_a_run_learns_of_its_task_leaves_all_that_stands_before_the_task() {
         _ => {}
     });
     let same = told(&calls);
-    for (n, told) in [(4, "- the parcel is left at the door"), (7, "- send (submit, send, apply, place an order): allowed")] {
-        let [form, system, ..] = &calls[n - 1].0[..] else { panic!("no standing instruction") };
-        assert!(system.0.contains(told) && !calls[n - 2].0[1].0.contains(told), "{told}");
-        let before_the_task = form.0.len() + system.0.find("\n# The task\n").unwrap();
-        assert!(same[n - 2] >= before_the_task && before_the_task * 10 > calls[n - 1].bytes().len() * 6, "call {n}: {} of {before_the_task}", same[n - 2]);
+    for (n, pair) in calls.windows(2).enumerate() {
+        assert!(same[n] >= pair[0].before_the_page(), "call {}: {} of {}", n + 2, same[n], pair[0].before_the_page());
     }
+    for (n, told, before) in [
+        (4, "- the parcel is left at the door", None),
+        (7, "# What the person allows\n- send (submit, send, apply, place an order): allowed", Some("- send (submit, send, apply, place an order): ask first")),
+    ] {
+        for (at, call) in calls.iter().enumerate() {
+            let holds = call.0.iter().filter(|(text, _)| text.contains(told)).count();
+            assert_eq!(holds, usize::from(at + 1 >= n), "call {}: {told}", at + 1);
+        }
+        let look = &calls[n - 1].0.last().unwrap().0;
+        let changed = look.split_once("Your instructions have changed. From now on these lines hold:\n").unwrap_or_else(|| panic!("call {n}: {look}")).1;
+        assert!(changed.contains(told), "{changed}");
+        // What held before and is told otherwise is named too.
+        assert!(before.is_none_or(|line| changed.split_once("And these lines of them hold no more:\n").unwrap().1.contains(line)), "{changed}");
+    }
+}
+
+/// A fold makes the history new to the provider whatever stands before it, so the instruction goes out then as it is by then, and the
+/// changes that went away with their steps are in it.
+#[test]
+fn a_fold_sends_the_instruction_as_it_is_by_then() {
+    let allowed = "- send (submit, send, apply, place an order): allowed";
+    let config = Config { history_tokens: 4_000, ..config() };
+    let calls = calls(config, task(), 24, |agent, id, n| {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        if n == 3 {
+            agent.session(id).unwrap().lock().unwrap().allow(Irreversible::Send, Allowance::Auto);
+        }
+    });
+    let folded = |call: &Call| call.0[2].0.contains("Earlier in this run");
+    assert!(calls.iter().any(folded));
+    for (at, call) in calls.iter().enumerate().skip(3) {
+        assert_eq!(call.0[1].0.contains(allowed), folded(call), "call {}", at + 1);
+        assert!(call.0.iter().any(|(text, _)| text.contains(allowed)), "call {}: it is told somewhere", at + 1);
+    }
+}
+
+/// One look can bring more than the budget (a tool's long answer). The history stays whole while its summary is written, for a few looks
+/// at the most, and is folded once: it was folded into lines at once, and made new again when the summary came.
+#[test]
+fn a_history_far_from_its_budget_that_one_look_takes_past_it_is_folded_once() {
+    let config = Config { history_tokens: 4_000, ..config() };
+    let calls = calls_of(config, task(), 14, |_, _, _| std::thread::sleep(std::time::Duration::from_millis(5)), |n| {
+        let mut look = page(n);
+        if n == 6 {
+            look.notes.push("a long note of the browser. ".repeat(700));
+        }
+        look
+    });
+    let same = told(&calls);
+    let new: Vec<usize> = calls.windows(2).enumerate().filter(|(n, pair)| same[*n] < pair[0].before_the_look()).map(|(n, _)| n + 2).collect();
+    assert_eq!(new.len(), 1, "made new at the calls {new:?}");
+    assert!(calls.last().unwrap().0[2].0.contains("The first pages of the form are filled in."), "behind the summary, not lines");
 }
 
 /// A run that fills in a page is sent the page once, and then what its work has changed on it: each look tells all that differs from that

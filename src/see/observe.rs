@@ -233,7 +233,15 @@ pub enum TabState {
     Left,
 }
 
+/// How the browser's note of the time begins, which is on every look: it says nothing of the page.
+pub const CLOCK_NOTE: &str = "Run started at ";
+
 impl Observation {
+    /// What the browser has to say with this look, the time apart.
+    pub fn said(&self) -> impl Iterator<Item = &String> {
+        self.notes.iter().filter(|note| !note.starts_with(CLOCK_NOTE))
+    }
+
     /// The number of the tab this look is of, when the run has more than one.
     pub fn tab_here(&self) -> Option<u32> {
         self.tabs.iter().find(|tab| tab.state == TabState::Here).map(|tab| tab.number)

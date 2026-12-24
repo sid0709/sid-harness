@@ -104,7 +104,7 @@ pub fn request(task: &Task, milestones: &Milestones, why: &str, page: &str, memo
         text = text.replace("in the language they wrote in", &format!("in {}", task.language.trim()));
     }
     ModelRequest {
-        messages: vec![Message { role: Role::User, text, images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text, ..Default::default() }],
         schema_name: "replan".to_string(),
         schema: schema(),
     }

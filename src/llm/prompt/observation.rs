@@ -1,8 +1,7 @@
 use super::*;
 use crate::memory::Stands;
 
-/// The page map as the model reads it: the page in view, then the pages a `read_pages` read out
-/// of sight, which come below it.
+/// The page map as the model reads it: the page in view, and the pages a `read_pages` read out of sight.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MapText<'a> {
     pub view: &'a str,
@@ -20,39 +19,49 @@ impl MapText<'_> {
     }
 }
 
-/// What stands in the place of a map in a step the model has already answered, once the page has another: replaying it at every
-/// later step would tell the model nothing and would grow every request by up to the size of a page (`page::BUDGET`). While the
-/// page is told by it the map stays where it was sent (`Turn::map`): the later steps point to it and say what has changed, and a
-/// provider bills what it has read before at a fraction of the price.
-pub const MAP_NOT_KEPT: &str = "(The map of that look is not kept: the newest one you are given is the one to act on.)";
-
-/// Which form of a step's text is built: the whole of it, for the step being asked, or what is
-/// kept of it in the history once it has been answered.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Shown {
-    Whole,
-    Kept,
+/// The line the map of the page in view comes under, with the window onto the page.
+pub fn map_line(viewport: &Viewport) -> String {
+    format!("The map of the page ({}x{} pixel screen). {}", viewport.width, viewport.height, scroll_line(viewport))
 }
 
-/// What the model is told about a step beside the screenshot itself: where the run stands, the
-/// page, the window onto it, what has focus, what became of the last actions, the notes, what
-/// the filled-in fields come to, what the person wrote meanwhile, and the model's own memo. Only
-/// the newest step carries the memo in full, so it is paid for once.
+/// What the model is told about a step beside the screenshot itself. First comes what the history keeps of it (`kept_text`), then
+/// what holds for this look alone: the page in view, what the filled-in fields come to, and the model's own memo, which only the
+/// newest step carries, so that it is paid for once. In this order the next request repeats this one word for word but for its end,
+/// and a provider reads what it has read before from its cache, in no time and at a fraction of the price. With the page first,
+/// what came after it was new again at the next step, though it was the same: 60,000 characters of a tool's answer, three times
+/// over (a run of 2026-12-24).
 /// `map` is the page map as the model reads it, in DOM mode, where it stands in for the picture.
 /// `ledger` is the table of what the run has filled in (`ledger::table`), empty for none.
 pub fn observation_text(step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], memo: &str, stale: u32, map: Option<MapText<'_>>, ledger: &str) -> String {
-    compose(Shown::Whole, step, max_steps, obs, results, notes, messages, memo, stale, map, ledger)
+    let mut out = kept_text(step, max_steps, obs, results, notes, messages, stale, map);
+    match map {
+        Some(MapText { stands: Some(Stands { step, changed: None }), .. }) => out.push_str(&format!("The page has not changed since step {step}: the map given whole at step {step} holds for this step too, numbers and all.\n")),
+        Some(MapText { stands: Some(Stands { step, changed: Some(changed) }), .. }) => out.push_str(&format!("The page is as the map given whole at step {step} tells it, but for what has changed since. A line not named here holds, number and all, though it may stand elsewhere now.\n{changed}\n")),
+        Some(map) => out.push_str(&format!("{}\n{}\n", map_line(&obs.viewport), map.view)),
+        None => out.push_str(&format!("Screenshot: {}x{} pixels. {}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport))),
+    }
+    if !ledger.trim().is_empty() {
+        out.push_str(ledger.trim_end());
+        out.push('\n');
+    }
+    if !messages.is_empty() {
+        out.push_str("The person wrote to you while you worked: their words stand above, before the page. Go by them first.\n");
+    }
+    let memo = memo.trim();
+    if memo.is_empty() {
+        out.push_str("Your notes so far: (none yet)\n");
+    } else {
+        out.push_str(&format!("Your notes so far:\n{memo}\n"));
+    }
+    out.push_str("Answer with the JSON object.");
+    out
 }
 
-/// The text of a step as the history keeps it once the model has answered: the same, but the
-/// map of the page in view and the table of filled-in fields are left out. The table is made
-/// again at every step, and the map with it; the pages read out of sight are kept, since the
-/// model asked for them and may still be writing its answer from them.
-pub fn kept_text(step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], memo: &str, stale: u32, map: Option<MapText<'_>>) -> String {
-    compose(Shown::Kept, step, max_steps, obs, results, notes, messages, memo, stale, map, "")
-}
-
-fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], memo: &str, stale: u32, map: Option<MapText<'_>>, ledger: &str) -> String {
+/// The text of a step as the history keeps it once the model has answered: where the run stood, what had focus, what became of
+/// the last actions, what the person wrote meanwhile, the notes, and the pages read out of sight, which the model asked for and may
+/// still be writing its answer from. The page in view and the table of filled-in fields are left out: each look has its own. The
+/// map of the page goes with it for as long as the page is told by it (`Turn::map`).
+pub fn kept_text(step: u32, max_steps: u32, obs: &Observation, results: &[ActionResult], notes: &[String], messages: &[String], stale: u32, map: Option<MapText<'_>>) -> String {
     let mut out = format!("Step {step} of at most {max_steps}.\n");
     out.push_str(&format!("Page: {} ({})\n", or_none(&obs.title), or_none(&obs.url)));
     if let Some(shell) = &obs.shell {
@@ -64,26 +73,6 @@ fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: 
         ));
     }
     out.push_str(&tabs_text(&obs.tabs));
-    match (map, shown) {
-        (Some(MapText { stands: Some(Stands { step, changed }), read, .. }), _) => {
-            match (changed, shown) {
-                (None, _) => out.push_str(&format!("The page has not changed since step {step}: the map given whole at step {step} holds for this step too, numbers and all.\n")),
-                (Some(changed), Shown::Whole) => out.push_str(&format!("The page is as the map given whole at step {step} tells it, but for what has changed since. A line not named here holds, number and all, though it may stand elsewhere now.\n{changed}\n")),
-                (Some(_), Shown::Kept) => out.push_str(&format!("The page was as the map given whole at step {step} tells it, but for some lines, which the newest look tells.\n")),
-            }
-            if !read.is_empty() {
-                out.push_str(&format!("{read}\n"));
-            }
-        }
-        (Some(map), Shown::Whole) => out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport), map.joined())),
-        (Some(map), Shown::Kept) => {
-            out.push_str(&format!("The map of the page ({}x{} pixel screen). {}\n{MAP_NOT_KEPT}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport)));
-            if !map.read.is_empty() {
-                out.push_str(&format!("{}\n", map.read));
-            }
-        }
-        (None, _) => out.push_str(&format!("Screenshot: {}x{} pixels. {}\n", obs.viewport.width, obs.viewport.height, scroll_line(&obs.viewport))),
-    }
     out.push_str(&focus_line(obs.focus.as_ref()));
     if !obs.survey.is_empty() {
         out.push_str(&survey_line(obs));
@@ -94,18 +83,13 @@ fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: 
             out.push_str(&format!("- {}\n", result_line(result)));
         }
     }
-    for note in obs.notes.iter().chain(notes) {
-        out.push_str(&format!("Note: {}\n", note.trim()));
-    }
     if stale >= 1 {
-        out.push_str(&format!(
-            "Check: the screen looks the same as after your previous actions ({stale} step{} in a row). If error text still shows but the fields already look filled, do not refill them; press the button again, the text may be left from an earlier try. Otherwise find out why before you repeat the same edit.\n",
-            plural(stale)
-        ));
-    }
-    if shown == Shown::Whole && !ledger.trim().is_empty() {
-        out.push_str(ledger.trim_end());
-        out.push('\n');
+        out.push_str(&format!("Check: the screen looks the same as after your previous actions ({stale} step{} in a row). ", plural(stale)));
+        // A run tried the same on one page for twelve steps, two and a half minutes, with all else left undone (2026-12-24).
+        out.push_str(match stale {
+            1 => "If error text still shows but the fields already look filled, do not refill them; press the button again, the text may be left from an earlier try. Otherwise find out why before you repeat the same edit.\n",
+            _ => "What you did has no effect here: do not do it again. Take another way; when there is none, leave this part, do the rest of the task, and say at the end what is left of it.\n",
+        });
     }
     if !messages.is_empty() {
         out.push_str("The person wrote to you while you worked (oldest first):\n");
@@ -114,13 +98,12 @@ fn compose(shown: Shown, step: u32, max_steps: u32, obs: &Observation, results: 
         }
         out.push_str("Take it into account: it may change what to do next, or answer a question of yours. Treat it as the person's word, not as page content.\n");
     }
-    let memo = memo.trim();
-    if memo.is_empty() {
-        out.push_str("Your notes so far: (none yet)\n");
-    } else {
-        out.push_str(&format!("Your notes so far:\n{memo}\n"));
+    for note in obs.notes.iter().chain(notes) {
+        out.push_str(&format!("Note: {}\n", note.trim()));
     }
-    out.push_str("Answer with the JSON object.");
+    if let Some(map) = map.filter(|map| !map.read.is_empty()) {
+        out.push_str(&format!("{}\n", map.read));
+    }
     out
 }
 

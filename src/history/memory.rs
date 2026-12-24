@@ -3,23 +3,27 @@
 //!
 //! The prompt only ever grows at its end. A provider bills a repeated prompt prefix at a
 //! fraction of the price, and the first change anywhere in the prompt makes everything after it
-//! new. So old screenshots are dropped from the turns that replay them (they sat in a past
-//! step's current message, never in a replayed prefix), a turn is kept without the page map it
-//! was asked with once the page has another (`prompt::kept_text`), and compaction folds the oldest turns in one go, down to
-//! a fraction of the budget, so the prompt grows by appending for many steps before it is
-//! compacted again.
+//! new. So a look is told with what the history keeps of it first (`prompt::observation_text`), and
+//! what is dropped is its end: its screenshot, and the page map it was asked with once the page has
+//! another (`Memory::let_go`). And compaction folds the oldest turns in one go, down to a fraction
+//! of the budget, so the prompt grows by appending for many steps before it is compacted again.
 //!
 //! What a fold leaves behind is a handoff summary written by a model (`summary.rs`) when one
 //! could be had, else one line a turn; and, whichever, the person's own messages, word for
 //! word, since a paraphrase of what the person asked is how a condition gets lost.
 
-
 use serde::{Deserialize, Serialize};
 
 use super::kept::{self, KeptPage, KeptSkill};
-use crate::action::{Action, Kind};
-use crate::page::Written;
 use crate::ports::{Message, Role};
+
+mod maps;
+mod phrases;
+
+pub use maps::{SentMap, Stands};
+use phrases::clip;
+pub(crate) use phrases::describe;
+pub use phrases::summary_line;
 
 /// What a screenshot is taken to cost against the token budget.
 pub const APPROX_IMAGE_TOKENS: usize = 1200;
@@ -47,7 +51,7 @@ pub struct Turn {
     /// The page map the step was asked with, for as long as the page is told by it (`Memory::stands`): it stands where it was
     /// sent, and the steps after it point to it. Never written to disk: a run taken up again is given the map anew.
     #[serde(skip)]
-    pub map: Option<Written>,
+    pub map: Option<SentMap>,
     /// What the connected tools returned at this step, kept once it is folded away.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub returned: Vec<String>,
@@ -67,15 +71,6 @@ pub struct Turn {
     /// The parts of the instruction that came with the step (`prompt::Guide`), by name and in their words, kept whole the same way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<KeptSkill>,
-}
-
-/// A map of the history that still tells the page in view.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Stands {
-    /// The step it was sent with.
-    pub step: u32,
-    /// What has changed on the page since (`Written::since`); none when nothing has.
-    pub changed: Option<String>,
 }
 
 /// The run's history: recent turns in full, older ones folded.
@@ -105,6 +100,9 @@ pub struct Memory {
     /// Provider tokens for each token this module estimates, learnt from the provider's own
     /// count of a request (`calibrate`); 0 until it has one.
     scale: f64,
+    /// How many times turns were folded away, each of which changes the beginning of the history.
+    #[serde(default)]
+    folds: u32,
 }
 
 impl Memory {
@@ -126,7 +124,7 @@ impl Memory {
         let keep_from = self.turns.len().saturating_sub(keep_images);
         for (i, turn) in self.turns.iter().enumerate() {
             let text = match &turn.map {
-                Some(map) => turn.text.replacen(crate::prompt::MAP_NOT_KEPT, &map.text, 1),
+                Some(sent) => format!("{}{}\n{}\n", turn.text, sent.under, sent.map.text),
                 None => turn.text.clone(),
             };
             let mut message = Message { role: Role::User, text, ..Default::default() };
@@ -172,26 +170,9 @@ impl Memory {
         Some(text)
     }
 
-    /// The step whose turn holds a map that still tells the page `map` is of, and what has changed since, if one does. One that is of
-    /// another page, or of which too little is left, is let go.
-    pub fn stands(&mut self, map: &Written) -> Option<Stands> {
-        let held = self.turns.iter().rev().find(|turn| turn.map.is_some())?;
-        let before = held.map.as_ref()?;
-        if before.text == map.text {
-            return Some(Stands { step: held.number, changed: None });
-        }
-        let stands = map.since(before).map(|changed| Stands { step: held.number, changed: Some(changed) });
-        if stands.is_none() {
-            self.let_go();
-        }
-        stands
-    }
-
-    /// Lets the map the history holds go, so that the next look is given the page whole.
-    pub fn let_go(&mut self) {
-        if let Some(held) = self.turns.iter_mut().rev().find(|turn| turn.map.is_some()) {
-            held.map = None;
-        }
+    /// How many times turns were folded away: the beginning of the history is another each time, and no other time.
+    pub fn folds(&self) -> u32 {
+        self.folds
     }
 
     /// Drops the screenshots of every turn but the newest `keep_images`, which `history` would
@@ -210,6 +191,7 @@ impl Memory {
             return;
         }
         let turn = self.turns.remove(0);
+        self.folds += 1;
         self.folded.push(clip(&turn.summary, MAX_SUMMARY_CHARS));
         if self.folded.len() > MAX_FOLDED_LINES {
             let drop = self.folded.len() - MAX_FOLDED_LINES;
@@ -227,6 +209,7 @@ impl Memory {
     /// the lines go. Says how many turns went.
     pub fn fold_into_summary(&mut self, count: usize, summary: String) -> usize {
         let count = count.min(self.turns.len());
+        self.folds += 1;
         for turn in self.turns.drain(..count).collect::<Vec<_>>() {
             kept::keep(&mut self.pages, turn.read);
             kept::keep_skills(&mut self.skills, turn.skills);
@@ -243,6 +226,7 @@ impl Memory {
     /// the summary it was written from: it stands for the same steps.
     pub fn absorb_summary(&mut self, summary: String, lines: usize) {
         let lines = lines.min(self.folded.len());
+        self.folds += 1;
         self.folded.drain(..lines);
         self.summary = Some(summary);
     }
@@ -333,7 +317,7 @@ impl Memory {
     }
 
     fn kept_bytes(&self) -> usize {
-        let map: usize = self.turns.iter().filter_map(|turn| turn.map.as_ref()).map(|map| map.text.len()).sum();
+        let map: usize = self.turns.iter().filter_map(|turn| turn.map.as_ref()).filter(|sent| !sent.past).map(SentMap::len).sum();
         let returned: usize = self.returned.iter().map(String::len).sum();
         map + returned + kept::bytes(&self.pages) + kept::skill_bytes(&self.skills) + kept::skill_bytes(&self.guides)
     }
@@ -382,103 +366,10 @@ impl Memory {
     }
 }
 
-/// What one turn takes of the budget.
+/// What one turn takes of the budget, with a map that stands in it though the page has another.
 fn turn_tokens(turn: &Turn) -> usize {
-    (turn.text.len() + turn.answer.len()) / 4 + turn.images.len() * APPROX_IMAGE_TOKENS
-}
-
-/// The one line that stands for a step once it is folded: its number, the model's message, and
-/// what its actions did.
-pub fn summary_line(number: u32, message: &str, actions: &[Action]) -> String {
-    let mut line = format!("step {number}: {}", message.trim());
-    if !actions.is_empty() {
-        line.push_str(&format!(" [{}]", crate::act::fill::phrases(actions, describe).join("; ")));
-    }
-    line
-}
-
-/// The node an action targets, as `[id] "name"`, or nothing.
-fn target_name(action: &Action) -> String {
-    action.target.as_ref().map(|t| format!("[{}] {:?}", t.id, clip(&t.name, 40))).unwrap_or_default()
-}
-
-/// One short phrase saying what an action did, for the history and the trace.
-pub(crate) fn describe(action: &Action) -> String {
-    if let Some(entry) = &action.entry {
-        let what = match entry.on {
-            Some(on) => format!("set to {on}"),
-            None => describe(&Action { entry: None, deferred: false, ..action.clone() }),
-        };
-        return format!("fill {}: {what}", crate::act::fill::control_of(action));
-    }
-    if action.deferred {
-        return format!("click {:?}, a control found on the look it runs on", clip(&action.label, 60));
-    }
-    match &action.kind {
-        Kind::Type { vault: Some(key), .. } => format!("type [vault: {key}]"),
-        Kind::Type { text, secret: true, .. } => format!("type [{} secret characters]", text.chars().count()),
-        Kind::Type { text, secret: false, .. } => format!("type {:?}", clip(text, 60)),
-        Kind::Key { keys } => format!("key {keys}"),
-        Kind::Scroll { node: Some(node), to: Some(_), .. } => format!("scroll to [{}]", node.id),
-        Kind::Scroll { to: Some(to), .. } => format!("scroll to {to:.0}"),
-        Kind::Scroll { node: Some(node), dx, dy, .. } => format!("scroll {dx:.0},{dy:.0} in [{}]", node.id),
-        Kind::Scroll { x: Some(x), y: Some(y), dx, dy, .. } => format!("scroll {dx:.0},{dy:.0} at {x:.0},{y:.0}"),
-        Kind::Scroll { dx, dy, .. } => format!("scroll {dx:.0},{dy:.0}"),
-        Kind::Wait { ms } => format!("wait {ms}ms"),
-        Kind::Navigate { url } => format!("go to {url}"),
-        Kind::Choose { option, .. } => format!("choose {:?}", clip(option, 60)),
-        Kind::Back => "go back".to_string(),
-        Kind::Forward => "go forward".to_string(),
-        Kind::Reload { hard: true } => "reload ignoring the cache".to_string(),
-        Kind::Reload { .. } => "reload".to_string(),
-        Kind::Stop => "stop loading".to_string(),
-        Kind::Find { text, next: true } => format!("find next {:?}", clip(text, 40)),
-        Kind::Find { text, .. } => format!("find {:?}", clip(text, 40)),
-        Kind::Eval { origin, skills, .. } if origin.is_empty() => format!("run a script with {}", crate::skillset::named(skills)),
-        Kind::Eval { origin, .. } => format!("run a script at {origin}"),
-        Kind::SwitchTab { tab } => format!("go to tab {tab}"),
-        Kind::NewTab { url, background: true } => format!("open {url} in a new tab alongside"),
-        Kind::NewTab { url, .. } => format!("open {url} in a new tab"),
-        Kind::CloseTab { tab: Some(tab) } => format!("close tab {tab}"),
-        Kind::CloseTab { tab: None } => "close this tab".to_string(),
-        Kind::ParkTab { tab } => format!("park tab {tab}"),
-        Kind::Read => format!("read {}", target_name(action)),
-        Kind::Capture { name, whole } => {
-            let of = if *whole { "the whole page".to_string() } else if action.target.is_some() { target_name(action) } else { "the page".to_string() };
-            if name.is_empty() { format!("keep a picture of {of}") } else { format!("keep a picture of {of} as {name}") }
-        }
-        Kind::Download { .. } if action.target.is_some() => format!("download what {} leads to", target_name(action)),
-        Kind::Download { url } => format!("download {url}"),
-        Kind::Survey => "survey".to_string(),
-        Kind::Resume => "resume the kept plan".to_string(),
-        Kind::Recall { key } => format!("recall {key}"),
-        Kind::Skill { name } => format!("read the skill {name}"),
-        Kind::Captcha { .. } => "ask the CAPTCHA model".to_string(),
-        Kind::Upload { x, y, file_name, .. } if !file_name.is_empty() => format!("upload {file_name} at {x:.0},{y:.0}"),
-        other => {
-            let name = match other {
-                Kind::Click { .. } => "click",
-                Kind::DoubleClick { .. } => "double_click",
-                Kind::TripleClick { .. } => "triple_click",
-                Kind::RightClick { .. } => "right_click",
-                Kind::Hover { .. } => "hover",
-                Kind::Drag { .. } => "drag",
-                Kind::Upload { .. } => "upload",
-                _ => "action",
-            };
-            match other.point() {
-                Some(p) => format!("{name} at {:.0},{:.0}", p.x, p.y),
-                None => name.to_string(),
-            }
-        }
-    }
-}
-
-fn clip(text: &str, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((end, _)) => text[..end].to_string(),
-        None => text.to_string(),
-    }
+    let past = turn.map.as_ref().filter(|sent| sent.past).map_or(0, SentMap::len);
+    (turn.text.len() + turn.answer.len() + past) / 4 + turn.images.len() * APPROX_IMAGE_TOKENS
 }
 
 #[cfg(test)]

@@ -18,7 +18,10 @@ impl Agent {
     /// ends the plan there: the model looks next. Without a checker a plan is cut to the few
     /// actions that are safe to send without looking.
     pub(crate) fn take_plan(&self, s: &mut Session, mut actions: Vec<Action>, mut dropped: Vec<String>) -> (Vec<Action>, Vec<String>) {
+        // The calls that are to follow this plan stay.
+        let calls = std::mem::take(&mut s.after_plan);
         s.forget_plan();
+        s.after_plan = calls;
         s.load_waits = 0;
         s.reviewed.clear();
         s.planned = fill::count(&actions);
@@ -44,6 +47,9 @@ impl Agent {
             if limit > 0 && fill::count(&actions) > limit {
                 dropped.push(format!("{} actions were not sent: only {limit} run without a check", fill::count(&actions) - limit));
                 actions.truncate(fill::end_of(&actions, limit));
+            }
+            if fill::count(&actions) < s.planned {
+                s.drop_calls(crate::tools::NOT_WHOLE);
             }
             if commit_at.is_some() {
                 s.notes.push(format!(
@@ -133,6 +139,7 @@ impl Agent {
         s.sent += fill::count(&first.actions);
         s.parts += 1;
         if let Some(why) = &unbound {
+            s.drop_calls(crate::tools::NOT_WHOLE);
             s.notes.push(format!("You planned {} actions: {} ran. {why}, so the rest of your plan did not run. Look at the page and plan it again.", s.planned, s.sent));
             // The same refusal, plan after plan, is a loop the model cannot see out of: it plans the same action
             // again. Said for what it is, with the ways out.
@@ -172,6 +179,7 @@ impl Agent {
             s.resumed_unchecked = true;
         }
         if !rest.is_empty() && first.expect.is_empty() && !first.go_on {
+            s.drop_calls(crate::tools::NOT_WHOLE);
             let skipped: usize = rest.iter().map(|batch| fill::count(&batch.actions)).sum();
             dropped.push(format!("{skipped} planned actions were not sent: the batch before them had no check, so the model looks first"));
             s.notes.push(format!(
@@ -194,6 +202,7 @@ impl Agent {
         {
             self.plan_failed(s, origin);
         }
+        s.drop_calls(crate::tools::NOT_WHOLE);
         let left = s.planned.saturating_sub(s.sent);
         for action in s.plan.iter().flat_map(|batch| batch.actions.iter()) {
             s.withheld.push(format!("{} ({}) not sent: {reason}", action.id, memory::describe(action)));
@@ -210,6 +219,7 @@ impl Agent {
 
     /// Keeps the rest of the plan for the model to resume or replace, and tells it what is kept.
     pub(crate) fn suspend(&self, s: &mut Session, reason: &str) {
+        s.drop_calls(crate::tools::NOT_WHOLE);
         s.verify.clear();
         let kept: Vec<String> = s.plan.iter().flat_map(|batch| fill::phrases(&batch.actions, |action| format!("{} {}", action.id, memory::describe(action)))).collect();
         if kept.is_empty() {

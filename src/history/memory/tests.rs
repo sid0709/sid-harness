@@ -1,4 +1,6 @@
 use super::*;
+use crate::action::{Action, Kind};
+use crate::page::Written;
 
 fn turn(n: u32, img: bool) -> Turn {
     Turn {
@@ -28,14 +30,14 @@ fn a_map_stands_where_it_was_sent_while_it_tells_the_page() {
     };
     let (garden, planted, shed) = (page("the garden", ""), page("the garden", "roses"), page("the shed", ""));
     let as_it_was = |step: u32| Some(Stands { step, changed: None });
-    let mapped = |n: u32, map: &Written| Turn { text: format!("Step {n}\n{}\nNote: x", crate::prompt::MAP_NOT_KEPT), map: Some(map.clone()), ..turn(n, false) };
+    let mapped = |n: u32, map: &Written| Turn { text: format!("Step {n}\nNote: x\n"), map: Some(SentMap::new("The map:".into(), map.clone())), ..turn(n, false) };
     let mut memory = Memory::default();
     assert_eq!(memory.stands(&garden), None);
     memory.record(mapped(1, &garden));
     assert_eq!(memory.stands(&garden), as_it_was(1));
     memory.record(turn(2, false));
     assert_eq!(memory.stands(&garden), as_it_was(1), "found past a step that pointed to it");
-    assert_eq!(memory.history(0)[0].text, format!("Step 1\n{}\nNote: x", garden.text));
+    assert_eq!(memory.history(0)[0].text, format!("Step 1\nNote: x\nThe map:\n{}\n", garden.text));
     // One bed holds something else: the map still tells the rest, and is not let go for it.
     let changed = memory.stands(&planted).and_then(|stands| stands.changed).unwrap();
     assert!(changed.ends_with("~ textbox[7] \"Bed 7 of the garden, as it is on the plan\" value=\"roses\" @0,0 9x9"), "{changed}");
@@ -50,7 +52,7 @@ fn a_map_stands_where_it_was_sent_while_it_tells_the_page() {
     assert!(large.estimate() > 18_000);
     // Another page: the old map is let go.
     assert_eq!(memory.stands(&shed), None);
-    assert!(memory.history(0)[0].text.contains(crate::prompt::MAP_NOT_KEPT));
+    assert_eq!(memory.history(0)[0].text, "Step 1\nNote: x\n");
     assert_eq!(memory.stands(&garden), None);
     // Folded away with its step, it is sent anew; and it is never written to disk.
     memory.record(mapped(3, &shed));
@@ -62,6 +64,36 @@ fn a_map_stands_where_it_was_sent_while_it_tells_the_page() {
     memory.record(mapped(4, &shed));
     memory.let_go();
     assert_eq!(memory.stands(&shed), None);
+}
+
+/// The map of a page the run has left stays where it was sent when more was said since than it is long: without it all of that would be
+/// new to the provider. It tells no page any more, counts as a part of its turn, and goes with it.
+#[test]
+fn a_map_that_much_was_said_after_stays_in_its_place_until_its_turn_is_folded() {
+    let map = |text: &str| {
+        let mut map = Written::default();
+        map.text = text.into();
+        map
+    };
+    let mapped = |n: u32, held: &str| Turn { map: Some(SentMap::new("The map:".into(), map(held))), ..turn(n, false) };
+    let mut memory = Memory::default();
+    memory.record(mapped(1, "an empty tab"));
+    memory.record(big(2, 500));
+    let before = memory.history(0);
+    let tokens = memory.fold_count(1, 0, 0.5);
+    memory.let_go();
+    let after = memory.history(0);
+    assert_eq!(before.iter().map(|m| &m.text).collect::<Vec<_>>(), after.iter().map(|m| &m.text).collect::<Vec<_>>());
+    assert_eq!(memory.stands(&map("an empty tab")), None, "it is of no page now");
+    assert_eq!((memory.kept_tokens(), tokens), (0, 1), "it is paid for as its turn is");
+    // The page after it stands for itself, and goes with its turn's text left as it is.
+    memory.record(mapped(3, "a page"));
+    assert_eq!(memory.stands(&map("a page")), Some(Stands { step: 3, changed: None }));
+    memory.let_go();
+    assert_eq!(memory.history(0)[4].text, "step 3 text");
+    let folds = memory.folds();
+    memory.fold();
+    assert!(memory.folds() > folds && memory.history(0).iter().all(|message| !message.text.contains("an empty tab")));
 }
 
 /// A turn of about `tokens` tokens.

@@ -31,6 +31,8 @@ pub struct KeyClients {
     server: Option<String>,
     /// The name the calls of the run go under, with those of the helpers it gives parts of its task to.
     session: Option<Session>,
+    /// Whether the driving model thinks before each step.
+    thinks: bool,
 }
 
 impl KeyClients {
@@ -38,7 +40,19 @@ impl KeyClients {
     pub fn new(provider: KeyProvider, key: impl Into<String>, server: Option<String>) -> Self {
         let key = key.into();
         let key = if key.trim().is_empty() && server.is_some() { "local".to_owned() } else { key };
-        Self { provider, key: Zeroizing::new(key), server, session: Session::new() }
+        Self { provider, key: Zeroizing::new(key), server, session: Session::new(), thinks: false }
+    }
+
+    /// The same clients, with a driving model that thinks before each step (`THINKING`), when the person turned that on.
+    pub fn thinking_driver(mut self, on: bool) -> Self {
+        self.thinks = on;
+        self
+    }
+
+    /// How much the driving model is asked to think: not at all, unless the person turned it on. A server of the person's own
+    /// is asked for none, as in its other calls.
+    fn driving_effort(&self) -> &'static str {
+        if self.thinks && self.server.is_none() { THINKING } else { "none" }
     }
 
     /// Where the calls go: the person's own server, else the provider's.
@@ -83,9 +97,11 @@ impl Clients for KeyClients {
         Box::new(self.engine(model, "none", None))
     }
 
-    /// A key's models think before each step. A server of the person's own is asked for no reasoning, as in its other calls.
     fn driver(&self, model: &str) -> Box<dyn Model + Send + Sync> {
-        if self.server.is_some() { self.client(model) } else { self.thinking(model, THINKING) }
+        match self.driving_effort() {
+            "none" => self.client(model),
+            effort => self.thinking(model, effort),
+        }
     }
 
     fn summarizer(&self, model: &str, timeout: Duration) -> Box<dyn Model + Send + Sync> {
@@ -154,6 +170,15 @@ mod tests {
         let own = KeyClients::new(KeyProvider::OpenAi, "k3", Some("http://127.0.0.1:8080/v1".into()));
         assert_eq!(own.drawer().unwrap().endpoint, "http://127.0.0.1:8080/v1");
         assert_eq!(own.client("model-a").name(), "model-a");
+    }
+
+    #[test]
+    fn the_driving_model_thinks_only_when_the_person_turned_it_on() {
+        let key = || KeyClients::new(KeyProvider::OpenRouter, "k1", None);
+        assert_eq!(key().driving_effort(), "none");
+        assert_eq!(key().thinking_driver(true).driving_effort(), THINKING);
+        let own = KeyClients::new(KeyProvider::OpenAi, "k3", Some("http://127.0.0.1:8080/v1".into()));
+        assert_eq!(own.thinking_driver(true).driving_effort(), "none", "what such a server takes is not known");
     }
 
     /// The driver of a run and those of its helpers are made by the one value their options share: all their calls go under one

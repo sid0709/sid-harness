@@ -18,6 +18,8 @@ use crate::words::{phrase, t};
 use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
+mod calls;
+
 /// How long a page the closing actions went to is given to draw before the screen is looked at.
 const CLOSING_SETTLE: Duration = Duration::from_millis(700);
 /// How long a run waits for the answer to its question for a detail of the person's, once nothing
@@ -161,11 +163,7 @@ pub(super) fn run_heard(
         }
         if step.waiting_for_tool
             && let Some(question) = step.questions.iter().find(|question| question.tool)
-            && agent
-                .resolve_approved_read(id, &question.id, tools, |event| {
-                    browser.tell(Told::Resources(vec![event.clone()]));
-                })
-                .map_err(|error| error.to_string())?
+            && calls::make(agent, id, browser, commands, &mut asked, tools, journey, &question.id)?
         {
             continue;
         }

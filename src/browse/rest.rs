@@ -44,6 +44,11 @@ pub(super) const WHOLE: Duration = Duration::from_millis(1250);
 const AGAIN: Duration = Duration::from_millis(20);
 /// The page is asked in turns of no more than this, between which the person is told that it takes a while.
 const TURN: Duration = Duration::from_secs(1);
+/// How long a page that changed during a wait the model planned must have stood still for the wait to be over: longer than the
+/// pauses of one that counts, or that says how far it has come.
+const CAME: Duration = Duration::from_millis(1500);
+/// How soon the page is looked at again for such a change.
+const WATCH: Duration = Duration::from_millis(250);
 
 /// What was done to the page that it may not have answered yet.
 #[derive(Clone, Copy, Debug)]
@@ -116,6 +121,39 @@ pub(super) struct Rest {
     /// The page is at rest, and the platform knows of nothing that is still to come to it.
     pub known: bool,
     pub ms: u64,
+}
+
+/// Waits as long as the model planned, or until what it waits for has come: the page went to another document, or it changed since
+/// the wait began, stands still again and is owed no answer. Whether it was over before its time. A planned wait took all of it
+/// before, nine seconds each in 140 saved runs, though the page was another by the next look in most of that time (2026-12-24).
+/// A page that stays as it is, one that never rests, and one of a platform that does not tell what it asked for are waited for to
+/// the end: a wait for something slow that ended early would only be planned again.
+pub(super) fn wait_for_news(page: &dyn Page, pace: &Pace, time: Duration) -> Result<bool, String> {
+    if time <= CAME {
+        return pace.wait(time).map(|()| false);
+    }
+    let began = Instant::now();
+    let document = || page.frame(PageId::Run).ok().map(|frame| frame.document);
+    let first = document();
+    while began.elapsed() < time {
+        pace.wait(WATCH.min(time.saturating_sub(began.elapsed())))?;
+        let shows = document();
+        // The look that follows waits for the new document to come whole.
+        if shows.is_some() && shows != first {
+            return Ok(true);
+        }
+        let owed = |asked: Vec<Asked>| asked.iter().any(|one| !one.stays && one.ended.is_none_or(|ended| ended < TAKEN_IN));
+        if page.asked(PageId::Run).is_none_or(owed) {
+            continue;
+        }
+        // It is asked how it is, and waits for nothing itself. One that cannot say is asked again.
+        let Ok(at) = page.script(PageId::Run, "rest", json!({"still": CAME.as_millis() as u64, "most": 0})) else { continue };
+        let changed = at["quiet"].as_u64().is_some_and(|quiet| Duration::from_millis(quiet) < began.elapsed());
+        if changed && at["still"] == true && at["loading"] != true && at["restless"] != true {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Waits until the page is at rest. A page to which nothing was done, and which the run knows, is only asked how it is. `late` is

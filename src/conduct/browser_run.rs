@@ -24,7 +24,7 @@ use crate::{
 
 use crate::words::phrase;
 
-use super::history::{Outcome, history_budget};
+use super::history::{Outcome, history_budget, history_read_back};
 use super::{
     Job, Lines,
     abilities::{Abilities, Bench, with_files},
@@ -332,6 +332,7 @@ pub(super) fn count_keys(options: &RunOptions, agent: &Agent, id: &str) {
 pub(super) fn agent(options: &RunOptions, model: &str, folder: &Path, watch: &Watch) -> Agent {
     let config = Config {
         history_tokens: history_budget(model),
+        history_read_back: history_read_back(model),
         // Nobody is there to answer a scheduled run's question for a detail; and it has a clock.
         answer_waits: options.unattended.is_none(),
         budget: options

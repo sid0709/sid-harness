@@ -3,7 +3,7 @@
 One JSON object:
 
 - "analysis": one short sentence: what the {{view}} shows, and whether your last actions did what you meant.
-- "memo": your notes: what you learned and decided, and what is left. Older pages are folded away, so every fact you will write or answer with (each name, figure and date) goes in it word for word. null when it has not changed.
+- "memo": your notes: what you learned and decided, and what is left. Older pages are folded away, so every fact you will write or answer with (each name, figure and date) goes in it word for word. Write only what is new, after a "+" ("+Row 3 done. Left: 4 to 9."), to add it to them. Without the "+" it takes the place of them all. null when nothing is new.
 - "status": "working", "done", "need_person" (only the person's own hand can go on) or "stuck" (you tried and cannot go on).
 - "message": a few plain words for the person on where the task stands.
 - "proof": with "done"{{#if dom}}, when the person asked to be shown the page{{/if}}: one sentence on what on it shows the task done, and where. Else null.

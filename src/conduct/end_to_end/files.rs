@@ -66,6 +66,30 @@ fn a_file_handed_over_is_read_and_another_made_with_no_page_opened() {
     let _ = std::fs::remove_dir_all(given);
 }
 
+/// An action beside two calls: the page is looked at before it, after it, and once both calls have answered, and the model is asked
+/// at the first of these looks and the last.
+#[test]
+fn calls_beside_an_action_follow_it_with_no_look_between_them() {
+    let clients = Scripted::new("act", "{}", &Arc::default());
+    let (before, shown) = (clients.before.clone(), clients.shown.clone());
+    let (job, lines, seen, _commands, runs) = begin("beside", "Note the opening hours of the town library", clients);
+    let files = runs.with_extension("files");
+    job.chat.keep_files_in(&files);
+    let chat = job.chat.clone();
+    let write = |name: &str| json!({"id": "files", "argumentsJson": json!({"do": "write", "file": name, "text": "Nine"}).to_string()});
+    before.lock().unwrap().push_back(json!({"status": "working", "message": "Noting them.", "actions": [{"kind": "wait", "ms": 100}], "tool": null, "tools": [write("one.md"), write("two.md")]}).to_string());
+    conduct(job, &lines).expect("the answer");
+    let shown = shown.lock().unwrap();
+    assert!(shown[1].contains("- s1a1 done") && shown[1].contains("Written: one.md") && shown[1].contains("Written: two.md"), "{}", shown[1]);
+    // What the calls brought is progress, though the page stayed as it was.
+    assert!(!shown[1].contains("the screen looks the same"), "{}", shown[1]);
+    assert_eq!(chat.workspace().unwrap().files().len(), 2);
+    // Two more: one after the answer was asked for with its source, and the one a run ends with.
+    assert_eq!(seen.looks.load(Ordering::Relaxed), 5);
+    let _ = std::fs::remove_dir_all(runs);
+    let _ = std::fs::remove_dir_all(files);
+}
+
 /// What is said in a chat that has files may be about them: it is answered with the tool that reads them at hand.
 #[test]
 fn talk_in_a_chat_with_files_has_the_tool_that_reads_them() {
@@ -142,8 +166,9 @@ fn a_file_handed_over_while_the_run_works_is_told_with_the_words_and_is_among_it
     conduct(job, &lines).expect("the answer");
     let shown = shown.lock().unwrap();
     assert!(shown[1].contains("- ferries.csv — CSV table, 12 bytes, given by the person\n"), "{}", shown[1]);
-    assert!(shown[2].contains("Use these times\n\n[Handed over with this request: ferries.csv (CSV table)]"), "{}", shown[2]);
-    assert!(shown[3].contains("[Handed over with this request: pier.txt (text)]") && !shown[3].contains("pier.txt\n\n["), "{}", shown[3]);
+    // The words said when a call's file came are read at the look right after that call.
+    assert!(shown[1].contains("Use these times\n\n[Handed over with this request: ferries.csv (CSV table)]"), "{}", shown[1]);
+    assert!(shown[2].contains("[Handed over with this request: pier.txt (text)]") && !shown[2].contains("pier.txt\n\n["), "{}", shown[2]);
     let thread = chat.render().full;
     assert!(thread.contains("Person (while you worked): Use these times [handed over: ferries.csv]"), "{thread}");
     assert!(thread.contains("Person (while you worked): [handed over: pier.txt]"), "{thread}");

@@ -2,6 +2,7 @@
 //! (scrolling, reading, choosing, pasting), what the browser does (going to a page, back, forward, finding), a session
 //! script, and the run's tabs. Moved from Sid's desktop browser (`browser/actions.rs`) as it was.
 
+mod aside;
 mod fill;
 mod form;
 mod point;
@@ -18,7 +19,7 @@ use serde_json::json;
 use super::Tab;
 use crate::{
     action::{Action, Kind},
-    browse::{BLANK, Input, MouseButton, MouseEvent, Navigation, PageId, web_address},
+    browse::{BLANK, Input, MouseButton, MouseEvent, Navigation, PageId, rest, web_address},
     mission::Told,
     observe::{ActionResult, Observation, Opened, Viewport},
     ports::{Browser, Error, ErrorKind},
@@ -126,7 +127,7 @@ impl Tab {
         match &action.kind {
             Kind::ReadPages { urls, .. } => return self.read_pages(urls),
             Kind::Wait { ms } => {
-                self.wait(Duration::from_millis((*ms).min(10_000)))?;
+                rest::wait_for_news(&*self.page, &self.pace, Duration::from_millis((*ms).min(10_000)))?;
                 return Ok(String::new());
             }
             Kind::Navigate { url } => {
@@ -210,10 +211,7 @@ impl Tab {
                 };
             }
             Kind::Search { query } => {
-                let mut url = url::Url::parse("https://www.google.com/search")
-                    .map_err(|err| err.to_string())?;
-                url.query_pairs_mut().append_pair("q", query);
-                let url = url.to_string();
+                let url = aside::results_of(query)?;
                 if self
                     .look
                     .observation()

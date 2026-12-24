@@ -49,6 +49,9 @@ pub struct Config {
     /// tools take beside it. Counted together, an instruction that had grown past the half a fold goes down to left each fold one turn of
     /// the `keep_turns` it was to leave (28 of the 29 folds of 2026-12-19 to 23).
     pub history_tokens: usize,
+    /// The same budget once the provider has shown that it reads back from its cache what a request repeats (`fold::Reads`): a long
+    /// history then costs next to nothing, and each fold makes all of it new.
+    pub history_read_back: usize,
     /// How far below the budget a compaction folds, as a fraction of it. A fold that stopped just
     /// under the budget would be followed by another at the next step, and each fold changes the
     /// start of the prompt and with it what the provider has cached.
@@ -114,6 +117,7 @@ impl Default for Config {
             keep_images: 0,
             keep_turns: 8,
             history_tokens: 20_000,
+            history_read_back: 57_600,
             history_headroom: 0.5,
             summary_fold: true,
             summary_ahead: 0.85,

@@ -67,7 +67,7 @@ pub fn plan(model: &dyn Model, request: &str, done_when: &str) -> Result<Plan, E
     values.insert("request", request.trim().to_string());
     values.insert("done_when", done_when.trim().to_string());
     let response = model.complete(ModelRequest {
-        messages: vec![Message { role: Role::User, text: render(PLAN_TEMPLATE, &values), images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text: render(PLAN_TEMPLATE, &values), ..Default::default() }],
         schema_name: "search_plan".to_string(),
         schema: plan_schema(),
     })?;
@@ -135,7 +135,7 @@ pub fn candidates(model: &dyn Model, request: &str, clues: &[String], leads: &st
     values.insert("clues", clues.iter().map(|clue| format!("- {}", clue.trim())).collect::<Vec<_>>().join("\n"));
     values.insert("leads", leads.trim().to_string());
     let response = model.complete(ModelRequest {
-        messages: vec![Message { role: Role::User, text: render(CANDIDATES_TEMPLATE, &values), images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text: render(CANDIDATES_TEMPLATE, &values), ..Default::default() }],
         schema_name: "search_candidates".to_string(),
         schema: json!({
             "type": "object",
@@ -192,7 +192,7 @@ pub fn search_online(model: &dyn Model, query: &str) -> Result<Searched, Error> 
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
     values.insert("query", query.trim().to_string());
     let response = model.complete(ModelRequest {
-        messages: vec![Message { role: Role::User, text: render(SEARCH_TEMPLATE, &values), images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text: render(SEARCH_TEMPLATE, &values), ..Default::default() }],
         // Asked for in words: a model that searches the web takes no schema.
         schema_name: String::new(),
         schema: Value::Null,

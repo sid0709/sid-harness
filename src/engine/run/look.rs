@@ -39,6 +39,7 @@ impl Agent {
             return Err(self.refuse(s, obs, why));
         }
         s.viewport = obs.viewport;
+        s.unread.give(obs);
         if crate::recipes::site_of(&s.home).is_empty() {
             s.home = obs.url.clone();
         }
@@ -244,8 +245,6 @@ impl Agent {
                 // to do for it. By its address, as a person would: a page that came from a form is not sent again.
                 if loading == Some(true) && load.stalled && s.loaded_again.as_deref() != Some(obs.url.as_str()) {
                     s.loaded_again = Some(obs.url.clone());
-                    // What this look says (that a page opened this tab, say) is for the look the model answers.
-                    s.notes.extend(obs.notes.iter().cloned());
                     s.carried = results.clone();
                     s.last_plan_read_only = false;
                     s.last_plan_sent_back = false;
@@ -338,6 +337,10 @@ impl Agent {
         if let Some(wait) = self.judge_pressed(s, obs) {
             return Ok(self.wait_for_page(s, obs, &results, wait));
         }
+        // The calls asked for beside that plan are made now that it has run, and the model looks once they have answered.
+        if let Some(step) = self.calls_after_plan(s, obs, &results, &ran) {
+            return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, stale, step, trace::SOURCE_CHECK))));
+        }
         // A plan refused whole, the same way, step after step, is a loop the model cannot see out
         // of: the page changes a little each time (a list opens, a cursor moves), so the
         // unchanged-screen count above never trips. The run ends before the model plans it again.
@@ -354,7 +357,8 @@ impl Agent {
                 s.returns_told = false;
             }
         }
-        let repetitions = s.track_evals(&obs.results);
+        // The results of a plan whose calls were made since are with what the model has not looked at yet.
+        let repetitions = s.track_evals(if obs.results.is_empty() { &ran } else { &obs.results });
         if self.config.repeat_stop > 0 && repetitions >= self.config.repeat_stop {
             return Ok(LookOutcome::Reply(Box::new(self.end_run(s, obs, stale, Status::Stuck,
                 format!("The same script returned the same result {repetitions} times."), StopInfo {

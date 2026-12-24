@@ -273,8 +273,12 @@ pub struct Session {
     /// way, so it is told at the third time and ends the run at the fifth (`tools::request_tool`, `run::look`).
     pub(crate) last_tool_call: String,
     pub(crate) tool_repeats: u32,
-    /// The calls the model asked for together that are still to be made, in order (`Agent::step`).
+    /// The calls the model asked for together that are still to be made, in order (`Agent::step`), and those that wait for the actions
+    /// planned beside them (`tools::after_plan`).
     pub(crate) queued_tools: std::collections::VecDeque<crate::tools::ToolChoice>,
+    pub(crate) after_plan: std::collections::VecDeque<crate::tools::ToolChoice>,
+    /// What the looks since the model was last asked told once (`run::unread`).
+    pub(crate) unread: crate::run::Unread,
     /// The tool calls asked for since nothing changed (no tool that writes, no page acted on), with the step of each: the same
     /// call again among them answers as it did, with steps between or not (`tools::request_tool`).
     pub(crate) tool_seen: Vec<(String, u32)>,
@@ -290,6 +294,9 @@ pub struct Session {
     /// The page the run was last looked at on, for the saved state.
     pub page_url: String,
     pub page_title: String,
+    /// What the driving models' providers read back from their caches, and the instruction as the requests of the run begin with it.
+    pub(crate) reads: crate::fold::Reads,
+    pub(crate) instruction: crate::run::Instruction,
     /// The summary of the turns the next fold takes, being written ahead on a thread of its own.
     pub prepared: Option<Prepared>,
     /// The summary of turns a fold already took as lines, being written behind it (`fold::Behind`).

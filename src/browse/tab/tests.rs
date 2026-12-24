@@ -40,6 +40,8 @@ struct Scripted {
     downloads: Mutex<Vec<Vec<Download>>>,
     /// What it answers when a form is to be filled in (`act/fill.rs`).
     fills: fill::Fills,
+    /// Whether it has tabs the run can go to.
+    moves: bool,
 }
 
 impl Scripted {
@@ -57,6 +59,7 @@ impl Scripted {
             draws: false,
             downloads: Mutex::default(),
             fills: fill::Fills::default(),
+            moves: false,
         };
         (page, asked)
     }
@@ -171,8 +174,9 @@ impl Page for Scripted {
     fn tabs(&self) -> Result<Value, PageError> {
         Ok(json!([]))
     }
-    fn tab(&self, _action: &Kind) -> Result<Value, PageError> {
-        Err(PageError::new("No tabs here."))
+    fn tab(&self, action: &Kind) -> Result<Value, PageError> {
+        self.note(format!("tab {action:?}"));
+        if self.moves { Ok(json!({"switched": true})) } else { Err(PageError::new("No tabs here.")) }
     }
     fn open_research(&self, urls: Vec<String>) -> Result<Value, PageError> {
         self.note(format!("open research {urls:?}"));
@@ -462,6 +466,7 @@ fn a_human_check_in_one_background_tab_does_not_hide_the_other_result() {
     assert!(obs.pages_read[1].was_read());
 }
 
+mod aside;
 mod downloads;
 mod dropdown;
 mod fill;

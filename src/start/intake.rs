@@ -183,7 +183,7 @@ pub fn understand_in_view(
         text = text.replace("in the language they wrote in", &format!("in {}", language.trim()));
     }
     let request = ModelRequest {
-        messages: vec![Message { role: Role::User, text, images: vec![], cache: false }],
+        messages: vec![Message { role: Role::User, text, ..Default::default() }],
         schema_name: "task_sheet".to_string(),
         schema: schema(!conversation.trim().is_empty()),
     };
@@ -195,8 +195,8 @@ pub fn understand_in_view(
         Ok(raw) => raw,
         Err(why) => {
             let mut again = request;
-            again.messages.push(Message { role: Role::Assistant, text: response.content.clone(), images: vec![], cache: false });
-            again.messages.push(Message { role: Role::User, text: format!("That could not be read as the sheet ({why}). Write the sheet again, as the JSON object only."), images: vec![], cache: false });
+            again.messages.push(Message { role: Role::Assistant, text: response.content.clone(), ..Default::default() });
+            again.messages.push(Message { role: Role::User, text: format!("That could not be read as the sheet ({why}). Write the sheet again, as the JSON object only."), ..Default::default() });
             let repaired = model.complete(again)?;
             usage.add(repaired.usage);
             parse_json(&repaired.content).map_err(|why| Error::new(ErrorKind::Server, format!("the task sheet could not be read: {why}")))?

@@ -181,17 +181,17 @@ fn a_call_the_host_refuses_fails_at_once_without_a_question_and_settles_nothing(
     assert!(seen.iter().any(|text| text.contains("failed") && text.contains("The page in view is at https://other.example")), "{seen:?}");
 }
 
-/// A model that keeps the system prompt of each look it is asked at.
-struct Systems(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+/// A model that keeps all it is told at each look it is asked at.
+struct Told(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
-impl Model for Systems {
+impl Model for Told {
     fn complete(&self, request: ModelRequest) -> Result<ModelResponse, Error> {
-        self.0.lock().unwrap().push(request.messages[0].text.clone());
+        self.0.lock().unwrap().push(request.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n"));
         Ok(ModelResponse { content: r#"{"status":"working","message":"Reading.","actions":[{"kind":"wait","ms":100}]}"#.to_string(), ..Default::default() })
     }
 
     fn name(&self) -> &str {
-        "systems"
+        "told"
     }
 }
 
@@ -200,7 +200,7 @@ impl Model for Systems {
 #[test]
 fn a_request_read_after_the_run_began_is_told_to_the_run_and_the_question_for_its_writes_is_asked_then() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Systems(seen.clone())));
+    let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, Box::new(Told(seen.clone())));
     let id = agent.start(notes_task(), Profile::default());
     let port = writer();
     agent.step(&id, look(false, &[])).unwrap();

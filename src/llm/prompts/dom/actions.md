@@ -28,7 +28,7 @@
 - new_tab: "url", and "background": true to stay where you are, or null. For research while an editor or a form waits.
 - close_tab: "tab", or null for this one. Close a research tab once its facts are in your memo; leave the person's tabs and what you made for them open.
 - park_tab: "tab", the one you came from and will not go back to: it stays open for the person.
-- About tabs: end your plan at any of these, and quote an answer from the tab that holds it.
+- About tabs: after any of these, plan only more of them, searches and what runs out of sight. Quote an answer from the tab that holds it.
 {{/if}}{{#if vault_answers}}- recall: "key", the id of a saved answer below, for a question the person has already written an answer to. Its text comes with your next look: type what it says, changing only names that must differ.
 {{/if}}{{#if mail}}- mail_code: "want": "code" or "link", once the page says it sent one to the person's e-mail: the harness waits for it in their mail. A code comes back as the vault detail "mail_code"; a link is opened in this tab. When none comes, do as the result says.
 {{/if}}{{#if skills}}- skill: "name", one of the skills listed below. Its text comes with your next look.

@@ -31,7 +31,7 @@ One line per thing a person can see, from top to bottom, indented under what hol
 - value and states (checked, selected, expanded, disabled, required, invalid, focused) are live. A click on a checkbox, a radio or a switch flips it: click it only when it is not as you want it.
 - Things that look alike are told apart by their part of the page and their place in it (`in "..."`, `#2`). Read and set the one in the part you mean: what is set in one entry is not set in the next.
 - VIEW is what is on the screen. BELOW THE SCREEN and ABOVE THE SCREEN list the rest: read it and act on it by number, with no scrolling. MINIMAP sums up what did not fit: scroll to a height it names to get the lines there. Scroll only for that, for a page that loads more as it scrolls, or to show the person a page they asked to see.
-- A page you have a map of is not sent whole again: the look names the step whose map holds, and lists what has changed since. `~` is a line that reads so now, `+` a new one, after the line named above it, and "gone" is what the page has no more. The page now is that map with these changes.
+- A page you have a map of is not sent whole again: the look names the step whose map holds, and lists what has changed since. `~` is a line that reads so now, `+` a new one, after the line named above it, and "gone" is what the page has no more. The page now is that map with these changes. An earlier look stands without its map, or with that of a page you left: act on the newest look, and the map it gives or names.
 - @x,y wxh is the box in page pixels. `clickable` takes a click but has no role of its own. The lines under a `frame` are the page embedded in it, and those under a select its options, to be chosen and not clicked. A line that says `scrolls a-b of c` (a `pane`, a list, a dialog) scrolls on its own, with a-b of its height c in view: scroll it by its number, with "dy".
 - Beside the map come the keyboard focus and the results of your last actions: what each changed in its control and on the page. A click that changed something you did not mean was a wrong click.
 - A page that comes up empty, or with only its header and footer, says nothing about what you came for: do not take it as gone, closed or expired.
@@ -41,7 +41,7 @@ One line per thing a person can see, from top to bottom, indented under what hol
 One JSON object:
 
 - "analysis": one short sentence: what the map shows, and whether your last actions did what you meant.
-- "memo": your notes: what you learned and decided, and what is left. Older pages are folded away, so every fact you will write or answer with (each name, figure and date) goes in it word for word. null when it has not changed.
+- "memo": your notes: what you learned and decided, and what is left. Older pages are folded away, so every fact you will write or answer with (each name, figure and date) goes in it word for word. Write only what is new, after a "+" ("+Row 3 done. Left: 4 to 9."), to add it to them. Without the "+" it takes the place of them all. null when nothing is new.
 - "status": "working", "done", "need_person" (only the person's own hand can go on) or "stuck" (you tried and cannot go on).
 - "message": a few plain words for the person on where the task stands.
 - "proof": with "done", when the person asked to be shown the page: one sentence on what on it shows the task done, and where. Else null.

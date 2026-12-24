@@ -245,7 +245,7 @@ fn a_map_is_sent_once_and_the_history_stays_small() {
         assert!(!last.iter().any(|text| text.contains(&format!("at step {step},"))), "the map of step {step} is replayed");
     }
     assert_eq!(last.iter().filter(|text| text.contains("at step 14,")).count(), 1, "the current map, once");
-    assert!(last.iter().any(|text| text.contains(prompt::MAP_NOT_KEPT)));
+    assert_eq!(last.iter().filter(|text| text.contains("The map of the page (")).count(), 1, "a step that is over is told without the line of its map");
     // What the history cost: far below fourteen maps (about 12 KB of map each).
     let sent: usize = last.iter().map(|text| text.len()).sum();
     assert!(sent < 60_000, "the last request is {sent} characters");
