@@ -116,6 +116,8 @@ impl MissionSnapshot {
         self.ended = None;
         self.status = None;
         self.suggested = None;
+        // A run with no plan of its own would show the stages of the run before it as its own.
+        self.plan = None;
         self.started_at_ms = Some(at_ms);
         if self.title.is_empty() {
             self.title = title(goal);

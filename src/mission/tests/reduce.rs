@@ -2,7 +2,9 @@
 
 use super::{Script, choice, decision, detail, plain};
 use crate::learn::Proposal;
+use crate::milestones::Milestones;
 use crate::run::Choice;
+use crate::task::{By, Milestone};
 use crate::work::{Handed, Unfit, WorkFile, Workspace, named};
 use crate::mission::{
     AskId, AskKind, AskState, Change, Crew, DraftNote, DraftState, Ending, How, Line, MadeFile, MissionEvent, MissionSnapshot,
@@ -32,6 +34,17 @@ fn a_request_begins_a_run_and_its_answer_ends_it_with_how_long_it_took() {
     assert_eq!(mission.lines[2], Line::Sid { text: "It opens at 9.".into() });
     assert!(matches!(mission.lines[3], Line::Sources { .. }));
     assert_eq!(mission.lines[4], Line::Took { millis: 2_000, how: How::Done });
+}
+
+#[test]
+fn a_run_with_no_plan_does_not_show_the_plan_of_the_run_before() {
+    let plan = Milestones::of(&[Milestone { title: "Find the form".into(), done_when: "The form is open".into(), by: By::Browser }]);
+    let mut script = Script::new();
+    script.begun("Renew the card").change(Change::Plan { plan: plan.clone() });
+    script.change(Change::Finished { answered: true, text: "It is renewed.".into(), sources: Vec::new() });
+    assert_eq!(script.mission.plan, Some(plan), "the plan stands after its run");
+    script.begun("Thanks, until when?");
+    assert_eq!(script.mission.plan, None);
 }
 
 #[test]
