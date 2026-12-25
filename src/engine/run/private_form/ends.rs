@@ -12,6 +12,17 @@ impl Agent {
         s.questions.iter().filter(|question| is_private(question) && question.answer.is_none()).cloned().collect()
     }
 
+    /// No model may read the answer to this question from now on, if it is still open.
+    pub(crate) fn turn_private(&self, id: &str, question: &str) {
+        let Some(session) = self.session(id) else { return };
+        let mut s = session.lock().unwrap();
+        s.touch();
+        if let Some(asked) = s.questions.iter_mut().find(|asked| asked.id == question && asked.answer.is_none() && !asked.about.is_empty()) {
+            asked.private = true;
+            self.save_state(&s);
+        }
+    }
+
     /// What the person typed went into the page: for what the run handed the page over for when `questions` is empty, else for these. The run
     /// goes on from the page as it is now.
     pub(crate) fn form_given(&self, id: &str, questions: &[String]) -> Result<(), StepError> {

@@ -36,6 +36,11 @@ pub(super) fn still_goes_out(
             in_form.push(command);
             continue;
         }
+        // A question goes to the form after the step, which needs nothing of it.
+        if matches!(command, RunCommand::Privately { .. }) {
+            in_form.push(command);
+            continue;
+        }
         let wish = match &command {
             RunCommand::Message { text } if goes_out && !journey.brings_files() => Some(text.clone()),
             _ => None,
@@ -102,6 +107,11 @@ pub(super) fn apply(
         } => {
             browser.keep_secret(&key, value.open());
             agent.answer_private(id, &question, &key, &label)
+        }
+        // A run with no form for it: the question's own card takes the answer, in private.
+        RunCommand::Privately { id: question } => {
+            agent.turn_private(id, &question);
+            Ok(())
         }
         // The run's secure form has taken these (`secure_form.rs`).
         RunCommand::Form { .. } => Ok(()),

@@ -28,6 +28,11 @@ impl Forms {
                     start = Instant::now();
                     self.reply(desk, id, reply)?
                 }
+                Next::Said(RunCommand::Privately { id }) => {
+                    start = Instant::now();
+                    self.privately(desk, &id)?;
+                    End::Stays
+                }
                 Next::Said(command) => {
                     // The run goes on, and presses the page's button by itself.
                     if let Some(shown) = self.shown.as_mut().filter(|shown| shown.form.state.takes_words()) {

@@ -278,6 +278,11 @@ impl Played {
         self.calls.len() > 1 && self.calls[1..].iter().all(|call| call.contains(&format!("({url})")))
     }
 
+    /// Whether what the run planned in its step `number` went out.
+    pub fn did(&self, number: u32) -> bool {
+        self.state.acted.iter().any(|action| action.id.starts_with(&format!("s{number}a")))
+    }
+
     /// Whether a model was given these words, in whatever it was sent.
     pub fn was_told(&self, words: &str) -> bool {
         self.calls.iter().any(|call| call.contains(words)) || self.asked.iter().any(|asked| format!("{asked:?}").contains(words))

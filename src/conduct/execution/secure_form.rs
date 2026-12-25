@@ -78,6 +78,9 @@ pub(super) struct Forms {
     /// Questions that no form can be made for: their own card has them. And those that have to wait for the one that is up.
     passed: HashSet<String>,
     waiting: HashSet<String>,
+    /// Where the run was when it last asked, and whether nothing else was left to do for it.
+    here: String,
+    waits: bool,
     /// Questions that had a form: one that was put off for a page the run handed over is asked again, and is no new one.
     asked: HashSet<String>,
 }
@@ -110,9 +113,18 @@ impl Forms {
 
     /// Takes what the person did with the form, and gives back what is not about it.
     pub(super) fn hear(&mut self, desk: &mut Desk<'_, '_>, command: RunCommand) -> Result<Option<RunCommand>, String> {
-        let RunCommand::Form { id, reply } = command else { return Ok(Some(command)) };
-        self.reply(desk, id, reply)?;
-        Ok(None)
+        match command {
+            RunCommand::Form { id, reply } => self.reply(desk, id, reply).map(|_| None),
+            RunCommand::Privately { id } if self.on => self.privately(desk, &id).map(|()| None),
+            command => Ok(Some(command)),
+        }
+    }
+
+    /// Takes in a question the person would rather answer here than where a model reads it. It has its field before the run goes on.
+    fn privately(&mut self, desk: &mut Desk<'_, '_>, question: &str) -> Result<(), String> {
+        desk.agent.turn_private(desk.id, question);
+        let (here, waits) = (self.here.clone(), self.waits);
+        self.ask(desk, &here, waits)
     }
 
     /// Whether anything was typed into a page from a form.
@@ -141,6 +153,8 @@ impl Forms {
         if !self.on {
             return Ok(());
         }
+        here.clone_into(&mut self.here);
+        self.waits = waits;
         let up = self.shown.as_ref().filter(|shown| shown.form.state.is_open());
         if up.is_none() {
             self.waiting.clear();

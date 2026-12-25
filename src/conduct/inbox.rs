@@ -116,6 +116,7 @@ impl<'a> Inbox<'a> {
                 None => RunCommand::Answer { id, text, allow },
             }),
             RunCommand::Skip { id } => (!orphaned.contains_key(&id)).then_some(RunCommand::Skip { id }),
+            RunCommand::Privately { id } => (!orphaned.contains_key(&id)).then_some(RunCommand::Privately { id }),
             // One given privately is kept for the browser to type, whoever asked for it.
             RunCommand::Private { id, key, label, value } => {
                 self.private.borrow_mut().push((key.clone(), value.clone()));

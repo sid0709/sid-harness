@@ -71,6 +71,10 @@ impl Forms {
             }
             let end = match desk.next(None)? {
                 Next::Said(RunCommand::Form { id, reply }) => self.reply(desk, id, reply)?,
+                Next::Said(RunCommand::Privately { id }) => {
+                    self.privately(desk, &id)?;
+                    End::Stays
+                }
                 Next::Said(command) => {
                     self.close(desk);
                     return Ok(goes(desk, talk, Some(command)));

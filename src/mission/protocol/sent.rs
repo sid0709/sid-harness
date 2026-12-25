@@ -16,6 +16,8 @@ pub enum Intent {
     Answer { ask: AskId, answer: AskAnswer },
     /// The person will not answer this question for a detail.
     Skip { ask: AskId },
+    /// The person would rather answer this question for a detail in the run's secure form, where no model reads it.
+    Privately { ask: AskId },
     /// The Yes or No of a question the run stopped on.
     Fact { question: String, yes: bool },
     /// Keep an offered answer in the vault, or not.
@@ -50,6 +52,8 @@ pub enum RunCommand {
     Answer { id: String, text: String, allow: Option<bool> },
     /// The person will not answer a question for a detail.
     Skip { id: String },
+    /// A question for a detail is to be answered in the run's secure form: no model reads its answer.
+    Privately { id: String },
     /// A detail given privately: the vault keeps it as `key`, named `label`, and only the browser types `value`.
     Private { id: String, key: String, label: String, value: Sealed },
     /// What the person did with the run's secure form.

@@ -119,6 +119,7 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
         Intent::Type { text } => typed(mission, text),
         Intent::Answer { ask, answer } => give_answer(mission, &ask, answer, vault),
         Intent::Skip { ask } => skip(mission, &ask),
+        Intent::Privately { ask } => privately(mission, &ask),
         Intent::Fact { question, yes } => fact(mission, question, yes, vault),
         Intent::Keep { offer, keep } => keep_offer(mission, offer, keep, vault),
         Intent::Continue if mission.run.is_running() => Effects {
@@ -266,6 +267,16 @@ fn skip(mission: &MissionSnapshot, id: &AskId) -> Effects {
         effects.commands.push(RunCommand::Skip { id: ask.id.id.clone() });
     }
     effects
+}
+
+/// A question for a detail that the run that asked it puts into its secure form. The question stays open until the form is filled in, and
+/// its card still takes the answer when the run has no form for it.
+fn privately(mission: &MissionSnapshot, id: &AskId) -> Effects {
+    let runs = mission.run.is_running() && id.leg == mission.leg;
+    let Some(ask) = mission.open_ask(id).filter(|ask| runs && ask.kind.is_detail()) else {
+        return refuse(Refusal::NotOpen);
+    };
+    Effects { commands: vec![RunCommand::Privately { id: ask.id.id.clone() }], ..Effects::default() }
 }
 
 /// The Yes or No of a question the run stopped on. The vault keeps it, and the task goes on with what it says.

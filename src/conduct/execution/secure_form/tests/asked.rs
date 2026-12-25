@@ -174,9 +174,9 @@ fn what_is_typed_during_a_call_comes_before_the_planned_step() {
         None
     });
     assert!(played.result.is_ok(), "{:?}", played.result);
-    let went = |fits: fn(&Kind) -> bool| played.state.acted.iter().filter(|action| fits(&action.kind)).count();
-    let (rests, clicks) = (went(|kind| matches!(kind, Kind::Wait { ms } if *ms > 5000)), went(|kind| matches!(kind, Kind::Click { .. })));
-    assert_eq!((played.state.filled.len(), rests, clicks), (1, 0, 1), "what was planned before did not go out: {:?}", played.state.acted);
+    let clicks = played.state.acted.iter().filter(|action| matches!(action.kind, Kind::Click { .. })).count();
+    assert!(!played.did(2), "what was planned before does not go out: {:?}", played.state.acted);
+    assert_eq!((played.state.filled.len(), clicks), (1, 1), "{:?}", played.state.acted);
     assert_eq!(played.states().last(), Some(&Some((1, FormState::Done))), "its page is gone once the run sent it: {:?}", played.states());
 }
 
@@ -205,6 +205,51 @@ fn a_question_answered_on_its_card_takes_the_form_away() {
     });
     assert!(played.result.is_ok(), "{:?}", played.result);
     assert_eq!(played.states().last(), Some(&None), "{:?}", played.states());
+}
+
+/// The run asked for something it may read, and the person would rather it did not.
+#[test]
+fn an_ordinary_question_is_answered_in_the_form_when_the_person_says_so() {
+    let asks: &'static str = Box::leak(ASKS.replace("\"private\":true", "\"private\":false").into_boxed_str());
+    let run = Run::on(renewal(&[(32, "Licence number")]), vec![Then::Gone(sent())], &[asks, DONE]).deciding(&[PICKS, ("e1", &["nothing"])]);
+    let mut asked = String::new();
+    let played = run.play(move |told, state| match told {
+        Told::Question(question) => {
+            assert!(!question.private);
+            asked = question.id.clone();
+            None
+        }
+        Told::Awaiting(_) => Some(RunCommand::Privately { id: asked.clone() }),
+        told => types(told, state),
+    });
+    assert!(played.result.is_ok(), "{:?}", played.result);
+    let forms = played.forms();
+    let first = forms[0].as_ref().unwrap();
+    assert_eq!((first.asks.len(), first.fields[0].private, first.sends), (1, true, true));
+    assert_eq!(played.states(), [FormState::Open, FormState::Filling, FormState::Sent, FormState::Done].map(|state| Some((1, state))));
+    assert_eq!(questions(&played.state.told).len(), 1, "it is not asked again");
+    assert!(played.saw_nothing_before(&sent().url), "no model is called for it: {:?}", played.calls);
+    assert!(played.calls[1].contains(HEARD) && !played.was_told(NUMBER), "{}", played.calls[1]);
+}
+
+/// They say so while a model thinks: what it planned goes out, and is not thought of anew.
+#[test]
+fn a_question_put_into_the_form_during_a_call_keeps_the_planned_step() {
+    let asks: &'static str = Box::leak(ASKS_ON.replace("\"private\":true", "\"private\":false").into_boxed_str());
+    const RESTS: &str = r#"{"status":"working","message":"Giving it a moment.","actions":[{"kind":"wait","seconds":7}]}"#;
+    let mut asked = String::new();
+    let played = Run::on(renewal(&[(32, "Licence number")]), vec![], &[asks, RESTS, WAITS, DONE]).deciding(&[PICKS]).play(move |told, state| match told {
+        Told::Question(question) => {
+            asked = question.id.clone();
+            None
+        }
+        Told::Progress(said) if said == "Giving it a moment." => Some(RunCommand::Privately { id: asked.clone() }),
+        told => types(told, state),
+    });
+    assert!(played.result.is_ok(), "{:?}", played.result);
+    assert!(played.did(2), "what was planned goes out: {:?}", played.state.acted);
+    assert_eq!(played.state.filled.len(), 1);
+    assert!(!played.was_told(NUMBER));
 }
 
 /// The run stopped for something else, with its question still open: what is given in the form lets it go on.

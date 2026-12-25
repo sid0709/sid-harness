@@ -4,8 +4,8 @@ use super::{FakeVault, Script, choice, decision, detail, plain, private, secret,
 use crate::learn::Proposal;
 use crate::memories::{Kind, writer::How};
 use crate::mission::{
-    AskAnswer, AskId, AskState, Change, Effects, Intent, Line, MemoryLine, OfferId, Refusal, RunCommand, RunState,
-    intend,
+    AskAnswer, AskId, AskState, Change, Effects, Intent, Line, MemoryLine, MissionSnapshot, OfferId, Refusal, RunCommand,
+    RunState, intend,
 };
 
 fn ask(leg: u32, id: &str) -> AskId {
@@ -200,6 +200,18 @@ fn a_question_for_a_detail_is_skipped_and_the_run_that_asked_is_told() {
     assert_eq!(effects.changes, vec![Change::Skipped { ask: ask(1, "q1") }]);
     assert_eq!(effects.commands, vec![RunCommand::Skip { id: "q1".into() }]);
     assert_eq!(intend(&script.mission, Intent::Skip { ask: ask(1, "q2") }, &mut vault), refused(Refusal::NotOpen));
+}
+
+#[test]
+fn a_question_for_a_detail_goes_to_the_secure_form_and_stays_open() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false)).asked(plain("q2", "Which day?"));
+    let mut vault = FakeVault::default();
+    let mut privately = |mission: &MissionSnapshot, id: &str| intend(mission, Intent::Privately { ask: ask(1, id) }, &mut vault);
+    assert_eq!(privately(&script.mission, "q1"), Effects { commands: vec![RunCommand::Privately { id: "q1".into() }], ..Effects::default() });
+    assert_eq!(privately(&script.mission, "q2"), refused(Refusal::NotOpen), "only a detail has a place in a form");
+    script.change(Change::Stopped { message: "Stopped.".into() });
+    assert_eq!(privately(&script.mission, "q1"), refused(Refusal::NotOpen), "a run that is over has no form");
 }
 
 #[test]
