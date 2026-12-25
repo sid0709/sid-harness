@@ -21,7 +21,7 @@ use crate::{
 /// Everything the models of a run were sent, by who was sent it and what for, each in the order it was sent. What is
 /// asked side by side is of different kinds, so the order of the threads does not show.
 #[derive(Clone, Default)]
-pub(super) struct Kept(Arc<Mutex<BTreeMap<String, Vec<Sent>>>>);
+pub(in crate::conduct::end_to_end) struct Kept(Arc<Mutex<BTreeMap<String, Vec<Sent>>>>);
 
 enum Sent {
     Request(ModelRequest),
@@ -29,8 +29,37 @@ enum Sent {
 }
 
 impl Kept {
+    /// All the words the models were sent, and all the pictures.
+    pub(in crate::conduct::end_to_end) fn all(&self) -> (Vec<String>, Vec<String>) {
+        let (mut words, mut pictures) = (Vec::new(), Vec::new());
+        for sent in self.0.lock().unwrap().values().flatten() {
+            match sent {
+                Sent::Request(request) => {
+                    words.push(request.schema.to_string());
+                    for message in &request.messages {
+                        words.push(message.text.clone());
+                        pictures.extend(message.images.iter().cloned());
+                    }
+                }
+                Sent::Decision(decision) => {
+                    for part in &decision.state {
+                        match part {
+                            Part::Text(text) => words.push(text.clone()),
+                            Part::Image(picture) => pictures.push(picture.clone()),
+                        }
+                    }
+                    for question in decision.questions.values() {
+                        words.push(question.instructions.clone());
+                        words.extend(question.options.values().cloned());
+                    }
+                }
+            }
+        }
+        (words, pictures)
+    }
+
     /// `model`, with what it is sent kept as sent to `who`.
-    pub(super) fn model(&self, who: &'static str, model: Box<dyn Model + Send + Sync>) -> Box<dyn Model + Send + Sync> {
+    pub(in crate::conduct::end_to_end) fn model(&self, who: &'static str, model: Box<dyn Model + Send + Sync>) -> Box<dyn Model + Send + Sync> {
         Box::new(Heard { inner: model, who, kept: self.clone() })
     }
 
@@ -80,9 +109,9 @@ impl Decider for Heard<Box<dyn Decider + Send + Sync>> {
 }
 
 /// The clients of a run, each of which has what it is sent kept.
-pub(super) struct Keeping {
-    pub(super) inner: Arc<dyn Clients>,
-    pub(super) kept: Kept,
+pub(in crate::conduct::end_to_end) struct Keeping {
+    pub(in crate::conduct::end_to_end) inner: Arc<dyn Clients>,
+    pub(in crate::conduct::end_to_end) kept: Kept,
 }
 
 impl Clients for Keeping {

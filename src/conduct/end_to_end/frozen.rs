@@ -7,7 +7,7 @@
 //! After a change that is meant: `SID_WRITE_PROMPTS=1 cargo test --lib frozen`, and read in `frozen/recorded.txt` what
 //! it changed.
 
-mod kept;
+pub(super) mod kept;
 mod office;
 
 use std::{

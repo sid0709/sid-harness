@@ -5,6 +5,7 @@
 mod files;
 mod frozen;
 mod heard;
+mod in_private;
 mod missions;
 mod programs;
 mod side_by_side;
@@ -64,13 +65,15 @@ pub(super) struct Scripted {
     instructions: Arc<Mutex<Vec<String>>>,
     /// What the decision model is sure of; every other question is no.
     sure: &'static [(&'static str, f64)],
+    /// What it answers instead where it has to choose, by the key of the question.
+    reads: &'static [(&'static str, &'static [&'static str])],
     /// The router reads the request as one that points back to the turns before it.
     follows: bool,
 }
 
 impl Scripted {
     pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
-        Self { route, sheet: SHEET, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[], follows: false }
+        Self { route, sheet: SHEET, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[], reads: &[], follows: false }
     }
 }
 
@@ -115,6 +118,9 @@ impl Clients for Scripted {
         Decisions::new(false, zeroize::Zeroizing::new("key".into()), model)
     }
     fn decider(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
+        if !self.reads.is_empty() {
+            return Reads::of(self.reads).0;
+        }
         Box::new(Keeps { asked: self.asked.clone(), sure: *Sure::of(self.sure) })
     }
     fn router(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
