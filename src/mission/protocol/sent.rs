@@ -1,0 +1,46 @@
+//! What a view sends a mission, and what its run is told of it.
+
+use serde::{Deserialize, Serialize};
+
+use super::{AskAnswer, AskId, OfferId};
+
+/// What a view sends a mission when the person does something. A view never decides what an answer means:
+/// it says where the person's words came from, and `intend` decides the rest the same way for every view.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Intent {
+    /// What the person typed in the composer, not in a question's own field.
+    Type { text: String },
+    /// An answer given on a question's own card or field.
+    Answer { ask: AskId, answer: AskAnswer },
+    /// The person will not answer this question for a detail.
+    Skip { ask: AskId },
+    /// The Yes or No of a question the run stopped on.
+    Fact { question: String, yes: bool },
+    /// Keep an offered answer in the vault, or not.
+    Keep { offer: OfferId, keep: bool },
+    /// The person is done on the page: the run goes on.
+    Continue,
+    Stop,
+    /// The person takes the run's tab over while the run works: the run waits until it is given back.
+    TakeOver,
+    /// The person gives the tab back.
+    GiveBack,
+    /// The person takes back a memory the writer just kept.
+    Forget { memory: String },
+}
+
+/// What the run is told.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RunCommand {
+    /// Words from the person, which the run goes on with.
+    Message { text: String },
+    Answer { id: String, text: String, allow: Option<bool> },
+    /// The person will not answer a question for a detail.
+    Skip { id: String },
+    /// A detail given privately: the vault keeps it as `key`, named `label`, and only the browser types `value`.
+    Private { id: String, key: String, label: String, value: String },
+    /// The person is done on the page.
+    Continue,
+}

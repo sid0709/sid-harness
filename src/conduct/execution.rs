@@ -1,27 +1,28 @@
 use std::{
     collections::HashSet,
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::mpsc::Receiver,
     time::{Duration,Instant},
 };
 
 use crate::{
-    action::Action,
-    lookup::Draft,
-    observe::Observation,
     ports::ToolPort,
-    run::{Agent, Status, Step, StepError},
-    task::StopReason,
+    run::{Agent, Status},
 };
 
-use crate::words::{phrase, t};
+use crate::words::t;
 
-use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, verification::their_word, watch::run_failure};
+use super::{Journey, RunBrowser, closing, inbox::Inbox, verification::their_word, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
 mod calls;
+mod draft;
+mod heard;
+mod leaving;
 
-/// How long a page the closing actions went to is given to draw before the screen is looked at.
-const CLOSING_SETTLE: Duration = Duration::from_millis(700);
+use draft::check_draft;
+use heard::{apply, still_goes_out};
+use leaving::{close, offer, stopped_on_fact};
+
 /// How long a run waits for the answer to its question for a detail of the person's, once nothing
 /// else is left: then it ends for the detail.
 const ANSWER_WAIT: Duration = Duration::from_secs(900);
@@ -303,188 +304,4 @@ pub(super) fn run_heard(
         survey = step.survey;
         focus = step.survey_focus;
     }
-}
-
-/// Checks the search's draft on the page looked at. On the first look a draft the page does not
-/// hold gets a second chance: on the page it came from, when the run may go there, or on this page
-/// looked at again.
-fn check_draft(
-    agent: &Agent,
-    id: &str,
-    browser: &mut dyn RunBrowser,
-    observation: &mut Observation,
-    draft: &Draft,
-    first: bool,
-    journey: &mut Journey,
-) -> Result<Option<Step>, String> {
-    let failed = |error: StepError| phrase("The draft could not be checked: {}", &[&error]);
-    let ended = agent
-        .check_draft(id, observation, draft, !first)
-        .map_err(failed)?;
-    if ended.is_some() || !first {
-        return Ok(ended);
-    }
-    let results = std::mem::take(&mut observation.results);
-    match journey.may_open(&observation.url, &draft.url) {
-        DraftPage::Shown => {
-            *observation = browser.observe(false).map_err(|error| error.message)?;
-        }
-        DraftPage::Open => {
-            browser.open(&draft.url).map_err(|error| {
-                phrase("The page of the draft could not be opened: {}", &[&error])
-            })?;
-            *observation = browser.observe(false).map_err(|error| error.message)?;
-        }
-        DraftPage::Elsewhere => {}
-    }
-    observation.results = results;
-    journey.page = (observation.url.clone(), observation.title.clone());
-    agent
-        .check_draft(id, observation, draft, true)
-        .map_err(failed)
-}
-
-/// Does what a finished run still does on the page, such as a scroll to the line the answer was
-/// read from, then looks once at the screen that leaves, which the run's folder keeps.
-fn close(
-    agent: &Agent,
-    id: &str,
-    browser: &mut dyn RunBrowser,
-    actions: &[Action],
-    journey: &mut Journey,
-) {
-    for action in actions {
-        if browser.act(std::slice::from_ref(action)).is_err() {
-            return;
-        }
-    }
-    if browser.wait(CLOSING_SETTLE).is_ok()
-        && let Ok(look) = browser.observe(false)
-    {
-        agent.record_closing(id, &look.screenshot, &look.url, &look.title);
-        journey.page = (look.url, look.title);
-    }
-    browser.hide_cursor();
-}
-
-/// Offers the person, once each, the answers the run typed that their vault does not have.
-fn offer(agent: &Agent, id: &str, browser: &dyn RunBrowser, offered: &mut HashSet<(String, String)>) {
-    let new: Vec<_> = crate::learn::keepable(agent.proposals(id))
-        .into_iter()
-        .filter(|proposal| offered.insert((proposal.title.clone(), proposal.text.clone())))
-        .collect();
-    if !new.is_empty() {
-        browser.tell(Told::Proposals(new));
-    }
-}
-
-/// The yes-or-no question about the person a run stopped on, when it stopped for a detail the
-/// vault does not have and asked it with no card of its own: it is answered with a button.
-fn stopped_on_fact(step: &Step) -> Option<String> {
-    if step.status != Status::NeedPerson || step.stop.as_ref()?.reason != StopReason::MissingDetail
-    {
-        return None;
-    }
-    let open = step
-        .report
-        .as_ref()?
-        .questions
-        .iter()
-        .rev()
-        .find(|question| question.answer.is_none())?;
-    (open.about.is_empty() && crate::run::is_yes_no(&open.text)).then(|| open.text.clone())
-}
-
-/// Takes what came from the person during a model call, and says whether the batch it planned still goes out. What they
-/// said takes priority over it, unless they ask for just what it does: the run reads it with the next look all the same.
-#[allow(clippy::too_many_arguments)]
-fn still_goes_out(
-    agent: &Agent,
-    id: &str,
-    step: &Step,
-    commands: &Inbox<'_>,
-    asked: &mut Asked,
-    tools: &dyn ToolPort,
-    browser: &dyn RunBrowser,
-    journey: &Journey,
-) -> Result<bool, String> {
-    let (mut heard, mut goes_out) = (false, true);
-    loop {
-        let command = match commands.try_recv() {
-            Ok(command) => command,
-            Err(TryRecvError::Disconnected) if !heard => return Err("Stopped.".into()),
-            Err(_) => return Ok(goes_out),
-        };
-        heard = true;
-        let wish = match &command {
-            RunCommand::Message { text } if goes_out && !journey.brings_files() => Some(text.clone()),
-            _ => None,
-        };
-        // Asked while the message is taken in, which asks the decision model as well.
-        goes_out = std::thread::scope(|scope| {
-            let same = wish.as_deref().map(|text| scope.spawn(move || agent.asks_for_just_that(id, text, step)));
-            apply(agent, id, command, asked, tools, browser, journey)?;
-            Ok::<bool, String>(same.is_some_and(|same| same.join().unwrap_or(false)))
-        })?;
-    }
-}
-
-fn apply(
-    agent: &Agent,
-    id: &str,
-    command: RunCommand,
-    asked: &mut Asked,
-    tools: &dyn ToolPort,
-    browser: &dyn RunBrowser,
-    journey: &Journey,
-) -> Result<(), String> {
-    match command {
-        RunCommand::Message { text } => agent.say(id, &journey.heard(&text)),
-        RunCommand::Answer {
-            id: question,
-            text,
-            allow,
-        } => {
-            if let Some(allow) = allow {
-                asked.permissions.remove(&question);
-                if asked.tool.as_deref() == Some(&question) {
-                    asked.tool = None;
-                    browser.check()?;
-                    return agent
-                        .resolve_tool(id, &question, allow, tools, |event| {
-                            browser.tell(Told::Resources(vec![event.clone()]));
-                        })
-                        .map_err(|error| error.to_string());
-                }
-            }
-            let heard = agent.answer_decided(id, &question, &journey.answered(text), allow);
-            if heard.is_ok() {
-                for line in journey.keep_grants(agent, id) {
-                    browser.tell(Told::Note {
-                        text: line,
-                        detail: String::new(),
-                    });
-                }
-            }
-            heard
-        }
-        RunCommand::Skip { id: question } => {
-            asked.permissions.remove(&question);
-            agent.decline(id, &question)
-        }
-        RunCommand::Private {
-            id: question,
-            key,
-            label,
-            value,
-        } => {
-            browser.keep_secret(&key, &value);
-            agent.answer_private(id, &question, &key, &label)
-        }
-        RunCommand::Continue => agent.say(
-            id,
-            "I’m ready for you to continue. Check the page as it is now.",
-        ),
-    }
-    .map_err(|error| error.to_string())
 }
