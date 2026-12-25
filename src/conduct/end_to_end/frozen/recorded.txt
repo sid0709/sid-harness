@@ -4468,6 +4468,35 @@ What was said during the task, in order:
 --- the form of the reply
 [as before, 8 paragraphs of 621 characters, 4b3b8f79045eec14: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
 
+=== what the person said, suggested: to the decision model for remember, 1
+--- shown, 182 characters
+What was said while a helper worked on a task for a person in their browser, in order:
+- The person: I am Robin Reed. Renew my parking permit, and remember that I park in zone B now
+
+
+--- asked as "asked1", yes or no
+Did the person ask the helper, in whatever words, to remember this for later tasks: "Their name is Robin Reed."? Only a request to remember, change or forget it counts. Something they said on the way, gave as an answer, or wanted done in this task does not, however useful it would be later.
+
+--- asked as "asked2", yes or no
+Did the person ask the helper, in whatever words, to remember for later tasks "Parks in zone B.", or to change what it remembers from "Parks in zone A." to that? Only a request to remember, change or forget it counts. Something they said on the way, gave as an answer, or wanted done in this task does not, however useful it would be later.
+
+=== what the person said, suggested: to the memory writer for memory_changes, 1
+--- system, 2097 characters, cached to its end
+[as before, 5 paragraphs of 2097 characters, 00bd02cecac8c33a: "You keep a person's Memory Vault for their browser agent: wh" ...]
+
+--- user, 219 characters
+Today is 2026-03-02.
+
+The memories as they stand:
+- m-1 · fact · Parks in zone A.
+
+What was said during the task, in order:
+- The person: I am Robin Reed. Renew my parking permit, and remember that I park in zone B now
+
+
+--- the form of the reply
+[as before, 8 paragraphs of 621 characters, 4b3b8f79045eec14: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
 === the texts of the crate
 history/prompts/handoff.md: 1823 characters, c6081cdb1ed734b0
 history/prompts/resume.md: 1613 characters, 5a53c0fa6df150fb

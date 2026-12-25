@@ -29,12 +29,13 @@ use crate::{
     },
     memories::{
         self,
+        suggested::{Run, weigh},
         writer::{Said, remember},
     },
     mission::{RunCommand, Told},
     skill,
     task::Mode,
-    testing::Replying,
+    testing::{Replying, Sure},
 };
 use kept::{Book, Kept, Keeping};
 use office::Office;
@@ -254,6 +255,21 @@ fn what_the_person_said_remembered(kept: &Kept) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// The same writer where the person is asked first, and the decision model that says whether they asked for it.
+fn what_the_person_said_suggested(kept: &Kept) {
+    let folder = scratch("frozen-suggested");
+    std::fs::create_dir_all(&folder).unwrap();
+    memories::change(&folder, |kept| kept.memories.push(memories::Memory { id: "m-1".into(), text: "Parks in zone A.".into(), ..Default::default() })).unwrap();
+    let finds = r#"{"changes":[{"op":"add","kind":"fact","text":"Their name is Robin Reed."},{"op":"update","id":"m-1","text":"Parks in zone B."}]}"#;
+    let writer = kept.model("the memory writer", Replying::new(finds).0);
+    let decider = kept.decider("the decision model", Sure::of(&[("asked1", 0.1), ("asked2", 0.95)]));
+    let said = [Said { person: true, text: "I am Robin Reed. Renew my parking permit, and remember that I park in zone B now".into() }];
+    let run = Run { said: &said, chat: "m-1", today: "2026-03-02", now_ms: 0 };
+    let weighed = weigh(&folder, writer.as_ref(), decider.as_ref(), &run).expect("the writer answers");
+    assert_eq!((weighed.done.len(), weighed.suggested.len()), (1, 1));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 type Play = fn(&Kept);
 
 const SCENES: &[(&str, Play)] = &[
@@ -273,6 +289,7 @@ const SCENES: &[(&str, Play)] = &[
     ("words said while the run works", words_said_while_the_run_works),
     ("work on files", work_on_files),
     ("what the person said, remembered", what_the_person_said_remembered),
+    ("what the person said, suggested", what_the_person_said_suggested),
 ];
 
 #[test]

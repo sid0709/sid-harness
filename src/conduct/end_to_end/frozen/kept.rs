@@ -34,7 +34,7 @@ impl Kept {
         Box::new(Heard { inner: model, who, kept: self.clone() })
     }
 
-    fn decider(&self, who: &'static str, decider: Box<dyn Decider + Send + Sync>) -> Box<dyn Decider + Send + Sync> {
+    pub(super) fn decider(&self, who: &'static str, decider: Box<dyn Decider + Send + Sync>) -> Box<dyn Decider + Send + Sync> {
         Box::new(Heard { inner: decider, who, kept: self.clone() })
     }
 
