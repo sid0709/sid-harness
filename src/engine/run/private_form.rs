@@ -13,6 +13,7 @@ mod press;
 mod tests;
 
 pub(crate) use checks::{FORMS_A_SITE, grew, other_site, safe, site, still_there};
+pub(crate) use choice::made_of;
 pub(crate) use press::Press;
 
 use super::*;
@@ -41,10 +42,5 @@ impl Made {
     /// The questions it answers.
     pub fn questions(&self) -> Vec<String> {
         self.slots.iter().filter_map(|slot| slot.question.clone()).collect()
-    }
-
-    /// Whether the run handed the page over, and asked nothing.
-    pub fn for_hand(&self) -> bool {
-        self.slots.iter().all(|slot| slot.question.is_none())
     }
 }

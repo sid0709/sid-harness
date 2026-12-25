@@ -18,9 +18,9 @@ use std::{
 
 /// How often the page is looked at while the person's hand is at work on it (`watch_hand`).
 #[cfg(not(test))]
-const HAND_LOOK_EVERY: Duration = Duration::from_secs(2);
+pub(super) const HAND_LOOK_EVERY: Duration = Duration::from_secs(2);
 #[cfg(test)]
-const HAND_LOOK_EVERY: Duration = Duration::from_millis(20);
+pub(super) const HAND_LOOK_EVERY: Duration = Duration::from_millis(20);
 /// How long a page the person's hand is awaited on is watched before their own word is waited for instead.
 const HAND_WATCH: Duration = Duration::from_secs(600);
 

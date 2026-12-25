@@ -11,22 +11,24 @@ use crate::{
 
 use crate::words::t;
 
-use super::{Journey, RunBrowser, closing, inbox::Inbox, verification::their_word, watch::run_failure};
+use super::{Journey, RunBrowser, closing, inbox::Inbox, watch::run_failure};
 use crate::mission::{Reached, RunCommand, Told};
 
 mod calls;
 mod draft;
 mod heard;
 mod leaving;
+mod secure_form;
 
 use draft::check_draft;
 use heard::{apply, still_goes_out};
 use leaving::{close, offer};
 pub(super) use leaving::stopped_on_fact;
+use secure_form::{Desk, Forms, Hand, Talk, Word};
 
 /// How long a run waits for the answer to its question for a detail of the person's, once nothing
 /// else is left: then it ends for the detail.
-const ANSWER_WAIT: Duration = Duration::from_secs(900);
+pub(super) const ANSWER_WAIT: Duration = Duration::from_secs(900);
 
 /// The questions the run waits on an answer to.
 #[derive(Default)]
@@ -35,6 +37,11 @@ struct Asked {
     permissions: HashSet<String>,
     /// The one that waits to let a tool run.
     tool: Option<String>,
+}
+
+/// What the run's secure form is shown and filled in with.
+fn desk<'a, 'c>(agent: &'a Agent, id: &'a str, browser: &'a mut dyn RunBrowser, commands: &'a Inbox<'c>) -> Desk<'a, 'c> {
+    Desk { agent, id, browser, commands, stopped: false }
 }
 
 pub fn run(
@@ -61,6 +68,7 @@ pub(super) fn run_heard(
     let mut survey = false;
     let mut focus = Vec::new();
     let mut asked = Asked::default();
+    let mut forms = Forms::new(journey.form_wait);
     let mut offered = HashSet::new();
     let mut plan = None;
     let mut retried = false;
@@ -68,7 +76,12 @@ pub(super) fn run_heard(
     loop {
         browser.check()?;
         while let Ok(command) = commands.try_recv() {
-            apply(agent, id, command, &mut asked, tools, browser, journey)?;
+            if let Some(command) = forms.hear(&mut desk(agent, id, browser, commands), command)? {
+                apply(agent, id, command, &mut asked, tools, browser, journey)?;
+            }
+        }
+        if forms.has_typed() {
+            journey.asking.came_to(Reached::Acted, |told| browser.tell(told));
         }
         // The request, read while the run went on, is told to the run when it is read; the question for what it writes comes with it.
         if let Some(offer) = journey.apply_sheet(agent, id, tools) {
@@ -105,7 +118,9 @@ pub(super) fn run_heard(
                 retried = false;
                 journey.waiting = None;
                 browser.tell(Told::Resumed);
-                apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                if let Some(command) = forms.hear(&mut desk(agent, id, browser, commands), command)? {
+                    apply(agent, id, command, &mut asked, tools, browser, journey)?;
+                }
                 continue;
             }
         };
@@ -175,7 +190,13 @@ pub(super) fn run_heard(
             journey.asking.came_to(Reached::Acted, |told| browser.tell(told));
             continue;
         }
+        forms.tidy(&mut desk(agent, id, browser, commands), &step, &journey.page.0)?;
+        let mut refused = HashSet::new();
         for question in step.questions.iter().filter(|q| q.answer.is_none()) {
+            if forms.refuses(&desk(agent, id, browser, commands), question, &journey.page.0)? {
+                refused.insert(question.id.clone());
+                continue;
+            }
             if question.tool {
                 asked.tool = Some(question.id.clone());
             }
@@ -183,6 +204,9 @@ pub(super) fn run_heard(
                 asked.permissions.insert(question.id.clone());
             }
             browser.tell(Told::Question(question.clone()));
+        }
+        if !matches!(step.status, Status::Done | Status::Stuck) {
+            forms.ask(&mut desk(agent, id, browser, commands), &journey.page.0, step.awaiting.is_some())?;
         }
         match step.status {
             Status::Done | Status::Stuck => {
@@ -227,8 +251,9 @@ pub(super) fn run_heard(
                     serde_json::json!({"action":r.id,"ok":r.ok,"elapsedMs":r.ms,"skipped":r.skipped,"resultBytes":r.detail.len(),
                         "failure":super::diagnostics::reason(&r.error)})).collect::<Vec<_>>())}));
             results = acted.map_err(|error| error.message)?;
+            forms.acted(&mut desk(agent, id, browser, commands), &step.actions, &results);
         }
-        if let Some(question) = &step.awaiting {
+        if let Some(question) = step.awaiting.as_ref().filter(|question| !refused.contains(*question)) {
             // Nothing else is left to do: nothing happens on the page until something comes
             // from the person, or none comes in time and the run ends for the detail.
             browser.release_pickers();
@@ -236,15 +261,16 @@ pub(super) fn run_heard(
             journey.waiting = Some(step.message.clone());
             let held = crate::ending::waiting(&step.message);
             browser.tell(Told::Awaiting(question.clone()));
-            let command = their_word(browser, commands, Some(ANSWER_WAIT))?;
+            let word = forms.word(&mut desk(agent, id, browser, commands), Some(ANSWER_WAIT))?;
             drop(held);
             journey.waiting = None;
             browser.tell(Told::Resumed);
-            match command {
-                Some(command) => {
+            match word {
+                Word::Said(command) => {
                     apply(agent, id, command, &mut asked, tools, browser, journey)?;
                 }
-                None => agent.stop_waiting(id).map_err(|error| error.to_string())?,
+                Word::Late => agent.stop_waiting(id).map_err(|error| error.to_string())?,
+                Word::Settled => {}
             }
         } else if step.status == Status::NeedPerson
             || step.waiting_for_tool
@@ -267,10 +293,16 @@ pub(super) fn run_heard(
                 .unwrap_or_else(|| step.message.clone());
             journey.waiting = Some(message.clone());
             // The person's hand on the page: watched until it is done (`verification.rs`).
-            if step.hand.is_some() {
-                let command = verification.wait(agent, id, browser, commands, &message, journey)?;
+            if let Some(stop) = &step.hand {
+                let mut talk = Talk { asked: &mut asked, tools, journey: &mut *journey, message: &message };
+                let command = match forms.hand_over(&mut desk(agent, id, browser, commands), stop, &mut talk)? {
+                    Hand::Goes(command) => command,
+                    Hand::Theirs => verification.wait(agent, id, browser, commands, &message, journey)?,
+                };
                 journey.waiting = None;
-                if let Some(command) = command {
+                if let Some(command) = command
+                    && let Some(command) = forms.hear(&mut desk(agent, id, browser, commands), command)?
+                {
                     apply(agent, id, command, &mut asked, tools, browser, journey)?;
                 }
                 survey = false;
@@ -288,16 +320,19 @@ pub(super) fn run_heard(
             }
             let answers = journey.asking.answers_for(&step, &journey.page);
             let command = loop {
-                match their_word(browser, commands, None)? {
+                match forms.word(&mut Desk { stopped, ..desk(agent, id, browser, commands) }, None)? {
                     // A detail left unanswered while the run is stopped changes nothing yet:
                     // it goes on once the person says so.
-                    Some(RunCommand::Skip { id: question }) if stopped => {
+                    Word::Said(RunCommand::Skip { id: question }) if stopped => {
                         agent
                             .decline(id, &question)
                             .map_err(|error| error.to_string())?;
+                        forms.tidy(&mut desk(agent, id, browser, commands), &step, &journey.page.0)?;
                     }
-                    Some(command) => break command,
-                    None => {}
+                    Word::Said(command) => break Some(command),
+                    // Given in the form, which let the run go on.
+                    Word::Settled => break None,
+                    Word::Late => {}
                 }
             };
             drop((held, answers));
@@ -306,10 +341,12 @@ pub(super) fn run_heard(
             if step.waiting_for_tool {
                 journey.asking.came_to(Reached::Acted, |told| browser.tell(told));
             }
-            if stopped {
-                agent.resume(id).map_err(|error| error.to_string())?;
+            if let Some(command) = command {
+                if stopped {
+                    agent.resume(id).map_err(|error| error.to_string())?;
+                }
+                apply(agent, id, command, &mut asked, tools, browser, journey)?;
             }
-            apply(agent, id, command, &mut asked, tools, browser, journey)?;
         } else if step.actions.is_empty() {
             browser.wait(Duration::from_millis(180))?;
         }

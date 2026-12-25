@@ -7,8 +7,8 @@ use super::{Effects, Refusal};
 /// What a question's card says once the person gave its answer through the form or on the page.
 const FILLED_IN: &str = "Filled in by you.";
 
-/// What the person did with the form `id` comes to for `mission` as it is now. The run is told it in the command, and a view that sends one
-/// lets go of its own copy of the words. Refused (`NotOpen`) for a form that is not the one shown, or does not take this now.
+/// What the person did with the form `id` comes to for `mission` as it is now. The run is told it in the command, which holds
+/// the only copy of their words here. Refused (`NotOpen`) for a form that is not the one shown, or does not take this now.
 pub fn fill_in(mission: &MissionSnapshot, id: FormId, reply: FormReply) -> Effects {
     let Some(form) = mission.form.as_ref().filter(|form| form.id == id && mission.run.is_running() && fits(form.state, &reply)) else {
         return Effects { refused: Some(Refusal::NotOpen), ..Effects::default() };

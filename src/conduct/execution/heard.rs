@@ -19,13 +19,23 @@ pub(super) fn still_goes_out(
     journey: &Journey,
 ) -> Result<bool, String> {
     let (mut heard, mut goes_out) = (false, true);
+    let mut in_form = Vec::new();
     loop {
         let command = match commands.try_recv() {
             Ok(command) => command,
             Err(TryRecvError::Disconnected) if !heard => return Err("Stopped.".into()),
-            Err(_) => return Ok(goes_out),
+            Err(_) => {
+                in_form.into_iter().for_each(|command| commands.hold(command));
+                return Ok(goes_out);
+            }
         };
         heard = true;
+        // What they typed in the secure form goes into the page as it is now, before the run does anything more there.
+        if matches!(command, RunCommand::Form { .. }) {
+            goes_out = false;
+            in_form.push(command);
+            continue;
+        }
         let wish = match &command {
             RunCommand::Message { text } if goes_out && !journey.brings_files() => Some(text.clone()),
             _ => None,
@@ -93,7 +103,7 @@ pub(super) fn apply(
             browser.keep_secret(&key, value.open());
             agent.answer_private(id, &question, &key, &label)
         }
-        // The run's secure form takes these where it waits for them; one that comes after it has nothing to say.
+        // The run's secure form has taken these (`secure_form.rs`).
         RunCommand::Form { .. } => Ok(()),
         RunCommand::Continue => agent.say(
             id,

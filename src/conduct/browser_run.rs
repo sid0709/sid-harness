@@ -73,6 +73,9 @@ pub struct Journey {
     keeping: Option<(PathBuf, String)>,
     /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
     pub(super) keeps_memories: bool,
+    /// How long the person is waited for with a form of the view's own, for what only they can type (`execution/secure_form.rs`). None when no
+    /// form is to be shown.
+    pub(super) form_wait: Option<Duration>,
     /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
     /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
     /// (`apply_sheet`).
@@ -268,6 +271,9 @@ pub(super) fn browse(
     journey.start_url = task.start_url.clone();
     journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
     journey.keeps_memories = job.options.keeping.is_some();
+    // Nobody is there to fill one in for a scheduled run, and one that only reads types nothing.
+    let in_form = lines.host.cards().secure_form && job.options.unattended.is_none() && !job.options.read_only;
+    journey.form_wait = in_form.then_some(super::execution::ANSWER_WAIT);
     journey.files = Some(ToldFiles::new(bench.files.clone()));
     if !task.milestones.is_empty() {
         lines.teller.tell(Told::Plan(Milestones::with_tools(

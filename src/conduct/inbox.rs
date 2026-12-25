@@ -95,6 +95,11 @@ impl<'a> Inbox<'a> {
         self.private.borrow().clone()
     }
 
+    /// Keeps a detail the person typed in the run's secure form with them.
+    pub(super) fn keep(&self, key: String, words: Sealed) {
+        self.private.borrow_mut().push((key, words));
+    }
+
     /// The command as the run's loop is to hear it: none for one that tells it nothing.
     fn meant(&self, command: RunCommand) -> Option<RunCommand> {
         let orphaned = self.orphaned.borrow();
