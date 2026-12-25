@@ -177,18 +177,27 @@ impl Framed {
         Ok(state)
     }
 
-    /// Chooses an option of the dropdown that has the keyboard: the page's own, else the one in the frame of another
-    /// site that has it.
-    fn choose(&self, page: PageId, args: Value) -> Result<Value, PageError> {
-        let chosen = self.inner.script(page, "choose", args.clone())?;
-        if !chosen.is_null() {
-            return Ok(chosen);
+    /// Runs an operation on the control that has the keyboard (an option chosen in a dropdown, a field told what is typed
+    /// into it): the page's own, else, when the page answers null, the one in the frame of another site that has it.
+    fn at_keyboard(&self, page: PageId, operation: &str, args: Value) -> Result<Value, PageError> {
+        let answer = self.inner.script(page, operation, args.clone())?;
+        if !answer.is_null() {
+            return Ok(answer);
         }
         let state = self.inner.script(page, "measure", Value::Null)?;
         match self.focused(page, &state) {
-            Some((frame, _, _)) => self.inner.frame_script(page, &frame, "choose", args),
-            None => Ok(chosen),
+            Some((frame, _, _)) => self.inner.frame_script(page, &frame, operation, args),
+            None => Ok(answer),
         }
+    }
+
+    /// Has the page, and each frame joined to its last map, keep its password boxes in mind (`page_private.js`).
+    fn mind_passwords(&self, page: PageId) -> Result<Value, PageError> {
+        for part in self.parts(page) {
+            // One that is gone has none.
+            let _ = self.inner.frame_script(page, &part.frame, "mind_passwords", Value::Null);
+        }
+        self.inner.script(page, "mind_passwords", Value::Null)
     }
 
     /// Runs `operation` in the joined frame that holds node `id`, with the node's own number written in by `local`,
@@ -245,7 +254,8 @@ impl Page for Framed {
             "snapshot" => self.snapshot(page),
             "measure" => self.measure(page),
             "rest" => self.rest(page, args),
-            "choose" => self.choose(page, args),
+            "choose" | "private" => self.at_keyboard(page, operation, args),
+            "mind_passwords" => self.mind_passwords(page),
             "fill" => self.fill(page, args),
             "target" => match number(&args[0]).and_then(|id| self.holder(page, id)) {
                 Some((part, local)) => self.target(page, &part, local, args[1].as_bool().unwrap_or(false)),

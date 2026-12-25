@@ -8,12 +8,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Tab;
 use crate::{
     action::{Action, Kind, Target},
-    browse::{FileAsk, FileHandle, Input},
+    browse::{FileAsk, FileHandle, Input, PageId},
 };
 
 /// How long a click is given to open the page's file picker.
@@ -56,7 +56,10 @@ impl Tab {
             .secrets
             .get(key)
             .ok_or_else(|| "The private detail is not at hand.".to_owned())?;
-        self.type_text(&value, true, state)?;
+        takes_text(&value, true, state)?;
+        // The page script is told before: what is typed may move the keyboard on to the next field.
+        let _ = self.page.script(PageId::Run, "private", Value::Null);
+        self.input(Input::Text(value))?;
         // The field shows the value from now on, maybe where the map cannot read it: it is painted over while the page
         // stays the same.
         if let Some(place) = focus_box(state) {
@@ -67,13 +70,10 @@ impl Tab {
 
     /// Types `text` into the field that has the focus; a secret may go into a password box.
     pub(super) fn type_text(&self, text: &str, secret: bool, state: &Value) -> Result<(), String> {
-        let focused = state["editable"].as_bool() == Some(true)
-            || secret && state["secretField"].as_bool() == Some(true);
-        if !focused {
-            return Err("No editable field has focus.".into());
-        }
-        if !secret && state["offscreenEditor"] == true && text.contains(['\t', '\n', '\r']) {
-            return Err("The active editor is off screen. Use the site's table writing skill or paste a table and verify the saved cells.".into());
+        takes_text(text, secret, state)?;
+        // A field that held a private detail is an ordinary one again with these words in it.
+        if self.secrets.any_typed() {
+            let _ = self.page.script(PageId::Run, "private", json!({"words": text}));
         }
         self.input(Input::Text(text.to_owned()))?;
         Ok(())
@@ -204,6 +204,19 @@ impl Tab {
             str::to_owned,
         )
     }
+}
+
+/// Why `text` cannot be typed where the keyboard is, as the page measured it.
+fn takes_text(text: &str, secret: bool, state: &Value) -> Result<(), String> {
+    let focused = state["editable"].as_bool() == Some(true)
+        || secret && state["secretField"].as_bool() == Some(true);
+    if !focused {
+        return Err("No editable field has focus.".into());
+    }
+    if !secret && state["offscreenEditor"] == true && text.contains(['\t', '\n', '\r']) {
+        return Err("The active editor is off screen. Use the site's table writing skill or paste a table and verify the saved cells.".into());
+    }
+    Ok(())
 }
 
 /// The focused control's box in page coordinates, from what the page measured (`page.js`: `focusBox` on the screen,

@@ -263,6 +263,7 @@ mod scripts_see_every_document {
         ("page_frames.js", include_str!("see/page_frames.js")),
         ("page_input.js", include_str!("see/page_input.js")),
         ("page_press.js", include_str!("see/page_press.js")),
+        ("page_private.js", include_str!("see/page_private.js")),
         ("page_rest.js", include_str!("see/page_rest.js")),
     ];
 

@@ -5,7 +5,7 @@
 // found is kept by a number (`handle`) for the script that found it (`gen`), so an action needs no second search. A
 // form the page would send while a script works is held (`eval_guard`): what sends goes out as its own click.
 // `page.js` calls this as `evalPage(operation, args, kit)` for its operations that begin with `eval_`.
-(operation, args, {tag, role, label, value, box, clean, active, standsIn}) => {
+(operation, args, {tag, role, label, value, box, clean, active, veil, standsIn}) => {
     const state = globalThis.sidEval || (globalThis.sidEval = {gen: null, handles: [], guard: null});
     const norm = text => clean(text).toLowerCase();
     const fits = (have, want, exact) => exact ? norm(have) === norm(want) : norm(have).includes(norm(want));
@@ -40,7 +40,9 @@
     // Whether a click on it sends its form.
     const submits = el => tag(el) === "input" && ["submit", "image"].includes(el.type)
         || tag(el) === "button" && (el.getAttribute("type") || "submit").toLowerCase() === "submit" && !!el.form;
-    const secret = el => tag(el) === "input" && el.type === "password";
+    const secret = el => veil.password(el);
+    // What a control holds, as a script may know it: nothing of a private detail that was typed into it.
+    const open = (el, text) => veil.hides(el) ? "[private]" : text;
     const checked = el => {
         if (tag(el) === "input" && ["checkbox", "radio"].includes(el.type)) return el.checked;
         const aria = el.getAttribute?.("aria-checked");
@@ -51,8 +53,9 @@
         const b = box(el);
         const ticked = checked(el);
         return {
-            handle, role: role(el), name: label(el).slice(0, 200), tag: tag(el), type: tag(el) === "input" ? el.type : "",
-            value: secret(el) ? (el.value ? "[hidden]" : "") : value(el).slice(0, 500),
+            handle, role: role(el), name: (el.isContentEditable && label(el) === clean(el.innerText) ? open(el, label(el)) : label(el)).slice(0, 200), tag: tag(el),
+            type: secret(el) ? "password" : tag(el) === "input" ? el.type : "",
+            value: secret(el) ? (el.value ? "[hidden]" : "") : open(el, value(el).slice(0, 500)),
             ...(ticked === undefined ? {} : {checked: ticked}),
             disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true",
             required: !!el.required || el.getAttribute("aria-required") === "true",
@@ -146,7 +149,7 @@
         if (!el) return gone;
         const ticked = checked(el);
         return {
-            value: secret(el) ? "" : tag(el) === "select" ? value(el) : String(el.isContentEditable ? el.innerText : el.value ?? ""),
+            value: secret(el) ? "" : open(el, tag(el) === "select" ? value(el) : String(el.isContentEditable ? el.innerText : el.value ?? "")),
             length: String(el.value ?? "").length, ...(ticked === undefined ? {} : {checked: ticked}),
         };
     }
@@ -163,6 +166,7 @@
             if (setter) setter.call(el, text);
             else el.value = text;
         }
+        veil.own(el, text);
         for (const type of ["input", "change"]) el.dispatchEvent(new (view(el).Event)(type, {bubbles: true}));
         return {set: true};
     }
@@ -189,7 +193,7 @@
     if (operation === "eval_read") {
         const el = kept();
         if (!el) return gone;
-        return {text: secret(el) ? "" : clean(el.innerText || el.textContent || "", 20000)};
+        return {text: secret(el) ? "" : open(el, clean(el.innerText || el.textContent || "", 20000))};
     }
     if (operation === "eval_click") {
         // A click by script, where the platform cannot click at a point of this frame.

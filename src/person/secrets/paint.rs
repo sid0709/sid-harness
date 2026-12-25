@@ -24,8 +24,8 @@ const QUALITY: u8 = 85;
 /// What a box is grown by on each side, so that a field's border and a caret are covered too.
 const MARGIN: f64 = 3.0;
 
-/// Paints `boxes` over the look's pictures: its screenshot, at the page's scroll, and each screen of a survey, at its
-/// own.
+/// Paints `boxes` over the look's pictures: its screenshot, at the page's scroll, and each screen of a survey or of a zone, at
+/// its own.
 pub(super) fn paint(observation: &mut Observation, boxes: &[PageBox]) {
     if boxes.is_empty() {
         return;
@@ -34,6 +34,9 @@ pub(super) fn paint(observation: &mut Observation, boxes: &[PageBox]) {
     observation.screenshot = painted(&observation.screenshot, boxes, scroll_x, scroll_y);
     for screen in &mut observation.survey {
         screen.screenshot = painted(&screen.screenshot, boxes, scroll_x, screen.scroll_y);
+    }
+    for shot in &mut observation.zone_shots {
+        shot.screenshot = painted(&shot.screenshot, boxes, scroll_x, shot.scroll_y);
     }
 }
 

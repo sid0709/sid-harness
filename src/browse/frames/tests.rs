@@ -46,6 +46,8 @@ struct Embedding {
     chosen: Value,
     /// Whether the page's map holds the element of a frame of another site at all.
     embeds: bool,
+    /// Whether a field of the page itself has the keyboard.
+    own_field: bool,
 }
 
 impl Embedding {
@@ -69,6 +71,7 @@ impl Embedding {
             focus_id: 2,
             chosen: Value::Null,
             embeds: true,
+            own_field: false,
         };
         (page, asked)
     }
@@ -134,6 +137,7 @@ impl Page for Embedding {
             "input" if args["type"] == "dropdown" => json!({"dropdown": self.dropdown == "page"}),
             "fill" => self.filled("page", &args),
             "choose" => self.chosen.clone(),
+            "private" if !self.own_field => Value::Null,
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
             "rest" => {
                 std::thread::sleep(self.page_rest.1);

@@ -30,6 +30,24 @@ fn an_option_is_chosen_in_the_frame_whose_document_has_the_focus() {
     assert_eq!(chosen_in(false), "B");
 }
 
+/// What is typed into a field is told where the field is; and every document on the map keeps its password boxes in mind.
+#[test]
+fn a_private_detail_is_told_to_the_document_that_has_the_keyboard() {
+    let (page, asked) = Embedding::new();
+    let (framed, _) = seen(page, &asked);
+    assert_eq!(framed.script(PageId::Run, "private", Value::Null).unwrap(), true);
+    assert_eq!(asked.lock().unwrap().last().unwrap(), "F1 private null");
+    asked.lock().unwrap().clear();
+    framed.script(PageId::Run, "mind_passwords", Value::Null).unwrap();
+    assert_eq!(*asked.lock().unwrap(), ["F1 mind_passwords null", "page mind_passwords null"]);
+    // The page's own field: no frame is asked.
+    let (mut page, asked) = Embedding::new();
+    page.own_field = true;
+    let (framed, _) = seen(page, &asked);
+    assert_eq!(framed.script(PageId::Run, "private", json!({"words": "none"})).unwrap(), true);
+    assert_eq!(*asked.lock().unwrap(), [r#"page private {"words":"none"}"#]);
+}
+
 /// The page's own dropdown is chosen in without a look at any frame.
 #[test]
 fn an_option_of_the_pages_own_dropdown_is_chosen_there() {

@@ -305,6 +305,11 @@ impl RunBrowser for Tab {
         Tab::keep_secret(self, key, value);
     }
 
+    fn mind_passwords(&self) {
+        // A page that is on its way to another has none to keep.
+        let _ = self.page.script(PageId::Run, "mind_passwords", Value::Null);
+    }
+
     fn focus_survey(&mut self, focus: Vec<f64>) {
         self.look.focus_survey(focus);
     }

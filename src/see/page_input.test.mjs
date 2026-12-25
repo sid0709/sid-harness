@@ -72,6 +72,9 @@ class Field {
     getAttribute() {
         return null;
     }
+    getRootNode() {
+        return {};
+    }
     dispatchEvent(event) {
         this.seen.push(event.type);
         return true;

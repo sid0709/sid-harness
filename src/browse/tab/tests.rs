@@ -131,6 +131,10 @@ impl Page for Scripted {
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
             "measure" => json!({"url": url, "viewport": viewport(), "revision": 0, "editable": true}),
+            "private" => {
+                self.note(format!("private {args}"));
+                json!(true)
+            }
             "choose" => {
                 self.note(format!("script choose {args}"));
                 args
@@ -472,3 +476,4 @@ mod dropdown;
 mod fill;
 mod form;
 mod keep;
+mod private;

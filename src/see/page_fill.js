@@ -12,7 +12,7 @@
 // its end with its result as `done`, to be read back, and each of the others with its last result as `more`. With `back` and no
 // entries, the field that was left last gets the keyboard again.
 (args, kit) => {
-    const {active, tag, role, label, box, clean, editable, refs, setValue, press, enter, leave, choose, stands, isGroup, inGroup, shownFor} = kit;
+    const {active, tag, role, label, box, clean, editable, refs, setValue, press, enter, leave, choose, stands, isGroup, inGroup, shownFor, veil} = kit;
     const {entries = [], most = 1500, patience = 2200, back} = args;
     if (back) return Promise.resolve(!active() && !!globalThis.sidLast?.isConnected && enter(globalThis.sidLast));
     const now = () => performance.now();
@@ -174,9 +174,11 @@
         await wait(0);
         if (has(el, text)) return {holds: true};
         const value = read(el), short = PHONE.test(text) && digits(value).length > 6 && digits(text).endsWith(digits(value));
+        // What a private detail left there is told to nobody.
+        const told = most => veil.password(el) || veil.hides(el) ? "[private]" : value.slice(0, most);
         // More than was given, or a number without its country: whether that is right is for whoever gave it to see.
-        if (short || core(text) && core(value).includes(core(text))) return {holds: true, shows: value.slice(0, 200)};
-        return {why: value ? `it shows ${JSON.stringify(value.slice(0, 80))} instead` : text ? "it stayed empty" : "it was not emptied"};
+        if (short || core(text) && core(value).includes(core(text))) return {holds: true, shows: told(200)};
+        return {why: value ? `it shows ${JSON.stringify(told(80))} instead` : text ? "it stayed empty" : "it was not emptied"};
     };
 
     // A box is brought to its state, not flipped: a click on one that is there already would leave it the other way.
@@ -231,6 +233,7 @@
         // What a control named by its words alone turned out to be says how it takes its value.
         if (entry.kind === "type" && !lists(el) || editable(el) && searches(el)) {
             const result = await typed(el, entry.text, anew);
+            if (result.holds) veil.own(el, result.shows === undefined ? read(el) : entry.text);
             return result.holds && el.type === "date" && entry.text && dayless(entry.text) ? {...result, shows: read(el)} : result;
         }
         if (isGroup(el)) {
@@ -244,7 +247,7 @@
         if (!el) return false;
         if (entry.kind === "set") return state(el) === entry.on;
         if (result.picked !== undefined) return isGroup(el) ? state(inGroup(el, result.picked).box || el) !== false : stands(el, result);
-        if (result.shows !== undefined) return read(el).slice(0, 200) === result.shows;
+        if (result.shows !== undefined) return result.shows === "[private]" || read(el).slice(0, 200) === result.shows;
         return has(el, tag(el) === "input" && DATES[el.type] ? dated(el, entry.text) : entry.text);
     };
     // What the page says against what a control now holds, in the words it ties to it.

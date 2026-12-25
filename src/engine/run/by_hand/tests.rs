@@ -1,5 +1,5 @@
 use super::*;
-use crate::page::PageMap;
+use crate::page::{PageMap, PageNode};
 
 const FORM: &str = "https://site.example/enter";
 const INSIDE: &str = "https://site.example/start";

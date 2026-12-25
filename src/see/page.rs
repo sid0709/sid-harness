@@ -22,11 +22,11 @@
 /// the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
 /// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
-/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js` and where a control is pressed of
-/// `page_press.js` it calls, put together here as
+/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js`, where a control is pressed of
+/// `page_press.js` and what no model reads of a page of `page_private.js` it calls, put together here as
 /// `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press, privacy) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -46,6 +46,8 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_rest.js"),
     ", ",
     include_str!("page_press.js"),
+    ", ",
+    include_str!("page_private.js"),
     ")"
 );
 
@@ -103,6 +105,11 @@ const CONTROL_ROLES: &[&str] = &[
     "link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "switch", "slider", "spinbutton", "listbox", "treeitem", "menubutton",
     "disclosure", "clickable", "frame", SEEN,
 ];
+
+/// The input types one types no words into.
+pub const NOT_TYPED: &[&str] = &["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color", "hidden"];
+/// The roles of what one types words into, for a field that is no input.
+const WORD_ROLES: &[&str] = &["textbox", "searchbox", "spinbutton"];
 
 /// The role of a line of words the browser read off the picture of the screen where the map has no node for them:
 /// the rows of a list the page draws over itself, words drawn in an image. It is numbered like a control and a click
@@ -184,10 +191,11 @@ pub struct PageNode {
     /// person's own hand goes by (`run/by_hand.rs`). Never shown to the model.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
-    /// A field that shows something private in letters: a password box the page shows open, or one the run typed a detail of the person's
-    /// into. What it holds is told to no model, and it is painted over in the pictures (`person/secrets.rs`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub veiled: bool,
+    /// Whether a field shows something private in letters: a password box the page shows open, or one the run typed a detail of the
+    /// person's into. What it holds is told to no model, and it is painted over in the pictures (`person/secrets/fields.rs`). False for one
+    /// that held such a detail and does not any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub veiled: Option<bool>,
 }
 
 /// Where a part of the page that scrolls on its own stands, in CSS pixels: the top of what shows, how much shows, and
@@ -270,6 +278,11 @@ impl PageNode {
 
     pub fn is_text(&self) -> bool {
         self.role == "text"
+    }
+
+    /// Whether one types words into it.
+    pub fn takes_words(&self) -> bool {
+        if self.kind.is_empty() { WORD_ROLES.contains(&self.role.as_str()) } else { !NOT_TYPED.contains(&self.kind.as_str()) }
     }
 
     /// Whether the node is a line of words read off the screen, which the map has no node for (`SEEN`).

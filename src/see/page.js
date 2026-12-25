@@ -36,7 +36,7 @@
             || el.getAttribute("title") || (tag(el) === "input" && el.type === "submit" ? "Submit" : ""));
     };
     const value = el => {
-        if (tag(el) === "input" && ["password", "hidden"].includes(el.type)) return "";
+        if (tag(el) === "input" && el.type === "hidden" || veil.password(el)) return "";
         if (tag(el) === "input" && el.type === "file") return clean(Array.from(el.files || [], file => file.name).join(", "));
         if (tag(el) === "select") return clean(Array.from(el.selectedOptions, option => option.text).join(", "));
         if (el.isContentEditable) return clean(el.innerText);
@@ -65,6 +65,8 @@
         }
         return el && !["html", "body"].includes(tag(el)) ? el : null;
     };
+    // What no model reads of the page: its password boxes, and the fields of the person's private details (`page_private.js`).
+    const veil = privacy({tag, label, active});
     // What shows of a box or a file input: itself, or its label where the page hides it to draw one of its own. Nothing for the rest.
     const shownFor = el => tag(el) === "input" && ["checkbox", "radio", "file"].includes(el.type) && [el, ...el.labels || []].find(node => {
         const b = box(node);
@@ -75,8 +77,7 @@
         || tag(el) === "input" && !el.readOnly && !el.disabled
             && !["password", "hidden", "file", "checkbox", "radio", "button", "submit", "reset",
                 "image", "color", "range"].includes(el.type));
-    const secretField = el => !!el && tag(el) === "input" && el.type === "password"
-        && !el.readOnly && !el.disabled;
+    const secretField = el => !!el && veil.password(el) && !el.readOnly && !el.disabled;
     const measure = () => ({
         url: location.href, title: document.title, screenshot: "", revision: globalThis.sidLayoutRevision || 0,
         viewport: {
@@ -103,15 +104,17 @@
     });
 
     if (operation === "measure") return measure();
+    if (operation === "mind_passwords") return veil.mindAll();
+    if (operation === "private") return veil.typed(args);
     const pressing = press({role, label, box, linkDestination});
     // Input with no real input, by script events (`page_input.js`, which the harness puts beside this function, as the others).
     if (operation === "input") return input(args, {active, tag, role, label, editable, secretField, ...events(active)});
     if (operation === "fill") {
-        const kit = {active, tag, role, label, box, clean, editable, shownFor, refs: globalThis.sidNodes || [], ...events(active)};
+        const kit = {active, tag, role, label, box, clean, editable, shownFor, veil, refs: globalThis.sidNodes || [], ...events(active)};
         return fillIn(args, {...kit, ...chooseIn(kit)});
     }
     if (operation === "rest") return resting().rest(args);
-    if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active, standsIn: pressing.standsIn});
+    if (operation.startsWith("eval_")) return evalPage(operation, args, {tag, role, label, value, box, clean, active, veil, standsIn: pressing.standsIn});
     if (operation === "cursor") {
         clearTimeout(globalThis.sidCursorTimer);
         let cursor = globalThis.sidCursor;
@@ -235,6 +238,7 @@
             }
         }
         const plainText = [text, ...table.map(row => row.join("\t"))].filter(Boolean).join("\n");
+        veil.own(editor, plainText);
         const clipboard = new DataTransfer();
         clipboard.setData("text/plain", plainText);
         if (!plain && !replace && html) clipboard.setData("text/html", html);
@@ -290,6 +294,7 @@
         const node = refs[id];
         if (!node?.isConnected) return null;
         if (operation === "read") {
+            if (node.nodeType === Node.ELEMENT_NODE && veil.hides(node)) return "[private]";
             const text = clean(node.innerText ?? node.textContent, 262144);
             const href = node.nodeType === Node.ELEMENT_NODE ? linkDestination(node) : "";
             return href ? {text, href} : text;
@@ -353,6 +358,7 @@
     }
     const {watch} = resting();
     watch(document);
+    veil.mind(document);
     const focused = active();
     const result = measure();
     const nodes = [];
@@ -403,7 +409,7 @@
             for (const state of ["checked", "selected", "pressed", "expanded", "invalid", "readonly"]) {
                 if (el[state] === true || el.getAttribute("aria-" + state) === "true") states.push(state);
             }
-            const kind = tag(el) === "input" ? el.type : "";
+            const kind = veil.password(el) ? "password" : tag(el) === "input" ? el.type : "";
             const fieldValue = value(el);
             add(el, name, semantic, b, depth, frame, {
                 states, value: fieldValue, kind,
@@ -411,6 +417,7 @@
                 href: tag(el) === "a" && /^https?:/.test(el.href) ? el.href : "",
                 ...(pane ? {scroll: {top: el.scrollTop, view: el.clientHeight, height: el.scrollHeight, label: clean(el.getAttribute("aria-label"))}} : {}),
                 ...frames("sealed", el, {tag}),
+                ...veil.marks(el),
             });
             if (states.includes("required") && !states.includes("disabled") && name) {
                 const manual = kind === "password" || kind === "file";
@@ -428,9 +435,9 @@
         }
         if (tag(el) === "iframe") {
             const body = el.contentDocument?.body;
-            if (body) watch(el.contentDocument), walk(body, depth + 1, ++frameCount);
+            if (body) watch(el.contentDocument), veil.mind(el.contentDocument), walk(body, depth + 1, ++frameCount);
         }
-        if (el.shadowRoot) watch(el.shadowRoot);
+        if (el.shadowRoot) watch(el.shadowRoot), veil.mind(el.shadowRoot);
         const children = tag(el) === "select" ? [] : el.shadowRoot?.childNodes || (tag(el) === "slot" && el.assignedNodes().length
             ? el.assignedNodes() : el.childNodes);
         const labeled = semantic && !["pane", "region", "group", "form", "main", "navigation"].includes(semantic);
@@ -443,7 +450,8 @@
     }
     if (focused) {
         const b = box(focused);
-        result.focus = {tag: tag(focused), type: focused.type || "", label: label(focused), value: value(focused),
+        result.focus = {tag: tag(focused), type: veil.password(focused) ? "password" : focused.type || "", label: label(focused), value: value(focused),
+            ...(veil.hides(focused) ? {veiled: true} : {}),
             ...(typeof focused.checked === "boolean" ? {checked: focused.checked} : {}),
             options: Array.from(focused.options || [], item => clean(item.label)).slice(0, 60),
             required: !!focused.required, multiple: !!focused.multiple,

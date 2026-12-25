@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::observe::Focus;
-use crate::page::PageNode;
+use crate::page::NOT_TYPED;
 
 /// How long a page must stay as it is once it left the form (`still`), and how long when it gave the keyboard to an empty field (`typing`):
 /// the person may be fetching a code for it.
@@ -22,11 +22,6 @@ struct Patience {
 const PATIENCE: Patience = Patience { still: Duration::from_secs(5), typing: Duration::from_secs(30) };
 /// The patience of a whole run: none in the tests, whose pages stand still at once.
 const RUNS: Patience = if cfg!(test) { Patience { still: Duration::ZERO, typing: Duration::ZERO } } else { PATIENCE };
-
-/// The input types one does not type words into.
-const NOT_TYPED: &[&str] = &["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color", "hidden"];
-/// The roles of what one types words into, for a field the page draws itself.
-const TYPED: &[&str] = &["textbox", "searchbox", "spinbutton"];
 
 /// What such a wait goes by: what the page had when it was handed over (none until a page the wait opened itself is there), whether a field
 /// for something private has stood on it since, and what it has shown since it left that form, with when it first did.
@@ -93,7 +88,7 @@ impl Shown {
         let nodes = obs.page.as_ref().map(|page| page.nodes.as_slice()).unwrap_or_default();
         Self {
             url: observe::without_fragment(&obs.url).to_string(),
-            fields: nodes.iter().filter(|node| is_field(node)).map(|node| Field { id: node.id, role: node.role.clone(), name: node.name.clone() }).collect(),
+            fields: nodes.iter().filter(|node| node.takes_words()).map(|node| Field { id: node.id, role: node.role.clone(), name: node.name.clone() }).collect(),
             controls: nodes.iter().filter(|node| node.is_control()).map(|node| (node.role.clone(), node.name.clone())).collect(),
         }
     }
@@ -127,10 +122,6 @@ impl Shown {
 /// Whether a field for something private is on the page, as the page itself marks it (`page_private.js`).
 fn asks_private(obs: &Observation) -> bool {
     obs.page.as_ref().is_some_and(|page| page.nodes.iter().any(|node| node.secret))
-}
-
-fn is_field(node: &PageNode) -> bool {
-    if node.kind.is_empty() { TYPED.contains(&node.role.as_str()) } else { !NOT_TYPED.contains(&node.kind.as_str()) }
 }
 
 /// Whether the keyboard is in a field of one line, which is where a sign-in or a code is typed. A document's editor is none.
