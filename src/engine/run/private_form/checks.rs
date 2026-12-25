@@ -22,9 +22,9 @@ pub(crate) fn other_site(url: &str, than: &str) -> String {
     if url.is_empty() || site(url) == site(than) { String::new() } else { url.to_owned() }
 }
 
-/// Whether what is typed into the form can be read by nobody on its way: its own document, and the page around it.
+/// Whether what is typed into the form can be read by nobody on its way: its own document, the page around it, and where it sends.
 pub(crate) fn safe(form: &PageForm) -> bool {
-    safe_page(&form.url) && (form.page.is_empty() || safe_page(&form.page))
+    safe_page(&form.url) && [&form.page, &form.sends_to].into_iter().all(|url| url.is_empty() || safe_page(url))
 }
 
 /// The form on the page as it is now, with its fields found again: the same address and the same fields, whatever the page has done to them

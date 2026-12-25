@@ -60,7 +60,7 @@ fn the_form_that_html_marks_is_the_one_and_no_model_is_asked() {
     assert_eq!((made.page.as_ref().unwrap().id, names(&made)), (1, vec!["E-mail", "Password"]));
     let fields: Vec<_> = made.slots.iter().map(|slot| (slot.on_page, slot.field.private, slot.field.required, slot.field.shown)).collect();
     assert_eq!(fields, [(Some(11), false, true, false), (Some(12), true, true, false)], "a user name is read as it is typed; a password is not");
-    assert!(made.for_hand() && made.questions().is_empty());
+    assert!(made.questions().is_empty());
     // A code that is asked for goes into the code's field, though a sign-in stands beside it.
     let code = form(4, vec![FormField { boxes: 6, ..field(41, FieldKind::Code, "Code") }], "Verify");
     let made = agent.form_for_hand(&id, &hands_over(StopReason::VerificationCode), &[sign_in(), code]).unwrap();
@@ -92,7 +92,7 @@ fn a_question_s_field_is_picked_by_its_name_and_never_by_what_a_field_holds() {
     page.fields[0].holds = 8;
     let made = agent.form_for_questions(&id, PAGE, &[asks("q4", "What is your licence number?", "Licence number")], &[sign_in(), page]).unwrap();
     assert_eq!((names(&made), made.slots[0].on_page, made.questions()), (vec!["Licence number"], Some(32), vec!["q4".to_owned()]));
-    assert!(made.slots[0].field.private && !made.for_hand());
+    assert!(made.slots[0].field.private);
     let asked = asked.lock().unwrap();
     let options = &asked[0].questions["q1"].options;
     assert!(asked[0].questions["q1"].kind == QuestionKind::Choice && options.values().all(|option| !option.contains("Full name")), "a field that holds something is none of them: {options:?}");
@@ -156,6 +156,8 @@ fn a_site_is_told_by_its_address_alone() {
     assert_eq!(other_site("https://collect.example/in", "https://shop.example/"), "https://collect.example/in");
     assert!(safe(&sign_in()) && !safe(&PageForm { url: "http://permits.example/".into(), ..sign_in() }));
     assert!(!safe(&PageForm { page: "http://permits.example/".into(), ..sign_in() }), "the page around it could be changed on its way");
+    assert!(!safe(&PageForm { sends_to: "http://permits.example/in".into(), ..sign_in() }), "it is sent in the open");
+    assert!(safe(&PageForm { sends_to: "https://collect.example/in".into(), ..sign_in() }), "the person is told where it goes");
 }
 
 #[test]
