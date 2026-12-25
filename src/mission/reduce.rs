@@ -55,7 +55,7 @@ impl MissionSnapshot {
             Change::Picked { round, picks } => self.picked(round, picks),
             Change::Reopened { round, why } => self.reopen(round, *why),
             Change::Reached { reached } => self.reached = Some(*reached),
-            Change::Form { form } => self.form.clone_from(form),
+            Change::Form { form } => self.form_told(form),
             Change::Handoff { message } => {
                 self.run = RunState::Handoff { message: message.clone() };
                 if !message.is_empty() {

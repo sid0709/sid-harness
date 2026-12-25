@@ -35,6 +35,11 @@ pub struct SecureForm {
     pub state: FormState,
     /// How often the page showed the same form again after it was sent.
     pub again: u32,
+    /// The number of the form that was sent right before this one, when this is the next step of the same thing (a name on one page, its
+    /// password on the next): what was typed there belongs with what is typed here. Zero else.
+    pub follows: u32,
+    /// It stands in the place of one whose page changed before anything was typed into it. The person is told so, and types it anew.
+    pub after_change: bool,
 }
 
 impl SecureForm {
@@ -82,7 +87,10 @@ pub enum FormState {
     Changed,
     /// The person fills the page in by hand, and no model looks on.
     ByHand,
-    /// It is over: what was typed was used and the form is gone from the page.
+    /// What was typed is given, and the run goes on with it: it stands in the page, or the run types it by its key where the page asks for
+    /// it. The page has not taken it yet.
+    Filled,
+    /// It is over: what was typed was used and the form is gone from the page. Only now may a view keep it for the person.
     Done,
 }
 
@@ -90,6 +98,16 @@ impl FormState {
     /// Whether the person can fill it in now.
     pub fn takes_words(self) -> bool {
         matches!(self, Self::Open | Self::NotTaken)
+    }
+
+    /// Whether the run still waits for the person with it: they can leave it, or do it on the page.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Open | Self::NotTaken | Self::Changed | Self::ByHand)
+    }
+
+    /// Whether what it asked for is given: by the form, or by their hand on the page.
+    pub fn is_given(self) -> bool {
+        matches!(self, Self::ByHand | Self::Filled | Self::Done)
     }
 }
 

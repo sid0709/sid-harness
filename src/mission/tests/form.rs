@@ -2,7 +2,8 @@
 
 use super::Script;
 use crate::forms::FieldKind;
-use crate::mission::{AskId, Change, FormId, FormState, SecureField, SecureForm, Told};
+use crate::mission::{AskId, AskState, Change, Effects, FormId, FormReply, FormState, MissionHost, Refusal, RunCommand, SecureField, SecureForm, Told, fill_in};
+use crate::run::Question;
 
 fn form() -> SecureForm {
     SecureForm {
@@ -28,6 +29,86 @@ fn a_run_s_form_stands_as_it_was_last_told_and_goes_with_its_run() {
     assert_eq!(script.mission.form.as_ref().map(|form| form.state), Some(FormState::Filling));
     script.change(Change::Stopped { message: "Stopped.".into() });
     assert_eq!(script.mission.form, None);
+}
+
+/// The mission of a run with `form` open for its questions `q1` and `q2`.
+fn asked(form: SecureForm) -> Script {
+    let mut script = Script::new();
+    script.begun("Renew the permit");
+    for id in ["q1", "q2"] {
+        script.change(Change::Asked { question: Question { id: id.into(), text: "Your licence number?".into(), about: "Licence number".into(), private: true, ..Question::default() } });
+    }
+    script.change(Told::Form(Some(form)).change(1));
+    script
+}
+
+fn both() -> SecureForm {
+    SecureForm { asks: ["q1", "q2"].map(|id| AskId { leg: 0, id: id.into() }).to_vec(), ..form() }
+}
+
+fn states(script: &Script) -> Vec<AskState> {
+    script.mission.asks.iter().map(|ask| ask.state.clone()).collect()
+}
+
+const ID: FormId = FormId { leg: 1, number: 1 };
+
+#[test]
+fn what_is_typed_goes_to_the_run_and_nowhere_else() {
+    let mut script = asked(both());
+    let words = || FormReply::Fill { values: vec![("7".into(), "ZX-4471".into())] };
+    let effects = fill_in(&script.mission, ID, words());
+    assert_eq!(effects.commands, [RunCommand::Form { id: ID, reply: words() }]);
+    assert!(!format!("{effects:?}").contains("4471"), "{effects:?}");
+    for change in effects.changes {
+        script.change(change);
+    }
+    assert_eq!(script.mission.form.as_ref().unwrap().state, FormState::Filling);
+    let twice = fill_in(&script.mission, ID, words());
+    assert_eq!((twice.refused, twice.commands), (Some(Refusal::NotOpen), vec![]), "it is sent once");
+    assert_eq!(states(&script), [AskState::Open, AskState::Open], "the page may ask for it again");
+    // One was left empty: it is told without it, and then as given.
+    script.change(Told::Form(Some(SecureForm { state: FormState::Done, ..form() })).change(1));
+    assert_eq!(states(&script), [AskState::Answered { card: "Filled in by you.".into() }, AskState::Skipped]);
+    let kept = serde_json::to_string(&script.mission).unwrap();
+    assert!(!kept.contains("4471") && script.mission.lines.iter().all(|line| !format!("{line:?}").contains("Filled in")), "no word of it stands in the chat: {kept}");
+}
+
+#[test]
+fn a_form_is_left_or_done_by_hand_and_only_the_one_shown() {
+    let script = asked(both());
+    let skipped = fill_in(&script.mission, ID, FormReply::Skip);
+    let asks = ["q1", "q2"].map(|id| Change::Skipped { ask: AskId { leg: 1, id: id.into() } });
+    assert_eq!(skipped.changes, [asks.to_vec(), vec![Change::Form { form: None }]].concat());
+    assert_eq!(skipped.commands, [RunCommand::Form { id: ID, reply: FormReply::Skip }]);
+    let mut by_hand = asked(both());
+    for change in fill_in(&by_hand.mission, ID, FormReply::ByHand).changes {
+        by_hand.change(change);
+    }
+    assert_eq!(by_hand.mission.form.as_ref().unwrap().state, FormState::ByHand);
+    assert!(states(&by_hand).iter().all(|state| matches!(state, AskState::Answered { .. })));
+    let refused = |script: &Script, id, reply| fill_in(&script.mission, id, reply) == Effects { refused: Some(Refusal::NotOpen), ..Effects::default() };
+    assert!(refused(&by_hand, ID, FormReply::ByHand) && !refused(&by_hand, ID, FormReply::Skip), "they may still leave it");
+    let fill = || FormReply::Fill { values: vec![("7".into(), "x".into())] };
+    assert!(refused(&script, FormId { leg: 1, number: 2 }, fill()) && refused(&script, FormId { leg: 2, number: 1 }, FormReply::Skip));
+    assert_eq!(fill_in(&script.mission, ID, FormReply::Fill { values: vec![("7".into(), "".into())] }), Effects::default(), "nothing was typed");
+    for state in [FormState::Filling, FormState::Sent, FormState::Filled, FormState::Done] {
+        let script = asked(SecureForm { state, ..both() });
+        for reply in [fill(), FormReply::Skip, FormReply::ByHand] {
+            assert!(refused(&script, ID, reply), "{state:?}");
+        }
+    }
+}
+
+#[test]
+fn a_host_records_what_became_of_the_form() {
+    let mut host = MissionHost::new(None);
+    let id = host.open();
+    host.record(&id, Change::Begun { goal: "Renew the permit".into() });
+    host.record(&id, Told::Form(Some(form())).change(1));
+    let effects = host.fill_in(&id, ID, FormReply::Fill { values: vec![("7".into(), "ZX-4471".into())] }).unwrap();
+    assert_eq!(effects.commands.len(), 1);
+    assert_eq!(host.snapshot(&id).unwrap().form.as_ref().unwrap().state, FormState::Filling);
+    assert_eq!(host.fill_in("m-0", ID, FormReply::Skip), None);
 }
 
 /// A mission kept before there was a form reads as one without, and one without is written as it was then.

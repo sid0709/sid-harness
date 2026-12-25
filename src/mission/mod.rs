@@ -7,6 +7,7 @@
 pub mod agenda;
 pub mod board;
 mod crew;
+mod form;
 mod guard;
 mod host;
 mod intend;
@@ -27,6 +28,7 @@ mod unkept;
 mod tests;
 
 pub use crew::{Crew, Piece, PieceId, PieceState};
+pub use form::fill_in;
 pub use guard::guarded;
 pub use host::{MissionHost, MissionListener};
 pub use keeper::Keeper;

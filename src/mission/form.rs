@@ -1,0 +1,51 @@
+//! The run's secure form in a mission: what comes of what the person does with it, and what its questions come to. What they type is no
+//! `Intent`: an intent can be saved and sent on, and their words cannot (`Sealed`).
+
+use super::protocol::{AskState, Change, FormId, FormReply, FormState, MissionSnapshot, RunCommand, SecureForm};
+use super::{Effects, Refusal};
+
+/// What a question's card says once the person gave its answer through the form or on the page.
+const FILLED_IN: &str = "Filled in by you.";
+
+/// What the person did with the form `id` comes to for `mission` as it is now. The run is told it in the command, and a view that sends one
+/// lets go of its own copy of the words. Refused (`NotOpen`) for a form that is not the one shown, or does not take this now.
+pub fn fill_in(mission: &MissionSnapshot, id: FormId, reply: FormReply) -> Effects {
+    let Some(form) = mission.form.as_ref().filter(|form| form.id == id && mission.run.is_running() && fits(form.state, &reply)) else {
+        return Effects { refused: Some(Refusal::NotOpen), ..Effects::default() };
+    };
+    let turned = |state| Change::Form { form: Some(SecureForm { state, ..form.clone() }) };
+    let changes = match &reply {
+        FormReply::Fill { values } if values.iter().all(|(_, words)| words.is_empty()) => return Effects::default(),
+        FormReply::Fill { .. } => vec![turned(FormState::Filling)],
+        FormReply::ByHand => vec![turned(FormState::ByHand)],
+        FormReply::Skip => form.asks.iter().map(|ask| Change::Skipped { ask: ask.clone() }).chain([Change::Form { form: None }]).collect(),
+    };
+    Effects { changes, commands: vec![RunCommand::Form { id, reply }], ..Effects::default() }
+}
+
+fn fits(state: FormState, reply: &FormReply) -> bool {
+    match reply {
+        FormReply::Fill { .. } => state.takes_words(),
+        FormReply::Skip => state.is_open(),
+        FormReply::ByHand => state.is_open() && state != FormState::ByHand,
+    }
+}
+
+impl MissionSnapshot {
+    /// The form as the run told it. A question it answers is closed when its answer is given, with no word of it in the chat; one that is no
+    /// longer in the same form was left empty.
+    pub(super) fn form_told(&mut self, form: &Option<SecureForm>) {
+        if let Some(form) = form {
+            let left = self.form.iter().filter(|old| old.id == form.id).flat_map(|old| &old.asks).filter(|ask| !form.asks.contains(ask));
+            let left: Vec<_> = left.cloned().collect();
+            for ask in self.asks.iter_mut().filter(|ask| ask.state == AskState::Open) {
+                if left.contains(&ask.id) {
+                    ask.state = AskState::Skipped;
+                } else if form.state.is_given() && form.asks.contains(&ask.id) {
+                    ask.state = AskState::Answered { card: FILLED_IN.to_owned() };
+                }
+            }
+        }
+        self.form.clone_from(form);
+    }
+}
