@@ -56,6 +56,11 @@ impl Tab {
             .secrets
             .get(key)
             .ok_or_else(|| "The private detail is not at hand.".to_owned())?;
+        self.type_kept(value, state)
+    }
+
+    /// Types words of a private detail, or a part of them, into the field that has the focus.
+    pub(super) fn type_kept(&self, value: String, state: &Value) -> Result<(), String> {
         takes_text(&value, true, state)?;
         // The page script is told before: what is typed may move the keyboard on to the next field.
         let _ = self.page.script(PageId::Run, "private", Value::Null);

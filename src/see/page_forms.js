@@ -303,7 +303,7 @@
             return {entered: active() === el, length: held().length};
         }
         const words = held();
-        return {length: words.length, core: words.replace(BETWEEN, "").length, full: els.every(el => el.maxLength > 0 && el.value.length >= el.maxLength)};
+        return {length: words.length, core: words.replace(BETWEEN, "").length, open: els.some(typable), full: els.every(el => el.maxLength > 0 && el.value.length >= el.maxLength)};
     };
     return {list, field};
 }

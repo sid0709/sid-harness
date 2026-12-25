@@ -9,6 +9,7 @@ mod downloads;
 mod dropdown;
 mod handed;
 mod keep;
+mod private_form;
 mod research;
 mod session;
 #[cfg(test)]
@@ -22,6 +23,7 @@ use super::{Input, Look, MouseButton, MouseEvent, Pace, Page, PageId};
 use crate::{
     action::{Action, Kind},
     conduct::RunBrowser,
+    forms::{After, Filling, FormFill, PageForm},
     handed::RunVault,
     mission::{Teller, Told},
     observe::ReadPage,
@@ -83,6 +85,8 @@ pub struct Tab {
     holding: bool,
     /// The run has filled in a form and left its last field: a key that comes next is for that field (`act/fill.rs`).
     filled: bool,
+    /// The last form the person's private details were typed into (`private_form.rs`).
+    sent: Option<private_form::Sent>,
     /// The person chose Read only: actions that would change a page are not run.
     read_only: bool,
     /// A scheduled task's run is held to a gate: what it may do alone, and what waits for the owner.
@@ -117,6 +121,7 @@ impl Tab {
             shown_private: Vec::new(),
             holding: false,
             filled: false,
+            sent: None,
             read_only: false,
             judge: None,
             previews: None,
@@ -308,6 +313,18 @@ impl RunBrowser for Tab {
     fn mind_passwords(&self) {
         // A page that is on its way to another has none to keep.
         let _ = self.page.script(PageId::Run, "mind_passwords", Value::Null);
+    }
+
+    fn forms(&mut self) -> Result<Vec<PageForm>, String> {
+        Tab::forms(self)
+    }
+
+    fn fill_form(&mut self, fill: &FormFill) -> Result<Filling, String> {
+        Tab::fill_form(self, fill)
+    }
+
+    fn after_form(&mut self, sent: &PageForm, limit: Duration) -> Result<After, String> {
+        Tab::after_form(self, sent, limit)
     }
 
     fn focus_survey(&mut self, focus: Vec<f64>) {

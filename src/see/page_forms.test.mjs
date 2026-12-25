@@ -220,12 +220,12 @@ test('a field is given the keyboard, emptied, counted and left', () => {
     assert.deepEqual(act(user.id, 'enter'), {entered: true, length: 0});
     assert.deepEqual([tab.active().id, heard], ['user', ['']], 'the page hears that it is empty');
     tab.type('kim');
-    assert.deepEqual(act(user.id, 'length'), {length: 3, core: 3, full: false});
+    assert.deepEqual(act(user.id, 'length'), {length: 3, core: 3, open: true, full: false});
     assert.deepEqual(act(word.id, 'enter'), {entered: true, length: 0});
     assert.equal(tab.run('measure').focusId, word.id, 'its number is the one of the page map');
     assert.equal(tab.run('measure').secretField, true);
     tab.type('a-long word');
-    assert.deepEqual(act(word.id, 'length'), {length: 8, core: 6, full: true});
+    assert.deepEqual(act(word.id, 'length'), {length: 8, core: 6, open: true, full: true});
     assert.equal(act(button.id, 'able'), false);
     delete tab.get('go').attributes.disabled;
     assert.equal(act(button.id, 'able'), true);
@@ -233,6 +233,10 @@ test('a field is given the keyboard, emptied, counted and left', () => {
     assert.equal(tab.active(), null);
     assert.equal(act(word.id, 'empty').length, 0);
     assert.equal(act(user.id, 'length').length, 3, 'the other stays as it is');
+    // One that a page takes no more words in while it looks at what it has.
+    tab.get('user').attributes.disabled = '';
+    assert.deepEqual([act(user.id, 'length').open, act(user.id, 'enter').entered], [false, false]);
+    delete tab.get('user').attributes.disabled;
     // One that takes no keyboard, and one that is gone.
     tab.get('user').on.focus = el => el.blur();
     assert.equal(act(user.id, 'enter').entered, false);
@@ -249,7 +253,7 @@ test('a row of boxes is typed on from the first and counted over all', () => {
         assert.equal(tab.run('form_field', {id: row.id, act: 'enter', at}).entered, true);
         tab.type(digit);
     }
-    assert.deepEqual(tab.run('form_field', {id: row.id, act: 'length'}), {length: 4, core: 4, full: true});
+    assert.deepEqual(tab.run('form_field', {id: row.id, act: 'length'}), {length: 4, core: 4, open: true, full: true});
     assert.equal(tab.run('form_field', {id: row.id, act: 'enter', at: 4}).entered, false);
     // Given again, the whole row is emptied first.
     assert.deepEqual(tab.run('form_field', {id: row.id, act: 'enter', at: 0}), {entered: true, length: 0});

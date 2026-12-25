@@ -100,7 +100,7 @@ impl Tab {
         self.send_click(point, button, clicks, mods)
     }
 
-    fn send_click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
+    pub(super) fn send_click(&mut self, point: (f64, f64), button: &str, clicks: u8, mods: u8) -> Result<(), String> {
         self.mouse("mouseMoved", point, "none", 0, 0, mods)?;
         let held = if button == "right" { 2 } else { 1 };
         for count in 1..=clicks {
