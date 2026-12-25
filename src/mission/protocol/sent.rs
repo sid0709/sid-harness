@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AskAnswer, AskId, FormId, FormReply, OfferId};
+use super::{AskAnswer, AskId, FormId, FormReply, OfferId, RoundAct};
 use crate::sealed::Sealed;
 
 /// What a view sends a mission when the person does something. A view never decides what an answer means:
@@ -27,6 +27,8 @@ pub enum Intent {
     TakeOver,
     /// The person gives the tab back.
     GiveBack,
+    /// What the person does with a card of several questions, named by its first (`Round::id`).
+    Round { round: AskId, act: RoundAct },
     /// The person takes back a memory the writer just kept.
     Forget { memory: String },
     /// The person's yes (`keep`) or no to a suggestion, with the words they wrote in its place if they changed it.

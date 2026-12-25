@@ -140,6 +140,7 @@ fn rewrites_snapshot(change: &Change) -> bool {
             | Change::Piece { .. }
             | Change::Draft { .. }
             | Change::Form { .. }
+            | Change::Reached { .. }
     )
 }
 

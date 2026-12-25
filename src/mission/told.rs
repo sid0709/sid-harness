@@ -5,9 +5,9 @@
 
 use std::{fmt, path::PathBuf, sync::Arc};
 
-use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
+use crate::{clarify::Unclear, learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
-use super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId, SecureForm};
+use super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId, Reached, SecureForm};
 
 /// What a run tells the person while it works.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,10 @@ pub enum Told {
     Question(Question),
     /// The run has nothing else left to do, and waits for the answer to this question.
     Awaiting(String),
+    /// The run asks the person this on one card: it ends with it, or `waits` for the answer.
+    Unclear { unclear: Unclear, waits: bool },
+    /// How far the run has come.
+    Reached(Reached),
     /// The run's secure form as it stands now; none when there is none any more.
     Form(Option<SecureForm>),
     /// The wait for the person is over, and the run goes on.
@@ -60,6 +64,8 @@ impl Told {
             Self::Plan(plan) => Change::Plan { plan: plan.clone() },
             Self::Question(question) => Change::Asked { question: question.clone() },
             Self::Awaiting(id) => Change::Awaiting { ask: AskId { leg, id: id.clone() } },
+            Self::Unclear { unclear, waits } => Change::Unclear { unclear: unclear.clone(), waits: *waits },
+            Self::Reached(reached) => Change::Reached { reached: *reached },
             Self::Form(form) => Change::Form { form: form.as_ref().map(|form| form.on_leg(leg)) },
             Self::Resumed => Change::Resumed,
             Self::Paused(message) => Change::Handoff { message: message.clone() },
@@ -85,6 +91,8 @@ impl Told {
             Self::Plan(..) => "plan",
             Self::Question(..) => "question",
             Self::Awaiting(..) => "awaiting",
+            Self::Unclear { .. } => "unclear",
+            Self::Reached(..) => "reached",
             Self::Form(..) => "form",
             Self::Resumed => "resumed",
             Self::Paused(..) => "paused",

@@ -51,6 +51,10 @@ impl MissionSnapshot {
                     open.state = AskState::Skipped;
                 }
             }
+            Change::Unclear { unclear, waits } => self.ask_round(unclear, *waits, event.at_ms),
+            Change::Picked { round, picks } => self.picked(round, picks),
+            Change::Reopened { round, why } => self.reopen(round, *why),
+            Change::Reached { reached } => self.reached = Some(*reached),
             Change::Form { form } => self.form.clone_from(form),
             Change::Handoff { message } => {
                 self.run = RunState::Handoff { message: message.clone() };
@@ -118,17 +122,20 @@ impl MissionSnapshot {
         self.suggested = None;
         // A run with no plan of its own would show the stages of the run before it as its own.
         self.plan = None;
+        self.reached = None;
         self.started_at_ms = Some(at_ms);
         if self.title.is_empty() {
             self.title = title(goal);
         }
         self.lines.push(Line::Person { text: goal.to_owned() });
+        self.begin_from_round();
     }
 
     /// The person told the run something: a run that waited for them goes on.
     fn told(&mut self) {
         if self.run.is_waiting() {
             self.run = RunState::Working;
+            self.no_round_waits();
         }
     }
 
@@ -138,7 +145,7 @@ impl MissionSnapshot {
         }
     }
 
-    fn asked(&mut self, question: &Question, at_ms: u64) {
+    pub(super) fn asked(&mut self, question: &Question, at_ms: u64) {
         let id = AskId { leg: self.leg, id: question.id.clone() };
         if self.asks.iter().any(|ask| ask.id == id) {
             return;
@@ -277,7 +284,8 @@ impl MissionSnapshot {
             }
             _ => false,
         });
-        let repeated = matches!(self.lines.last(), Some(Line::Sid { text: last } | Line::Step { text: last }) if last == text);
+        let repeated = self.ended_asking()
+            || matches!(self.lines.last(), Some(Line::Sid { text: last } | Line::Step { text: last }) if last == text);
         if !into_draft && !repeated {
             self.lines.push(Line::Sid { text: text.to_owned() });
         }
@@ -285,6 +293,9 @@ impl MissionSnapshot {
             self.lines.push(Line::Sources { sources: sources.to_vec() });
         }
         self.files_under(text);
+        if !answered {
+            self.not_started();
+        }
         let how = if answered { How::Done } else { How::Failed };
         self.took(how, at_ms);
         self.ended = Some(Ending { how, text: text.to_owned() });
@@ -302,15 +313,17 @@ impl MissionSnapshot {
     }
 
     /// What every end of a run does. The run's plain questions and decisions go with it; a question for a detail
-    /// stays, since the person may still answer it and the task then goes on. No draft is left being checked.
+    /// stays, since the person may still answer it and the task then goes on, and so does a card of several, whose
+    /// answer begins the next run. No draft is left being checked.
     fn end_run(&mut self) {
         self.run = RunState::Idle;
         self.status = None;
         self.form = None;
         self.taken = false;
         let leg = self.leg;
-        let closing = self.asks.iter_mut().filter(|ask| ask.id.leg == leg && ask.state == AskState::Open && !ask.kind.is_detail());
-        for ask in closing {
+        let closing = |ask: &&Ask| ask.id.leg == leg && ask.state == AskState::Open && !ask.kind.is_detail() && !self.on_open_round(&ask.id);
+        let closing: Vec<AskId> = self.asks.iter().filter(closing).map(|ask| ask.id.clone()).collect();
+        for ask in self.asks.iter_mut().filter(|ask| closing.contains(&ask.id)) {
             ask.state = AskState::Closed;
         }
         for line in &mut self.lines {

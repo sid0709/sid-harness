@@ -8,17 +8,19 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::{Crew, MadeFile, Piece, PieceId};
-use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
+use crate::{clarify::Unclear, learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
 mod ask;
 mod form;
 mod memory;
+mod round;
 mod sent;
 mod suggested;
 
 pub use ask::*;
 pub use form::*;
 pub use memory::*;
+pub use round::*;
 pub use sent::*;
 pub use suggested::*;
 
@@ -61,6 +63,14 @@ pub enum Change {
     Answered { ask: AskId, said: String, card: String },
     /// The person will not answer a question for a detail of theirs.
     Skipped { ask: AskId },
+    /// The run asks the person this on one card: it ends with it, or `waits` for the answer.
+    Unclear { unclear: Unclear, waits: bool },
+    /// The person picked these answers on the card `round`, one for each of its questions in their order.
+    Picked { round: AskId, picks: Vec<Pick> },
+    /// The card is open once more.
+    Reopened { round: AskId, why: Again },
+    /// How far the run has come.
+    Reached { reached: Reached },
     /// The run's secure form as it stands now; none when there is none any more.
     Form { form: Option<SecureForm> },
     /// The run stopped for the person to act on the page, saying why.
@@ -146,6 +156,12 @@ pub struct MissionSnapshot {
     pub asks: Vec<Ask>,
     pub offers: Vec<Offer>,
     pub facts: Vec<Fact>,
+    /// The cards of several questions, in the order they were asked; their questions are in `asks`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<Round>,
+    /// How far the run going on has come, when it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<Reached>,
     /// The secure form of the run going on, when it asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub form: Option<SecureForm>,

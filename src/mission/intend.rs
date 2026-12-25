@@ -3,10 +3,13 @@
 //! words typed in the composer never answer a private question that has no name in the vault, since the run would
 //! read them. The person enters such a value on the page and continues.
 
+mod round;
+
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, Line, MissionSnapshot, OfferId, OfferState, RunCommand,
 };
 use super::suggested;
+use super::rounds::unpicked;
 use crate::{
     answers::{NOT_PRIVATE, NOT_PRIVATE_SECRET},
     memories::suggested::NotKept,
@@ -90,6 +93,9 @@ pub struct Effects {
     /// A platform keeps it in the person's diary (`person::diary`). An answer, a skip, a button and the words a vault
     /// makes are no order.
     pub order: Option<String>,
+    /// `begin` answers a card of the mission (`Round`): the platform says so to the chat before the run (`Chat::answer_next`), and
+    /// takes it back when no run could begin.
+    pub answers: bool,
 }
 
 /// Why an intent was not carried out. Each view says it in its own words.
@@ -132,6 +138,7 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
             ..Effects::default()
         },
         Intent::TakeOver | Intent::GiveBack => Effects::default(),
+        Intent::Round { round, act } => round::act(mission, &round, act),
         Intent::Forget { memory } => forget(mission, memory),
         Intent::Remember { suggestion, keep, text } => suggested::remember(mission, suggestion, keep, text.as_deref(), vault),
         Intent::StopSuggesting => suggested::stop_suggesting(mission, vault),
@@ -158,13 +165,14 @@ fn refuse(why: Refusal) -> Effects {
 }
 
 /// Words typed in the composer. With no run going on they begin one. Otherwise they answer the first open
-/// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them.
+/// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them. A card
+/// of several questions closes with them: they go out as they are, as the answer or as something new.
 fn typed(mission: &MissionSnapshot, text: String) -> Effects {
     if !mission.run.is_running() {
-        return Effects { begin: Some(text.clone()), order: Some(text), ..Effects::default() };
+        return Effects { changes: unpicked(mission).into_iter().collect(), begin: Some(text.clone()), order: Some(text), ..Effects::default() };
     }
     let first = mission.asks.iter().find(|ask| {
-        ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail()
+        ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail() && mission.round_of(&ask.id).is_none()
     });
     match first {
         Some(ask) if ask.kind.is_decision() => refuse(Refusal::UseDecision),
@@ -193,6 +201,7 @@ fn give_answer(mission: &MissionSnapshot, id: &AskId, answer: AskAnswer, vault: 
         return refuse(Refusal::NotOpen);
     };
     match (answer, &ask.kind) {
+        (AskAnswer::Text { text }, AskKind::Reply) if let Some(round) = mission.round_of(id) => round::answer_one(mission, round, ask, &text),
         (AskAnswer::Decision { allow, said }, kind) if kind.is_decision() => told_answer(ask, said, Some(allow)),
         (AskAnswer::Text { text }, AskKind::Reply) => told_answer(ask, text, None),
         // Words on its card would be read as those of the composer are, also when a program outside sends them.

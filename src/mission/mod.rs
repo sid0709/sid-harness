@@ -15,6 +15,7 @@ mod made;
 pub mod picture;
 mod protocol;
 mod reduce;
+mod rounds;
 pub mod runs;
 mod sources;
 mod store;
