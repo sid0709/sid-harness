@@ -7,6 +7,7 @@ use std::{
 };
 
 use crate::{
+    clarify::Unclear,
     compact,
     meter::Meter,
     route::{self, Route, Routing},
@@ -16,7 +17,7 @@ use crate::{
 
 use crate::words::phrase;
 
-use super::{Chat, Ending, Journey, RunOptions};
+use super::{Chat, Ending, Journey, RunOptions, resume};
 
 /// How long a run waits for the summary of a long conversation, when it needs it.
 pub(super) const COMPACT_WAIT: Duration = Duration::from_secs(12);
@@ -98,6 +99,18 @@ impl Outcome<'_> {
         // platform's model answer outside the run's clients.
         let steps = report.map_or(last.usage.cost, |report| report.usage.cost);
         ending.cost = ending.cost.max(steps);
+        ending.carried = carried;
+        self.chat.ended(self.run, ending);
+    }
+
+    /// The run ended asking the person what they meant, before it did anything: the next is told what they were asked, and goes on with
+    /// the task this one had understood.
+    pub(super) fn asks(&self, by: &'static str, unclear: &Unclear, page: (String, String), carried: Option<Carried>) {
+        let mut ending = self.ending(by, "need_person", unclear.words());
+        // With no route given it went to the pages, and so does the answer (`resume::answer_to`).
+        ending.route.get_or_insert_with(|| route_name(Route::Personal));
+        ending.page = page;
+        ending.stop = Some(serde_json::json!({"reason": resume::UNCLEAR}));
         ending.carried = carried;
         self.chat.ended(self.run, ending);
     }

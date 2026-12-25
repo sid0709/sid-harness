@@ -70,6 +70,15 @@ impl<'a> Inbox<'a> {
         self.commands.try_recv()
     }
 
+    /// Whether the person said something that the run's loop has not taken up yet.
+    pub(super) fn brings_something(&self) -> bool {
+        let mut held = self.held.borrow_mut();
+        if held.is_empty() && let Ok(command) = self.commands.try_recv() {
+            held.push_back(command);
+        }
+        !held.is_empty()
+    }
+
     /// Keeps `command` for the run's loop.
     pub(super) fn hold(&self, command: RunCommand) {
         self.held.borrow_mut().push_back(command);
@@ -145,6 +154,18 @@ mod tests {
         assert_eq!(inbox.recv(), Ok(message("four")));
         assert_eq!((inbox.try_recv(), inbox.recv()), (Err(TryRecvError::Disconnected), Err(RecvError)));
         assert_eq!(inbox.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
+    }
+
+    #[test]
+    fn what_is_waiting_to_be_heard_is_seen_and_stays_first() {
+        let (say, heard) = mpsc::channel();
+        let inbox = Inbox::new(&heard);
+        assert!(!inbox.brings_something());
+        say.send(message("one")).unwrap();
+        say.send(message("two")).unwrap();
+        assert!(inbox.brings_something() && inbox.brings_something());
+        assert_eq!((inbox.try_recv(), inbox.try_recv()), (Ok(message("one")), Ok(message("two"))));
+        assert!(!inbox.brings_something());
     }
 
     #[test]

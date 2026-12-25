@@ -110,17 +110,29 @@ impl Agent {
         if let (Some(question), Some(yes)) = (&open, plain) {
             return self.apply_answer(&session, question, text, Some(yes));
         }
+        self.take_in(&session, text, plain.is_some());
+        Ok(())
+    }
+
+    /// As `say`, for words that settle no leave, whatever they are: the answer picked on a card about something else than an open question.
+    pub(crate) fn say_beside(&self, id: &str, text: &str) -> Result<(), StepError> {
+        let session = self.session(id).ok_or(StepError::NoSession)?;
+        self.take_in(&session, text.trim(), false);
+        Ok(())
+    }
+
+    /// `text` for the model's next look, `plain` being whether it is a yes or a no.
+    fn take_in(&self, session: &Mutex<Session>, text: &str, plain: bool) {
         let mut s = session.lock().unwrap();
         s.touch();
         s.inbox.push(model::clip_text(text, MAX_MESSAGE_CHARS));
         // A message of the person's may change the plan of a task in milestones; a yes or a no, or the word that their
         // hand on the page is done, does not.
-        if !s.awaiting.as_ref().is_some_and(|waiting| waiting.hand) && plain.is_none() {
+        if !s.awaiting.as_ref().is_some_and(|waiting| waiting.hand) && !plain {
             let (url, title) = (s.page_url.clone(), s.page_title.clone());
             self.start_replan(&mut s, format!("The person wrote: {:?}", model::clip_text(text, MAX_MESSAGE_CHARS)), false, &url, &title);
         }
         self.save_state(&s);
-        Ok(())
     }
 
     /// Takes the person's answer to a question the run asked (`Step::questions`). It reaches the

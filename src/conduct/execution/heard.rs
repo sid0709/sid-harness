@@ -3,7 +3,7 @@
 use std::sync::mpsc::TryRecvError;
 
 use super::*;
-use crate::run::Step;
+use crate::{mission::on_a_card, run::Step};
 
 /// Takes what came from the person during a model call, and says whether the batch it planned still goes out. What they
 /// said takes priority over it, unless they ask for just what it does: the run reads it with the next look all the same.
@@ -48,8 +48,10 @@ pub(super) fn apply(
     browser: &dyn RunBrowser,
     journey: &Journey,
 ) -> Result<(), String> {
+    journey.asking.heard(&command);
     match command {
         RunCommand::Message { text } => agent.say(id, &journey.heard(&text)),
+        RunCommand::Answer { id: question, text, .. } if on_a_card(&question) => agent.say_beside(id, &journey.heard(&text)),
         RunCommand::Answer {
             id: question,
             text,

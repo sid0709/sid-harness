@@ -8,6 +8,7 @@ mod heard;
 mod missions;
 mod programs;
 mod side_by_side;
+mod unclear;
 
 use std::{
     collections::VecDeque,

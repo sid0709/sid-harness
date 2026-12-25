@@ -43,7 +43,7 @@ pub(super) fn offer(agent: &Agent, id: &str, browser: &dyn RunBrowser, offered: 
 
 /// The yes-or-no question about the person a run stopped on, when it stopped for a detail the
 /// vault does not have and asked it with no card of its own: it is answered with a button.
-pub(super) fn stopped_on_fact(step: &Step) -> Option<String> {
+pub(in crate::conduct) fn stopped_on_fact(step: &Step) -> Option<String> {
     if step.status != Status::NeedPerson || step.stop.as_ref()?.reason != StopReason::MissingDetail
     {
         return None;

@@ -12,7 +12,7 @@ use crate::{
 use crate::words::t;
 
 use super::{Journey, RunBrowser, closing, inbox::Inbox, verification::their_word, watch::run_failure};
-use crate::mission::{RunCommand, Told};
+use crate::mission::{Reached, RunCommand, Told};
 
 mod calls;
 mod draft;
@@ -21,7 +21,8 @@ mod leaving;
 
 use draft::check_draft;
 use heard::{apply, still_goes_out};
-use leaving::{close, offer, stopped_on_fact};
+use leaving::{close, offer};
+pub(super) use leaving::stopped_on_fact;
 
 /// How long a run waits for the answer to its question for a detail of the person's, once nothing
 /// else is left: then it ends for the detail.
@@ -148,6 +149,11 @@ pub(super) fn run_heard(
         };
         browser.check()?;
         super::verification::resumed(browser, journey, &step);
+        // What the person meant is asked before the first action goes out, or not at all (`unclear`).
+        if journey.asking.asks_instead_of(&step, commands) {
+            return Ok(String::new());
+        }
+        journey.asking.came_to(Reached::Started, |told| browser.tell(told));
         if !step.resource_events.is_empty() {
             browser.tell(Told::Resources(std::mem::take(
                 &mut step.resource_events,
@@ -166,6 +172,7 @@ pub(super) fn run_heard(
             && let Some(question) = step.questions.iter().find(|question| question.tool)
             && calls::make(agent, id, browser, commands, &mut asked, tools, journey, &question.id)?
         {
+            journey.asking.came_to(Reached::Acted, |told| browser.tell(told));
             continue;
         }
         for question in step.questions.iter().filter(|q| q.answer.is_none()) {
@@ -204,6 +211,7 @@ pub(super) fn run_heard(
             if !still_goes_out(agent, id, &step, commands, &mut asked, tools, browser, journey)? {
                 continue;
             }
+            journey.asking.goes_out(&step, |told| browser.tell(told));
             let started = Instant::now();
             agent.diagnostic(id, serde_json::json!({"phase":"actions.start","requested":step.actions.len(),
                 "dropped":step.dropped.len()}));
@@ -278,6 +286,7 @@ pub(super) fn run_heard(
             if let Some(question) = stopped_on_fact(&step) {
                 browser.tell(Told::Fact(question));
             }
+            let answers = journey.asking.answers_for(&step, &journey.page);
             let command = loop {
                 match their_word(browser, commands, None)? {
                     // A detail left unanswered while the run is stopped changes nothing yet:
@@ -291,9 +300,12 @@ pub(super) fn run_heard(
                     None => {}
                 }
             };
-            drop(held);
+            drop((held, answers));
             journey.waiting = None;
             browser.tell(Told::Resumed);
+            if step.waiting_for_tool {
+                journey.asking.came_to(Reached::Acted, |told| browser.tell(told));
+            }
             if stopped {
                 agent.resume(id).map_err(|error| error.to_string())?;
             }

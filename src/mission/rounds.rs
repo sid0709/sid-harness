@@ -1,6 +1,6 @@
 //! The cards of several questions applied to a mission's snapshot (`protocol::Round`): asked, picked from, opened again, and over.
 
-use super::protocol::{Again, AskId, AskState, Change, Line, MissionSnapshot, Pick, Round, RoundState};
+use super::protocol::{Again, AskId, AskState, Change, Line, MissionSnapshot, Pick, Round, RoundState, question_name};
 use crate::clarify::Unclear;
 
 impl MissionSnapshot {
@@ -11,11 +11,10 @@ impl MissionSnapshot {
         if unclear.questions.is_empty() || !self.run.is_running() || (waits && !self.waits_for(&round)) {
             return;
         }
-        // The run's own questions are numbered by it, as `q1`; these are asked beside them.
         let before = self.rounds.iter().filter(|round| round.id.leg == self.leg).map(|round| round.asks.len()).sum::<usize>();
         for (at, question) in unclear.questions.iter().enumerate() {
             let mut question = question.clone();
-            question.id = format!("u{}", before + at + 1);
+            question.id = question_name(before + at + 1);
             round.asks.push(AskId { leg: self.leg, id: question.id.clone() });
             self.asked(&question, at_ms);
         }

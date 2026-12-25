@@ -58,7 +58,8 @@ fn answer(mission: &MissionSnapshot, round: &Round, picks: &[Pick]) -> Effects {
     let mut effects = Effects { changes: vec![Change::Picked { round: round.id.clone(), picks }], ..Effects::default() };
     if waits {
         effects.changes.push(Change::Said { text: text.clone() });
-        effects.commands.push(RunCommand::Message { text });
+        // By the card's name, so that a "yes" picked on it is never taken for leave to something else the run asked (`on_a_card`).
+        effects.commands.push(RunCommand::Answer { id: round.id.id.clone(), text, allow: None });
     } else {
         effects.begin = Some(text);
         effects.answers = true;

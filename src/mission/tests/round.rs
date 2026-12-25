@@ -252,7 +252,7 @@ fn a_run_no_platform_could_begin_leaves_the_card_answerable_and_other_words_clea
 fn a_stop_for_a_choice_is_answered_with_the_runs_next_message() {
     let mut script = stopped(permits());
     let effects = does(&script.mission, picks(&["At work"]));
-    assert_eq!(effects.commands, [RunCommand::Message { text: "At work".into() }]);
+    assert_eq!(effects.commands, [RunCommand::Answer { id: "u1".into(), text: "At work".into(), allow: None }]);
     assert!(effects.begin.is_none() && !effects.answers);
     carried(&mut script, effects);
     assert_eq!(script.mission.rounds[0].state, RoundState::Answered { leg: 1 });
@@ -291,11 +291,18 @@ fn a_stopped_run_that_goes_on_or_ends_without_the_card() {
 }
 
 #[test]
+fn a_run_tells_the_answer_of_a_card_from_an_answer_to_its_own_question() {
+    use crate::mission::on_a_card;
+    assert!(on_a_card("u1") && on_a_card("u12"));
+    assert!(!["q1", "u", "2.1.u1", "u1a", ""].iter().any(|own| on_a_card(own)));
+}
+
+#[test]
 fn a_stop_with_no_answers_to_pick_from_takes_the_persons_words_alone() {
     let script = stopped(Unclear { line: "Asked which one".into(), questions: vec![question("Say which one.", &[])] });
     assert_eq!(does(&script.mission, RoundAct::LetSidChoose).refused, Some(Refusal::NotOpen), "there is nothing to choose from");
     let own = RoundAct::Answer { picks: vec![Pick::words_of_their_own("the first")] };
-    assert_eq!(does(&script.mission, own).commands, [RunCommand::Message { text: "the first".into() }]);
+    assert_eq!(does(&script.mission, own).commands, [RunCommand::Answer { id: "u1".into(), text: "the first".into(), allow: None }]);
 }
 
 #[test]

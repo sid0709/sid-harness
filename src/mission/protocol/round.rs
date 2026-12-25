@@ -117,6 +117,16 @@ impl Pick {
     }
 }
 
+/// The name of the question `at` of those a run asks on cards. The run numbers its own as `q1`; these stand beside them.
+pub(in crate::mission) fn question_name(at: usize) -> String {
+    format!("u{at}")
+}
+
+/// Whether a run is answered (`RunCommand::Answer`) what a card asked: words of the person's, which settle no leave it asked for.
+pub(crate) fn on_a_card(question: &str) -> bool {
+    question.strip_prefix('u').is_some_and(|at| !at.is_empty() && at.bytes().all(|digit| digit.is_ascii_digit()))
+}
+
 impl Round {
     pub fn is_open(&self) -> bool {
         self.state == RoundState::Open
