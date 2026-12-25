@@ -19,11 +19,14 @@ use std::{
 
 use serde_json::json;
 
-use super::{Scripted, Seen, begin, conduct, scratch};
+use super::{
+    Scripted, Seen, begin, conduct, scratch,
+    unclear::judge::{Judge, Judging, Waits},
+};
 use crate::{
     chat::Chat,
     conduct::{
-        Job, Lines, conduct_unattended,
+        Cards, Job, Lines, conduct_unattended,
         options::{Limits, Unattended},
         prepare_folder,
     },
@@ -58,11 +61,15 @@ const FILLS_BY_KEY: &str = r#"{"status":"working","message":"Filling in the form
 const SENDS: &str = r#"{"status":"working","message":"Sending it.","actions":[{"kind":"click","target":4,"label":"Send the renewal","commit":"send","check":"the page confirms the renewal"}]}"#;
 const SENT: &str = r#"{"status":"done","message":"The renewal is sent.","answer":"Your permit is renewed. The reference is 4-118.","source":[{"node":1,"text":"Your renewal was sent. Reference 4-118."}],"actions":[]}"#;
 
+/// What the small call says of a request that can be read in one way, and of one that can be read in two.
+const CLEAR: &str = r#"{"line":"","questions":[]}"#;
+const UNCLEAR: &str = r#"{"line":"Asked which permit","questions":[{"text":"Which permit do you mean?","why":"The office lists two.","several":false,"options":[{"label":"The one for zone A","detail":"It ends this month","recommended":true},{"label":"The one for zone B","detail":"","recommended":false}]}]}"#;
+
 /// How long a scene may take. One that is not over by then waits for a word that its person never says.
 const LONGEST: Duration = Duration::from_secs(60);
 
 /// What the decision model finds met at the end of a run on the office's page.
-const RENEWED: &[(&str, f64)] = &[("r1", 0.97), ("s0", 0.97), ("s1", 0.97), ("supported", 0.97), ("matches", 0.97)];
+const RENEWED: &[(&str, f64)] = &[("r1", 0.97), ("s0", 0.97), ("s1", 0.97), ("supported", 0.97), ("matches", 0.97), ("matters", 0.97)];
 
 /// A run on the scripted platform, with all that its models are sent kept.
 struct Scene {
@@ -94,8 +101,17 @@ impl Scene {
         clients.sure = RENEWED;
         clients.before.lock().unwrap().extend(replies.iter().map(|reply| (*reply).to_owned()));
         let mut scene = Scene::new(name, goal, clients, kept);
-        scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 0 });
+        scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 0, cards: Cards::default() });
         scene
+    }
+
+    /// The same run where an unclear request is asked about, with what the small call says of this one. The request is read once that
+    /// is known, so that every recording has it.
+    fn judged(mut self, says: &'static str, kept: &Kept) -> Self {
+        let judging = Judging { inner: self.job.options.clients.clone(), judge: Judge::says(says), waits: Waits::Reading };
+        self.job.options.clients = Arc::new(Keeping { inner: Arc::new(judging), kept: kept.clone() });
+        self.lines.host = Box::new(Office { seen: self.seen.clone(), asks: 0, cards: Cards { unclear: true, ..Cards::default() } });
+        self
     }
 
     /// Has the person answer what the run tells them.
@@ -177,7 +193,7 @@ fn a_human_check_passed_in_auto(kept: &Kept) {
     let mut scene = Scene::at_the_office("check", RENEWAL, &[ASKS_FOR_A_HAND, FILLS, SENDS], kept);
     scene.job.options.decides = true;
     scene.job.options.skills = vec![skill::built_in(skill::CAPTCHA).expect("a skill of the crate")];
-    scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 4 });
+    scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 4, cards: Cards::default() });
     scene.play();
 }
 
@@ -270,6 +286,24 @@ fn what_the_person_said_suggested(kept: &Kept) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+fn a_clear_request_where_an_unclear_one_is_asked_about(kept: &Kept) {
+    // What the run itself is sent is kept once, by the clients around the judge.
+    Scene::at_the_office("clear", RENEWAL, &[FILLS, SENDS], &Kept::default()).judged(CLEAR, kept).play();
+}
+
+fn an_unclear_request_and_the_run_its_answer_begins(kept: &Kept) {
+    let asks = Scene::at_the_office("unclear", RENEWAL, &[], &Kept::default()).judged(UNCLEAR, kept);
+    let seen = asks.seen.clone();
+    let chat = asks.play();
+    assert!(seen.told.lock().unwrap().iter().any(|told| matches!(told, Told::Unclear { .. })));
+    // In the chat that asked, and asked about no more.
+    let mut answered = Scene::office("The one for zone B", "answered", RENEWAL, &[FILLS, SENDS], false, kept);
+    answered.lines.host = Box::new(Office { seen: answered.seen.clone(), asks: 0, cards: Cards { unclear: true, ..Cards::default() } });
+    chat.answer_next(true);
+    answered.job.chat = chat;
+    answered.play();
+}
+
 type Play = fn(&Kept);
 
 const SCENES: &[(&str, Play)] = &[
@@ -290,7 +324,23 @@ const SCENES: &[(&str, Play)] = &[
     ("work on files", work_on_files),
     ("what the person said, remembered", what_the_person_said_remembered),
     ("what the person said, suggested", what_the_person_said_suggested),
+    ("a clear request, where an unclear one is asked about", a_clear_request_where_an_unclear_one_is_asked_about),
+    ("an unclear request, and the run its answer begins", an_unclear_request_and_the_run_its_answer_begins),
 ];
+
+#[test]
+fn a_clear_request_has_the_small_call_sent_and_nothing_else_changed() {
+    let (off, on) = (Kept::default(), Kept::default());
+    Scene::at_the_office("off", RENEWAL, &[FILLS, SENDS], &off).play();
+    a_clear_request_where_an_unclear_one_is_asked_about(&on);
+    assert_eq!((on.leave_out("the reader for unclear"), off.leave_out("the reader for unclear")), (1, 0));
+    let written = |kept: &Kept| {
+        let mut book = Book::new();
+        book.scene("a run", kept);
+        book.text().to_owned()
+    };
+    assert_eq!(written(&on), written(&off));
+}
 
 #[test]
 fn every_model_is_sent_the_words_it_was_sent_before() {

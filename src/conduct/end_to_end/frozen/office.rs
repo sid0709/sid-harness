@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, time::Duration};
 use super::super::{Page, Seen};
 use crate::{
     action::{Action, Kind},
-    conduct::{RunBrowser, RunHost},
+    conduct::{Cards, RunBrowser, RunHost},
     mission::Told,
     observe::{ActionResult, Observation},
     page::{PageMap, PageNode},
@@ -25,6 +25,8 @@ pub(super) struct Office {
     pub(super) seen: Seen,
     /// For how many looks the page asks its question before it shows the form.
     pub(super) asks: usize,
+    /// What the person can be asked on.
+    pub(super) cards: Cards,
 }
 
 impl RunHost for Office {
@@ -37,6 +39,9 @@ impl RunHost for Office {
     }
     fn on_sites(&self, sites: &[String], address: &str) -> bool {
         sites.iter().any(|site| address.starts_with(&format!("https://{site}/")))
+    }
+    fn cards(&self) -> Cards {
+        self.cards
     }
 }
 

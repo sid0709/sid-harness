@@ -8,7 +8,7 @@ const LONGEST: Duration = Duration::from_secs(30);
 
 /// What the small call answers, and what the models of a run read.
 #[derive(Clone, Default)]
-pub(super) struct Judge {
+pub(in crate::conduct::end_to_end) struct Judge {
     /// None: it fails.
     reply: Option<&'static str>,
     /// It answers when the run is over at the earliest.
@@ -16,9 +16,9 @@ pub(super) struct Judge {
     /// It answers when the page was looked at this often.
     after: usize,
     /// How often it was.
-    pub(super) looks: Arc<AtomicUsize>,
+    pub(in crate::conduct::end_to_end) looks: Arc<AtomicUsize>,
     /// The stop of the run, pressed before it answers.
-    pub(super) stops: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    pub(in crate::conduct::end_to_end) stops: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     stopping: bool,
     /// What it was shown, and what the reader of the request was.
     shown: Arc<Mutex<Vec<String>>>,
@@ -30,7 +30,7 @@ pub(super) struct Judge {
 
 /// What of a run is held back until the small call is through.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Waits {
+pub(in crate::conduct::end_to_end) enum Waits {
     Nothing,
     /// The reading of the request.
     Reading,
@@ -39,40 +39,40 @@ pub(super) enum Waits {
 }
 
 impl Judge {
-    pub(super) fn says(reply: &'static str) -> Self {
+    pub(in crate::conduct::end_to_end) fn says(reply: &'static str) -> Self {
         Self { reply: Some(reply), ..Self::default() }
     }
 
-    pub(super) fn fails() -> Self {
+    pub(in crate::conduct::end_to_end) fn fails() -> Self {
         Self::default()
     }
 
-    pub(super) fn never() -> Self {
+    pub(in crate::conduct::end_to_end) fn never() -> Self {
         Self { never: true, ..Self::default() }
     }
 
-    pub(super) fn after_looks(self, after: usize) -> Self {
+    pub(in crate::conduct::end_to_end) fn after_looks(self, after: usize) -> Self {
         Self { after, ..self }
     }
 
-    pub(super) fn stopping(self) -> Self {
+    pub(in crate::conduct::end_to_end) fn stopping(self) -> Self {
         Self { stopping: true, ..self }
     }
 
-    pub(super) fn shown(&self) -> Vec<String> {
+    pub(in crate::conduct::end_to_end) fn shown(&self) -> Vec<String> {
         // One whose answer nobody waited for may have been asked a moment ago.
         self.shown.lock().unwrap().clone()
     }
 
-    pub(super) fn read(&self) -> Vec<String> {
+    pub(in crate::conduct::end_to_end) fn read(&self) -> Vec<String> {
         self.read.lock().unwrap().clone()
     }
 
-    pub(super) fn let_go(&self) {
+    pub(in crate::conduct::end_to_end) fn let_go(&self) {
         self.released.store(true, Ordering::Release);
     }
 
-    pub(super) fn wait_until_over(&self) {
+    pub(in crate::conduct::end_to_end) fn wait_until_over(&self) {
         until(|| self.over.load(Ordering::Acquire));
     }
 
@@ -98,10 +98,10 @@ fn until(done: impl Fn() -> bool) {
 }
 
 /// The scripted clients with the small call among them.
-pub(super) struct Judging {
-    pub(super) inner: Arc<dyn Clients>,
-    pub(super) judge: Judge,
-    pub(super) waits: Waits,
+pub(in crate::conduct::end_to_end) struct Judging {
+    pub(in crate::conduct::end_to_end) inner: Arc<dyn Clients>,
+    pub(in crate::conduct::end_to_end) judge: Judge,
+    pub(in crate::conduct::end_to_end) waits: Waits,
 }
 
 /// A model that is asked whether the request is unclear, or anything else that the script answers.

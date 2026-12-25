@@ -1,7 +1,7 @@
 //! A request that can be read in two ways, from the request to the run that the person's answer begins (docs/agent-asks.md §5 in the app):
 //! asked before a page is opened or before the first action, or not at all, and never waited for.
 
-mod judge;
+pub(super) mod judge;
 mod missions;
 mod stops;
 

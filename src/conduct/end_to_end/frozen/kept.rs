@@ -38,6 +38,11 @@ impl Kept {
         Box::new(Heard { inner: decider, who, kept: self.clone() })
     }
 
+    /// Leaves out what was sent `to`, a model and what for, and says how often that was.
+    pub(super) fn leave_out(&self, to: &str) -> usize {
+        self.0.lock().unwrap().remove(to).map_or(0, |sent| sent.len())
+    }
+
     fn add(&self, to: String, sent: Sent) {
         self.0.lock().unwrap().entry(to).or_default().push(sent);
     }
