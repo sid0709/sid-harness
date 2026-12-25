@@ -16,6 +16,7 @@ use crate::observe::{ActionResult, Observation};
 use crate::page::{PageMap, PageNode};
 use crate::ports::{Browser, Decision, Error, ToolPort};
 use crate::profile::Profile;
+use crate::resource::ResourceKind;
 use crate::run::{Agent, Config};
 use crate::secrets::Secrets;
 use crate::task::{Autonomy, Mode, Task};
@@ -188,10 +189,14 @@ impl RunBrowser for Site {
     fn focus_survey(&mut self, _: Vec<f64>) {}
 }
 
-struct NoTools;
-impl ToolPort for NoTools {
-    fn call(&self, _: &Tool, _: Value) -> Result<String, String> {
-        panic!("unexpected tool")
+/// The connected tools of a run. All but the post are read without a question.
+struct Connected;
+impl ToolPort for Connected {
+    fn approved_read(&self, tool: &Tool) -> bool {
+        tool.title != "Post"
+    }
+    fn call(&self, tool: &Tool, _: Value) -> Result<String, String> {
+        Ok(format!("{} answered", tool.title))
     }
 }
 
@@ -203,6 +208,8 @@ pub struct Run {
     pub state: State,
     pub replies: Vec<&'static str>,
     pub decides: Vec<(&'static str, &'static [&'static str])>,
+    /// What its connected tools are called.
+    pub tools: Vec<&'static str>,
 }
 
 /// What a run came to.
@@ -217,7 +224,7 @@ pub struct Played {
 impl Run {
     pub fn on(now: Shows, then: Vec<Then>, replies: &[&'static str]) -> Self {
         let state = State { now, then: then.into(), ..State::default() };
-        Self { autonomy: Autonomy::Ask, form_wait: Some(Duration::from_secs(60)), state, replies: replies.to_vec(), decides: Vec::new() }
+        Self { autonomy: Autonomy::Ask, form_wait: Some(Duration::from_secs(60)), state, replies: replies.to_vec(), decides: Vec::new(), tools: Vec::new() }
     }
 
     pub fn deciding(mut self, decides: &[(&'static str, &'static [&'static str])]) -> Self {
@@ -236,6 +243,7 @@ impl Run {
         let mut task = Task::new("Renew the permit").with_autonomy(self.autonomy);
         // The page in words and as a picture, as the app runs.
         task.mode = Mode::Hybrid;
+        task.tools = self.tools.iter().map(|title| Tool { id: title.to_lowercase(), title: (*title).into(), description: String::new(), kind: ResourceKind::App, reaches: Vec::new() }).collect();
         let id = agent.start(task, Profile::default());
         let (say, commands) = mpsc::channel();
         let site = Site { state: Arc::new(Mutex::new(self.state)), person: Arc::new(Mutex::new(Box::new(person))), say: Arc::new(Mutex::new(Some(say))) };
@@ -243,7 +251,7 @@ impl Run {
         let running = thread::spawn(move || {
             let mut journey = Journey::default();
             journey.form_wait = form_wait;
-            execution::run(&agent, &id, &mut browser, &commands, &NoTools, &mut journey)
+            execution::run(&agent, &id, &mut browser, &commands, &Connected, &mut journey)
         });
         let start = Instant::now();
         while !running.is_finished() {

@@ -5,6 +5,7 @@ use crate::forms::{FieldKind, Filling, PageForm};
 use crate::task::Autonomy;
 
 mod asked;
+mod called;
 mod site;
 use site::{HOME, Run, Shows, State, Then, field, fills, form, open, replies};
 

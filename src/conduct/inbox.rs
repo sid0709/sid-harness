@@ -84,6 +84,11 @@ impl<'a> Inbox<'a> {
         self.held.borrow_mut().push_back(command);
     }
 
+    /// Gives back `command`, which was just taken up: it is the next that is heard.
+    pub(super) fn put_back(&self, command: RunCommand) {
+        self.held.borrow_mut().push_front(command);
+    }
+
     /// Whoever asked the question `id` is gone, and the person may still answer it: the run hears the answer with what it is
     /// an answer to.
     pub(super) fn orphan(&self, id: String, asked: String) {
@@ -172,6 +177,20 @@ mod tests {
         assert!(inbox.brings_something() && inbox.brings_something());
         assert_eq!((inbox.try_recv(), inbox.try_recv()), (Ok(message("one")), Ok(message("two"))));
         assert!(!inbox.brings_something());
+    }
+
+    #[test]
+    fn what_is_put_back_is_heard_next() {
+        let (say, heard) = mpsc::channel();
+        let inbox = Inbox::new(&heard);
+        inbox.hold(message("one"));
+        inbox.hold(message("two"));
+        say.send(message("three")).unwrap();
+        let one = inbox.try_recv().unwrap();
+        inbox.put_back(one);
+        for text in ["one", "two", "three"] {
+            assert_eq!(inbox.try_recv(), Ok(message(text)));
+        }
     }
 
     #[test]

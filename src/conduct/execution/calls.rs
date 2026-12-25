@@ -29,6 +29,11 @@ pub(super) fn make(
         journey.tell_files(|told| browser.tell(told));
         // What the person says meanwhile comes before the calls that are left (`Agent::next_call`).
         while let Ok(command) = commands.try_recv() {
+            // What they do with the secure form is for the run's loop, which has the form: it hears it before it looks at the page again.
+            if matches!(command, RunCommand::Form { .. } | RunCommand::Privately { .. }) {
+                commands.put_back(command);
+                return Ok(made);
+            }
             apply(agent, id, command, asked, tools, browser, journey)?;
         }
         let Some(next) = agent.next_call(id) else { break };

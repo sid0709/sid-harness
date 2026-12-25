@@ -195,7 +195,7 @@ impl Forms {
     pub(super) fn tidy(&mut self, desk: &mut Desk<'_, '_>, step: &Step, here: &str) -> Result<(), String> {
         let Some(shown) = self.shown.as_mut() else { return Ok(()) };
         match shown.form.state {
-            FormState::ByHand | FormState::Changed if step.hand.is_none() => self.close(desk),
+            FormState::ByHand | FormState::Changed if step.hand.is_none() && !desk.agent.page_is_theirs(desk.id) => self.close(desk),
             FormState::Open | FormState::NotTaken if shown.stop.is_some() && step.hand.is_none() => self.close(desk),
             FormState::Open | FormState::NotTaken if shown.stop.is_none() => {
                 self.close_answered(desk);

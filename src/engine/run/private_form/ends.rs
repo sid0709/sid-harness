@@ -23,6 +23,13 @@ impl Agent {
         }
     }
 
+    /// Whether the person types something private on the page and said nothing since. A step that waits for a call of a tool does not tell.
+    pub(crate) fn page_is_theirs(&self, id: &str) -> bool {
+        let Some(session) = self.session(id) else { return false };
+        let s = session.lock().unwrap();
+        s.inbox.is_empty() && s.awaiting.as_ref().is_some_and(Awaiting::by_hand)
+    }
+
     /// What the person typed went into the page: for what the run handed the page over for when `questions` is empty, else for these. The run
     /// goes on from the page as it is now.
     pub(crate) fn form_given(&self, id: &str, questions: &[String]) -> Result<(), StepError> {
