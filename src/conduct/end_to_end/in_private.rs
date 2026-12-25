@@ -23,7 +23,7 @@ use crate::{
     testing::Replying,
     tools::clock::local_now,
 };
-use counter::{CODE, Counter, INK, NAME, NUMBER, Office, PASSWORD, tells};
+use counter::{CODE, Counter, IN_FORM, INK, NAME, NUMBER, Office, PASSWORD, tells};
 
 /// The request, whose person said that it is to be sent.
 pub(super) const SHEET: &str = r#"{"start_url":"https://permits.example/renew","done_when":"the page confirms that the renewal was sent","requirements":["the parking permit is renewed"],"approach":["Fill in the form, then send it."],"watch_out":["A field left empty."],"allow":{"send":"auto"},"relentless":false,"show_screen":false,"summary":"Renew the parking permit"}"#;
@@ -86,7 +86,7 @@ fn plays(name: &str, office: Office, replies: &[&str], reads: &'static [(&'stati
     // Read in words and seen in pictures, as the app has it.
     job.options.mode = Mode::Hybrid;
     let office = Arc::new(Mutex::new(office));
-    lines.host = Box::new(Counter { seen: seen.clone(), office: office.clone() });
+    lines.host = Box::new(Counter { cards: IN_FORM, seen: seen.clone(), office: office.clone() });
     // The mission, kept in a folder of its own beside the run's.
     let own = scratch(&format!("private-{name}-own"));
     let mut host = MissionHost::new(Some(MissionStore::new(own.join("missions"))));

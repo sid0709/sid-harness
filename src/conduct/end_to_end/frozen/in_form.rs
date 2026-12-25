@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::{
-    super::in_private::{ASKS, Does, IN_ITS_FIELD, SENT, SHEET, SIGN_IN, counter::Counter, counter::Office, counter::Stage, fills, open},
+    super::in_private::{ASKS, Does, IN_ITS_FIELD, SENT, SHEET, SIGN_IN, counter::{Counter, IN_FORM, Office, Stage}, fills, open},
     *,
 };
 use crate::mission::{FormReply, FormState};
@@ -16,7 +16,7 @@ fn at_the_counter(name: &str, office: Office, replies: &[&str], kept: &Kept, mut
     clients.before.lock().unwrap().extend(replies.iter().map(|reply| (*reply).to_owned()));
     let mut scene = Scene::new(name, "Renew my parking permit", clients, kept);
     let office = Arc::new(Mutex::new(office));
-    scene.lines.host = Box::new(Counter { seen: scene.seen.clone(), office: office.clone() });
+    scene.lines.host = Box::new(Counter { cards: IN_FORM, seen: scene.seen.clone(), office: office.clone() });
     let says = scene.person.clone();
     *scene.seen.hears.lock().unwrap() = Some(Box::new(move |told| {
         let command = match person(told, &mut office.lock().unwrap()) {

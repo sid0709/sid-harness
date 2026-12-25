@@ -76,6 +76,8 @@ pub(super) fn run_heard(
     loop {
         browser.check()?;
         while let Ok(command) = commands.try_recv() {
+            // What they do with the form is a word of theirs too, though it goes to the form alone.
+            journey.asking.heard(&command);
             if let Some(command) = forms.hear(&mut desk(agent, id, browser, commands), command)? {
                 apply(agent, id, command, &mut asked, tools, browser, journey)?;
             }
@@ -118,6 +120,7 @@ pub(super) fn run_heard(
                 retried = false;
                 journey.waiting = None;
                 browser.tell(Told::Resumed);
+                journey.asking.heard(&command);
                 if let Some(command) = forms.hear(&mut desk(agent, id, browser, commands), command)? {
                     apply(agent, id, command, &mut asked, tools, browser, journey)?;
                 }

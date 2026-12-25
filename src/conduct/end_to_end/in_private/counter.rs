@@ -213,8 +213,12 @@ fn drawn(stage: Stage, nodes: &[PageNode]) -> (String, bool) {
     (format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)), !inked.is_empty())
 }
 
-/// A platform whose browser shows the office, and which has the card of the secure form.
+/// The secure form, and nothing else the person can be asked on.
+pub(in super::super) const IN_FORM: Cards = Cards { secure_form: true, unclear: false };
+
+/// A platform whose browser shows the office.
 pub(in super::super) struct Counter {
+    pub(in super::super) cards: Cards,
     pub(in super::super) seen: Seen,
     pub(in super::super) office: Arc<Mutex<Office>>,
 }
@@ -230,7 +234,7 @@ impl RunHost for Counter {
         sites.iter().any(|site| address.starts_with(&format!("https://{site}/")))
     }
     fn cards(&self) -> Cards {
-        Cards { secure_form: true, ..Cards::default() }
+        self.cards
     }
 }
 
