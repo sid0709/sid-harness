@@ -11,7 +11,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    conduct::options::Clients,
+    conduct::{Cards, options::Clients},
     decisions::Decisions,
     mission::picture::Drawer,
     openrouter::OpenRouter,
@@ -21,7 +21,11 @@ use crate::{
 /// Everything the models of a run were sent, by who was sent it and what for, each in the order it was sent. What is
 /// asked side by side is of different kinds, so the order of the threads does not show.
 #[derive(Clone, Default)]
-pub(in crate::conduct::end_to_end) struct Kept(Arc<Mutex<BTreeMap<String, Vec<Sent>>>>);
+pub(in crate::conduct::end_to_end) struct Kept {
+    sent: Arc<Mutex<BTreeMap<String, Vec<Sent>>>>,
+    /// The person of the run has the secure form.
+    pub(super) in_form: bool,
+}
 
 enum Sent {
     Request(ModelRequest),
@@ -29,10 +33,19 @@ enum Sent {
 }
 
 impl Kept {
+    pub(super) fn for_a_person_with_the_form() -> Self {
+        Kept { in_form: true, ..Kept::default() }
+    }
+
+    /// What the person of the run can be asked on.
+    pub(super) fn cards(&self) -> Cards {
+        Cards { secure_form: self.in_form, ..Cards::default() }
+    }
+
     /// All the words the models were sent, and all the pictures.
     pub(in crate::conduct::end_to_end) fn all(&self) -> (Vec<String>, Vec<String>) {
         let (mut words, mut pictures) = (Vec::new(), Vec::new());
-        for sent in self.0.lock().unwrap().values().flatten() {
+        for sent in self.sent.lock().unwrap().values().flatten() {
             match sent {
                 Sent::Request(request) => {
                     words.push(request.schema.to_string());
@@ -69,11 +82,11 @@ impl Kept {
 
     /// Leaves out what was sent `to`, a model and what for, and says how often that was.
     pub(super) fn leave_out(&self, to: &str) -> usize {
-        self.0.lock().unwrap().remove(to).map_or(0, |sent| sent.len())
+        self.sent.lock().unwrap().remove(to).map_or(0, |sent| sent.len())
     }
 
     fn add(&self, to: String, sent: Sent) {
-        self.0.lock().unwrap().entry(to).or_default().push(sent);
+        self.sent.lock().unwrap().entry(to).or_default().push(sent);
     }
 }
 
@@ -170,7 +183,7 @@ impl Book {
     pub(super) fn scene(&mut self, name: &str, kept: &Kept) {
         // A scene that runs over midnight was told two days.
         self.days.extend(crate::prompt::today());
-        for (to, all) in &*kept.0.lock().unwrap() {
+        for (to, all) in &*kept.sent.lock().unwrap() {
             for (at, sent) in all.iter().enumerate() {
                 self.line(&format!("=== {name}: to {to}, {}", at + 1));
                 match sent {

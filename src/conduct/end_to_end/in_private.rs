@@ -311,7 +311,7 @@ fn the_words_are_found_where_they_are() {
     }
     assert_eq!(tells("Your permit is renewed. The reference is 4-118."), None);
     let mut picture = image::RgbImage::from_pixel(8, 8, image::Rgb([240, 240, 240]));
-    let mut jpeg = |picture: &image::RgbImage| {
+    let jpeg = |picture: &image::RgbImage| {
         let mut bytes = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85).encode_image(picture).unwrap();
         bytes

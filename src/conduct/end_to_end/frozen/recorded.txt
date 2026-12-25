@@ -5005,6 +5005,849 @@ Which kind of request is this?
 
 [as before, a paragraph of 479 characters, 53a2ac4bbc041e57: "- work: It asks for work the agent does by itself with files" ...]
 
+=== a sign-in by hand in Auto, beside the form: to the decision model for checkpoint, 1
+--- shown, 301 characters
+[as before, a paragraph of 301 characters, bef7dc1819b25d05: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 192 characters
+What the page itself reports, which the screenshot may not show:
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+What became of the last actions:
+- s3a1 done
+
+--- asked as "blocked", yes or no
+[as before, a paragraph of 605 characters, 9992773ac2ba2ff5: "Is the page blocked by something other than the content itse" ...]
+
+--- asked as "contradicted", yes or no
+[as before, a paragraph of 513 characters, 5bedeebffe278907: "Does the screenshot, or the page's report beside it, show so" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+--- asked as "matches", yes or no
+[as before, a paragraph of 334 characters, c802b3e427766ef5: "Someone has just typed and clicked on this page. They expect" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the decision model for page_loading, 1
+--- shown, 359 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state; what is on the screen now first. Read it as you would a screenshot.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+=== a sign-in by hand in Auto, beside the form: to the decision model for page_loading, 2
+--- shown, 393 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state; what is on the screen now first. Read it as you would a screenshot.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+=== a sign-in by hand in Auto, beside the form: to the decision model for requirements, 1
+--- shown, 67 characters
+The person's request, in their own words: "Renew my parking permit"
+
+--- shown, 103 characters
+The look before this one was on another page, https://permits.example/renew; what it showed counts too:
+
+--- shown, 190 characters
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+
+--- shown, 27 characters
+The page the run is on now:
+
+--- shown, 259 characters
+[as before, a paragraph of 259 characters, f4d90ebd35d1e959: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 191 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+What became of the last actions:
+- s3a1 done
+
+
+--- shown, 254 characters
+[as before, a paragraph of 254 characters, 91407de7b77211cf: "What the run reports as done. Its answer: \"Your permit is re" ...]
+
+--- asked as "r1", yes or no
+[as before, a paragraph of 1988 characters, 4022302996d8484d: "The request asks for this: \"the parking permit is renewed\". " ...]
+
+=== a sign-in by hand in Auto, beside the form: to the decision model for supports, 1
+--- shown, 302 characters
+Lines a helper quoted as the source of its answer, each with the lines of the pages it saw that share words with it (a line is shown with the lines beside it on the page):
+Quote 1: "Your renewal was sent. Reference 4-118."
+  - on https://permits.example/sent: "Your renewal was sent. Reference 4-118."
+
+
+--- asked as "s0", yes or no
+Does a page line listed under quote 1 say what the quote says: the same fact or figure, allowing for a shortened or reworded form, but not a different one?
+
+=== a sign-in by hand in Auto, beside the form: to the driver for step, 1
+--- system, 23545 characters, cached to its end
+[as before, 48 paragraphs of 23545 characters, a5d957baa871d259: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3867 characters, its first 3575 cached
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not leave it. A choice, a preference, a yes or no about their situation, an experience, a skill or a qualification: answer it yourself with the answer most favorable to what the person is trying to do, keep it consistent with your other answers, and note the question and the answer once in "assumed", as not from their details. What the person's own words say about it comes before any such guess. This is for what a form asks of the person, never for a fact the task asks you to find, which is read from a page or reported as not found.
+- A value only the person has, which a made-up one would harm them by (a number or an address to reach them by, an identity, government, account or licence number, their date of birth, a payment detail), is never made up and never asked for: leave the field, do everything else, and when the page will not go on without it, leave that part of the task and say in your answer what you left and why.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+Note: SIGNING IN, for the rest of the run: do it as the person would, by the first of these the page allows.
+- They are signed in already (the page shows their name, their account or a way to sign out): go on.
+- The look names a saved sign-in for this site: type its user name as text, and its password with "vault" set to the key the look gives. The harness types the password, and you never see it.
+- The page offers to go on with the account of another service, and their vault lists that service as one they sign in with: use it, choose that account in the window it opens, and say yes to staying signed in. A screen that asks to share their details with the site is an "attest" click. Use a service they do not list only when the request says so.
+- The site sends a code or a link to their e-mail: stop with reason "verification_code" or "verification_link".
+- What only their own hand can give (a check that they are human, a code sent to their phone, a passkey, a security key or a fingerprint, a password no saved sign-in gives): stop with need_person and its reason.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the driver for step, 2
+--- system, 23545 characters, cached to its end
+[as before, 48 paragraphs of 23545 characters, a5d957baa871d259: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3809 characters
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not leave it. A choice, a preference, a yes or no about their situation, an experience, a skill or a qualification: answer it yourself with the answer most favorable to what the person is trying to do, keep it consistent with your other answers, and note the question and the answer once in "assumed", as not from their details. What the person's own words say about it comes before any such guess. This is for what a form asks of the person, never for a fact the task asks you to find, which is read from a page or reported as not found.
+- A value only the person has, which a made-up one would harm them by (a number or an address to reach them by, an identity, government, account or licence number, their date of birth, a payment detail), is never made up and never asked for: leave the field, do everything else, and when the page will not go on without it, leave that part of the task and say in your answer what you left and why.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+Note: SIGNING IN, for the rest of the run: do it as the person would, by the first of these the page allows.
+- They are signed in already (the page shows their name, their account or a way to sign out): go on.
+- The look names a saved sign-in for this site: type its user name as text, and its password with "vault" set to the key the look gives. The harness types the password, and you never see it.
+- The page offers to go on with the account of another service, and their vault lists that service as one they sign in with: use it, choose that account in the window it opens, and say yes to staying signed in. A screen that asks to share their details with the site is an "attest" click. Use a service they do not list only when the request says so.
+- The site sends a code or a link to their e-mail: stop with reason "verification_code" or "verification_link".
+- What only their own hand can give (a check that they are human, a code sent to their phone, a passkey, a security key or a fingerprint, a password no saved sign-in gives): stop with need_person and its reason.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 897 characters, its first 728 cached
+Step 2 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Results of your last actions:
+- s1a1 done
+Note: You asked to stop for the person (credentials), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your "analysis" what you checked. Report need_person again only when nothing fillable is left. A fact the task asks you to find is read from a page, never decided.
+The page has not changed since step 1: the map given whole at step 1 holds for this step too, numbers and all.
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the driver for step, 3
+--- system, 23545 characters, cached to its end
+[as before, 48 paragraphs of 23545 characters, a5d957baa871d259: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3809 characters
+[as before, a paragraph of 3809 characters, 6a0e59cca069afc0: "Step 1 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 728 characters
+Step 2 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Results of your last actions:
+- s1a1 done
+Note: You asked to stop for the person (credentials), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your "analysis" what you checked. Report need_person again only when nothing fillable is left. A fact the task asks you to find is read from a page, never decided.
+
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 613 characters, its first 287 cached
+Step 3 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: While the run waited, the person worked on the page for what you handed them: The page asks for a sign-in. Go on from what the page shows now, and do not redo what they did.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the driver for step, 4
+--- system, 23545 characters, cached to its end
+[as before, 48 paragraphs of 23545 characters, a5d957baa871d259: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3809 characters
+[as before, a paragraph of 3809 characters, 6a0e59cca069afc0: "Step 1 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 728 characters
+[as before, a paragraph of 728 characters, c06ac9741744f245: "Step 2 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 287 characters
+Step 3 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: While the run waited, the person worked on the page for what you handed them: The page asks for a sign-in. Go on from what the page shows now, and do not redo what they did.
+
+
+--- assistant, 163 characters, cached to its end
+[as before, a paragraph of 163 characters, 3ffcbb9c7798e388: "{\"status\":\"working\",\"message\":\"Sending it.\",\"then\":[{\"act\":\"" ...]
+
+--- user, 344 characters, its first 148 cached
+Step 4 of at most 150.
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+Results of your last actions:
+- s3a1 done
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Your renewal was sent. Reference 4-118."
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the reader for task_sheet, 1
+--- user, 7075 characters
+[as before, 12 paragraphs of 7075 characters, 4fa1d33c67dfd8a4: "A person asked a browser agent, in their own words, to do so" ...]
+
+--- the form of the reply
+[as before, 17 paragraphs of 1473 characters, 5ef229922748532a: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in by hand in Auto, beside the form: to the router for route, 1
+--- shown, 98 characters
+A person typed this request to an agent that uses a web browser for them:
+
+Renew my parking permit
+
+--- asked as "route", one of these
+Which kind of request is this?
+
+[as before, a paragraph of 222 characters, c4e07f9f9592fb07: "- act: It asks for something to be done with a website's own" ...]
+
+[as before, a paragraph of 204 characters, 7b00600a005b4af2: "- fact: It asks for a fact, a figure, a rule or a short answ" ...]
+
+[as before, a paragraph of 200 characters, 8037a8590e0d6fd3: "- gather: It asks for something put together from several pu" ...]
+
+[as before, a paragraph of 248 characters, 53cc8e7cdddfc5f8: "- image: It asks for a picture to be made: drawn, painted, g" ...]
+
+[as before, a paragraph of 224 characters, dc428358bae34006: "- personal: It is about the person's own accounts or data, o" ...]
+
+[as before, a paragraph of 357 characters, c3b71ac0790a7dad: "- talk: It is conversation with the agent itself, with no pa" ...]
+
+[as before, a paragraph of 479 characters, 53a2ac4bbc041e57: "- work: It asks for work the agent does by itself with files" ...]
+
+=== a sign-in in the form: to the decision model for checkpoint, 1
+--- shown, 301 characters
+[as before, a paragraph of 301 characters, bef7dc1819b25d05: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 192 characters
+[as before, a paragraph of 192 characters, c706b00d42be50d0: "What the page itself reports, which the screenshot may not s" ...]
+
+--- asked as "blocked", yes or no
+[as before, a paragraph of 605 characters, 9992773ac2ba2ff5: "Is the page blocked by something other than the content itse" ...]
+
+--- asked as "contradicted", yes or no
+[as before, a paragraph of 513 characters, 5bedeebffe278907: "Does the screenshot, or the page's report beside it, show so" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+--- asked as "matches", yes or no
+[as before, a paragraph of 334 characters, c802b3e427766ef5: "Someone has just typed and clicked on this page. They expect" ...]
+
+=== a sign-in in the form: to the decision model for effect, 1
+--- shown, 355 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state, what is on the screen now first and the rest of the page after.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+
+--- shown, 147 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+
+
+--- asked as "e1", one of these
+A helper is about to click button "Sign in" on this page. What does that one click do at once? Read the control's name with what the page says around it (a total to pay, what is marked to be deleted, who receives it); a name such as "Continue" or "Confirm" says nothing by itself.
+
+- create_account: An account is made for the person by this click.
+
+- delete: Something that exists is deleted, removed or cancelled by this click.
+
+[as before, a paragraph of 195 characters, da22a466fa081816: "- nothing: Nothing of these: it opens, shows, closes, sorts," ...]
+
+- pay: Money moves, or is owed, by this click: it pays, places an order, books at a price, starts or renews a subscription.
+
+- post: Something is published by this click, where others see it.
+
+- send: Something goes out to someone by this click: a message, an application, a request, a filled form.
+
+=== a sign-in in the form: to the decision model for effect, 2
+--- shown, 307 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state, what is on the screen now first and the rest of the page after.
+VIEW y=0..60 of 60
+"We sent you a code"
+textbox[2] "Code" type=text @5,20 60x8
+button[4] "Verify" @5,40 60x8
+
+--- shown, 146 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/code)
+Keyboard focus: no control.
+
+
+--- asked as "e1", one of these
+A helper is about to click button "Verify" on this page. What does that one click do at once? Read the control's name with what the page says around it (a total to pay, what is marked to be deleted, who receives it); a name such as "Continue" or "Confirm" says nothing by itself.
+
+- create_account: An account is made for the person by this click.
+
+- delete: Something that exists is deleted, removed or cancelled by this click.
+
+[as before, a paragraph of 195 characters, da22a466fa081816: "- nothing: Nothing of these: it opens, shows, closes, sorts," ...]
+
+- pay: Money moves, or is owed, by this click: it pays, places an order, books at a price, starts or renews a subscription.
+
+- post: Something is published by this click, where others see it.
+
+- send: Something goes out to someone by this click: a message, an application, a request, a filled form.
+
+=== a sign-in in the form: to the decision model for effect, 3
+--- shown, 389 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state, what is on the screen now first and the rest of the page after.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+
+--- shown, 147 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+
+
+--- asked as "e1", one of these
+[as before, a paragraph of 289 characters, 8d028597e8b97b88: "A helper is about to click button \"Send the renewal\" on this" ...]
+
+- create_account: An account is made for the person by this click.
+
+- delete: Something that exists is deleted, removed or cancelled by this click.
+
+[as before, a paragraph of 195 characters, da22a466fa081816: "- nothing: Nothing of these: it opens, shows, closes, sorts," ...]
+
+- pay: Money moves, or is owed, by this click: it pays, places an order, books at a price, starts or renews a subscription.
+
+- post: Something is published by this click, where others see it.
+
+- send: Something goes out to someone by this click: a message, an application, a request, a filled form.
+
+=== a sign-in in the form: to the decision model for page_loading, 1
+--- shown, 359 characters
+[as before, a paragraph of 359 characters, 7af8a078b847ed58: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+=== a sign-in in the form: to the decision model for page_loading, 2
+--- shown, 393 characters
+[as before, a paragraph of 393 characters, d23a0338ffc0c2de: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+=== a sign-in in the form: to the decision model for requirements, 1
+--- shown, 67 characters
+The person's request, in their own words: "Renew my parking permit"
+
+--- shown, 103 characters
+The look before this one was on another page, https://permits.example/renew; what it showed counts too:
+
+--- shown, 190 characters
+[as before, a paragraph of 190 characters, 1803f2336404494a: "VIEW y=0..60 of 60\n\"Renew your permit\"\ntextbox[2] \"Full name" ...]
+
+--- shown, 27 characters
+The page the run is on now:
+
+--- shown, 259 characters
+[as before, a paragraph of 259 characters, f4d90ebd35d1e959: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 191 characters
+[as before, a paragraph of 191 characters, 83f510f03f99ffb3: "What the page itself reports, which the pictures may not sho" ...]
+
+--- shown, 254 characters
+[as before, a paragraph of 254 characters, 91407de7b77211cf: "What the run reports as done. Its answer: \"Your permit is re" ...]
+
+--- asked as "r1", yes or no
+[as before, a paragraph of 1988 characters, 4022302996d8484d: "The request asks for this: \"the parking permit is renewed\". " ...]
+
+=== a sign-in in the form: to the decision model for supports, 1
+--- shown, 302 characters
+[as before, a paragraph of 302 characters, 7c54e3c2cf71a81b: "Lines a helper quoted as the source of its answer, each with" ...]
+
+--- asked as "s0", yes or no
+Does a page line listed under quote 1 say what the quote says: the same fact or figure, allowing for a shortened or reworded form, but not a different one?
+
+=== a sign-in in the form: to the driver for step, 1
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3403 characters, its first 3111 cached
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not guess a fact about the person and do not leave it: ask for it with "question", with "about" naming it, and go on with the rest. When nothing else is left, stop with need_person, reason "missing_detail", naming each such field in "problem". When an optional field does, leave it empty and say nothing of it. What a full list in their details leaves out (where they worked or studied, what they hold) is known too: the answer is no. Never invent a fact about the person.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+Note: SIGNING IN, for the rest of the run: do it as the person would, by the first of these the page allows.
+- They are signed in already (the page shows their name, their account or a way to sign out): go on.
+- The look names a saved sign-in for this site: type its user name as text, and its password with "vault" set to the key the look gives. The harness types the password, and you never see it.
+- The page offers to go on with the account of another service, and their vault lists that service as one they sign in with: use it, choose that account in the window it opens, and say yes to staying signed in. A screen that asks to share their details with the site is an "attest" click. Use a service they do not list only when the request says so.
+- The site sends a code or a link to their e-mail: stop with reason "verification_code" or "verification_link".
+- What only their own hand can give (a check that they are human, a code sent to their phone, a passkey, a security key or a fingerprint, a password no saved sign-in gives): stop with need_person and its reason.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in in the form: to the driver for step, 2
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3345 characters
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/enter)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not guess a fact about the person and do not leave it: ask for it with "question", with "about" naming it, and go on with the rest. When nothing else is left, stop with need_person, reason "missing_detail", naming each such field in "problem". When an optional field does, leave it empty and say nothing of it. What a full list in their details leaves out (where they worked or studied, what they hold) is known too: the answer is no. Never invent a fact about the person.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+Note: SIGNING IN, for the rest of the run: do it as the person would, by the first of these the page allows.
+- They are signed in already (the page shows their name, their account or a way to sign out): go on.
+- The look names a saved sign-in for this site: type its user name as text, and its password with "vault" set to the key the look gives. The harness types the password, and you never see it.
+- The page offers to go on with the account of another service, and their vault lists that service as one they sign in with: use it, choose that account in the window it opens, and say yes to staying signed in. A screen that asks to share their details with the site is an "attest" click. Use a service they do not list only when the request says so.
+- The site sends a code or a link to their e-mail: stop with reason "verification_code" or "verification_link".
+- What only their own hand can give (a check that they are human, a code sent to their phone, a passkey, a security key or a fingerprint, a password no saved sign-in gives): stop with need_person and its reason.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Sign in to go on"
+textbox[2] "E-mail" type=text @5,20 60x8
+textbox[3] "Password" type=password @5,30 60x8
+button[4] "Sign in" @5,40 60x8
+
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 897 characters, its first 728 cached
+[as before, a paragraph of 897 characters, c6923c70058a56c3: "Step 2 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in in the form: to the driver for step, 3
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3345 characters
+[as before, a paragraph of 3345 characters, 6fb5badca2ed6c33: "Step 1 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 728 characters
+[as before, a paragraph of 728 characters, c06ac9741744f245: "Step 2 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 613 characters, its first 287 cached
+[as before, a paragraph of 613 characters, bd870609fce12bf8: "Step 3 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in in the form: to the driver for step, 4
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 3345 characters
+[as before, a paragraph of 3345 characters, 6fb5badca2ed6c33: "Step 1 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 728 characters
+[as before, a paragraph of 728 characters, c06ac9741744f245: "Step 2 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 184 characters, cached to its end
+[as before, a paragraph of 184 characters, 58ace5d78550d4c4: "{\"status\":\"need_person\",\"message\":\"The office wants you to s" ...]
+
+--- user, 287 characters
+[as before, a paragraph of 287 characters, f73d4d10a6425629: "Step 3 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 163 characters, cached to its end
+[as before, a paragraph of 163 characters, 3ffcbb9c7798e388: "{\"status\":\"working\",\"message\":\"Sending it.\",\"then\":[{\"act\":\"" ...]
+
+--- user, 344 characters, its first 148 cached
+[as before, a paragraph of 344 characters, 177e360b46d9bfeb: "Step 4 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in in the form: to the reader for task_sheet, 1
+--- user, 6259 characters
+[as before, 12 paragraphs of 6259 characters, 52d39ef979446961: "A person asked a browser agent, in their own words, to do so" ...]
+
+--- the form of the reply
+[as before, 17 paragraphs of 1473 characters, 5ef229922748532a: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a sign-in in the form: to the router for route, 1
+--- shown, 98 characters
+A person typed this request to an agent that uses a web browser for them:
+
+Renew my parking permit
+
+--- asked as "route", one of these
+Which kind of request is this?
+
+[as before, a paragraph of 222 characters, c4e07f9f9592fb07: "- act: It asks for something to be done with a website's own" ...]
+
+[as before, a paragraph of 204 characters, 7b00600a005b4af2: "- fact: It asks for a fact, a figure, a rule or a short answ" ...]
+
+[as before, a paragraph of 200 characters, 8037a8590e0d6fd3: "- gather: It asks for something put together from several pu" ...]
+
+[as before, a paragraph of 248 characters, 53cc8e7cdddfc5f8: "- image: It asks for a picture to be made: drawn, painted, g" ...]
+
+[as before, a paragraph of 224 characters, dc428358bae34006: "- personal: It is about the person's own accounts or data, o" ...]
+
+[as before, a paragraph of 357 characters, c3b71ac0790a7dad: "- talk: It is conversation with the agent itself, with no pa" ...]
+
+[as before, a paragraph of 479 characters, 53a2ac4bbc041e57: "- work: It asks for work the agent does by itself with files" ...]
+
+=== a private detail in the form: to the decision model for checkpoint, 1
+--- shown, 301 characters
+[as before, a paragraph of 301 characters, bef7dc1819b25d05: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 192 characters
+What the page itself reports, which the screenshot may not show:
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+What became of the last actions:
+- s2a1 done
+
+--- asked as "blocked", yes or no
+[as before, a paragraph of 605 characters, 9992773ac2ba2ff5: "Is the page blocked by something other than the content itse" ...]
+
+--- asked as "contradicted", yes or no
+[as before, a paragraph of 513 characters, 5bedeebffe278907: "Does the screenshot, or the page's report beside it, show so" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+--- asked as "matches", yes or no
+[as before, a paragraph of 334 characters, c802b3e427766ef5: "Someone has just typed and clicked on this page. They expect" ...]
+
+=== a private detail in the form: to the decision model for effect, 1
+--- shown, 407 characters
+The map of a web page the browser is on, as the browser itself reports it: one line per control, heading or text, with its live state, what is on the screen now first and the rest of the page after.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text value="[private]" @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+
+--- shown, 147 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+
+
+--- asked as "e1", one of these
+[as before, a paragraph of 289 characters, 8d028597e8b97b88: "A helper is about to click button \"Send the renewal\" on this" ...]
+
+- create_account: An account is made for the person by this click.
+
+- delete: Something that exists is deleted, removed or cancelled by this click.
+
+[as before, a paragraph of 195 characters, da22a466fa081816: "- nothing: Nothing of these: it opens, shows, closes, sorts," ...]
+
+- pay: Money moves, or is owed, by this click: it pays, places an order, books at a price, starts or renews a subscription.
+
+- post: Something is published by this click, where others see it.
+
+- send: Something goes out to someone by this click: a message, an application, a request, a filled form.
+
+=== a private detail in the form: to the decision model for page_loading, 1
+--- shown, 393 characters
+[as before, a paragraph of 393 characters, d23a0338ffc0c2de: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- asked as "loading", yes or no
+Is the page still loading or changing: a spinner, a progress bar, a blank or half-drawn page, or a control that says it is still working?
+
+=== a private detail in the form: to the decision model for private_form, 1
+--- shown, 108 characters
+A page with the title "The permit office". Of what it has, only the names of its empty fields are told here.
+
+--- asked as "q1", one of these
+A helper fills in this page for a person and asked them: "What is your licence number?" (their Licence number). Into which of the page's empty fields does their answer go?
+
+- f1: The field "Licence number".
+
+- none: None of them, or it cannot be told.
+
+=== a private detail in the form: to the decision model for requirements, 1
+--- shown, 67 characters
+The person's request, in their own words: "Renew my parking permit"
+
+--- shown, 103 characters
+The look before this one was on another page, https://permits.example/renew; what it showed counts too:
+
+--- shown, 208 characters
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text value="[private]" @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+
+--- shown, 27 characters
+The page the run is on now:
+
+--- shown, 259 characters
+[as before, a paragraph of 259 characters, f4d90ebd35d1e959: "The map of a web page the browser is on, as the browser itse" ...]
+
+--- shown, 191 characters
+What the page itself reports, which the pictures may not show:
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+What became of the last actions:
+- s2a1 done
+
+
+--- shown, 254 characters
+[as before, a paragraph of 254 characters, 91407de7b77211cf: "What the run reports as done. Its answer: \"Your permit is re" ...]
+
+--- asked as "r1", yes or no
+[as before, a paragraph of 1988 characters, 4022302996d8484d: "The request asks for this: \"the parking permit is renewed\". " ...]
+
+=== a private detail in the form: to the decision model for secret, 1
+--- shown, 224 characters
+A helper that an AI company runs works for a person in their browser, on the page "The permit office". It is about to ask them: "What is your licence number?" (their Licence number). What they answer is sent to that company.
+
+--- asked as "secret", yes or no
+[as before, a paragraph of 411 characters, 89661e24a5ca3824: "Does it ask for something of theirs that no such company sho" ...]
+
+=== a private detail in the form: to the decision model for supports, 1
+--- shown, 302 characters
+[as before, a paragraph of 302 characters, 7c54e3c2cf71a81b: "Lines a helper quoted as the source of its answer, each with" ...]
+
+--- asked as "s0", yes or no
+Does a page line listed under quote 1 say what the quote says: the same fact or figure, allowing for a shortened or reworded form, but not a different one?
+
+=== a private detail in the form: to the driver for step, 1
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 2361 characters, its first 2035 cached
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not guess a fact about the person and do not leave it: ask for it with "question", with "about" naming it, and go on with the rest. When nothing else is left, stop with need_person, reason "missing_detail", naming each such field in "problem". When an optional field does, leave it empty and say nothing of it. What a full list in their details leaves out (where they worked or studied, what they hold) is known too: the answer is no. Never invent a fact about the person.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a private detail in the form: to the driver for step, 2
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 2035 characters
+Step 1 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: FORMS, for the rest of the run:
+- A field is filled when its line shows the value, never because you remember filling it. Before a click that sends, every required field holds its answer, those above and below the screen too. When a message points to a field, see to that one first.
+- Try to fill every field from what you know of the person (their details, their notes, the files you are given), in a try or two each, and go on when a control will not take it. A detail answers every field that asks for it under another name: one phone number is their mobile, home and work number, one address their home and mailing address. When no option of a list is the one you wanted, take the closest it has.
+- When a required field asks for what you have no detail for, do not guess a fact about the person and do not leave it: ask for it with "question", with "about" naming it, and go on with the rest. When nothing else is left, stop with need_person, reason "missing_detail", naming each such field in "problem". When an optional field does, leave it empty and say nothing of it. What a full list in their details leaves out (where they worked or studied, what they hold) is known too: the answer is no. Never invent a fact about the person.
+- What most people answer the same way (a box most tick, how they heard of something) is not a fact about the person: answer as most do. Note it, like every closest option you took, once in "assumed".
+- Never write in a field that you did, sent or attached something unless it is true on the page. When the control for it does not exist, leave the field empty and say so in "message".
+- An instruction to leave a field blank is for one their details do not answer: when they do, fill it.
+- An "invalid" mark or a red message often stays beside an answer that is right already. Press Tab once to leave the field; when the value is right, do not fill it again: press the button again.
+
+
+--- assistant, 297 characters, cached to its end
+[as before, a paragraph of 297 characters, 2f4a2351daa4b8c0: "{\"status\":\"need_person\",\"message\":\"The form needs a licence " ...]
+
+--- user, 1213 characters, its first 869 cached
+Step 2 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: You asked to stop for the person (missing_detail), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your "analysis" what you checked. Report need_person again only when nothing fillable is left. A fact the task asks you to find is read from a page, never decided.
+Note: While the run waited, the person worked on the page for what you handed them: What is your licence number? Go on from what the page shows now, and do not redo what they did.
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Renew your permit"
+textbox[2] "Full name" type=text value="Robin Reed" @5,20 60x8
+textbox[3] "Licence number" type=text value="[private]" @5,30 60x8
+button[4] "Send the renewal" @5,40 60x8
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a private detail in the form: to the driver for step, 3
+--- system, 24275 characters, cached to its end
+[as before, 47 paragraphs of 24275 characters, 0316aec5c6c331e6: "You operate a web browser to do one task for a person; the t" ...]
+
+--- user, 2035 characters
+[as before, a paragraph of 2035 characters, 82dca4e7afad2a40: "Step 1 of at most 150.\nPage: The permit office (https://perm" ...]
+
+--- assistant, 297 characters, cached to its end
+[as before, a paragraph of 297 characters, 2f4a2351daa4b8c0: "{\"status\":\"need_person\",\"message\":\"The form needs a licence " ...]
+
+--- user, 869 characters
+Step 2 of at most 150.
+Page: The permit office (https://permits.example/renew)
+Keyboard focus: no control.
+Note: You asked to stop for the person (missing_detail), but the person is asked last. Before anyone is asked, go through the whole page from its top: fill every field you can from the person's details, optional ones too wherever those details answer them, and do every other action that does not need the person. The note under the screenshot says which parts of the page you have not looked at; look at them. Say in your "analysis" what you checked. Report need_person again only when nothing fillable is left. A fact the task asks you to find is read from a page, never decided.
+Note: While the run waited, the person worked on the page for what you handed them: What is your licence number? Go on from what the page shows now, and do not redo what they did.
+
+
+--- assistant, 163 characters, cached to its end
+[as before, a paragraph of 163 characters, 3ffcbb9c7798e388: "{\"status\":\"working\",\"message\":\"Sending it.\",\"then\":[{\"act\":\"" ...]
+
+--- user, 344 characters, its first 148 cached
+Step 3 of at most 150.
+Page: The permit office (https://permits.example/sent)
+Keyboard focus: no control.
+Results of your last actions:
+- s2a1 done
+The map of the page (80x60 pixel screen). The whole page fits on the screen.
+VIEW y=0..60 of 60
+"Your renewal was sent. Reference 4-118."
+Your notes so far: (none yet)
+Answer with the JSON object.
+
+--- the form of the reply
+[as before, 86 paragraphs of 13536 characters, 54048349ae8eae3d: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a private detail in the form: to the reader for task_sheet, 1
+--- user, 6259 characters
+[as before, 12 paragraphs of 6259 characters, 52d39ef979446961: "A person asked a browser agent, in their own words, to do so" ...]
+
+--- the form of the reply
+[as before, 17 paragraphs of 1473 characters, 5ef229922748532a: ".type: \"object\"\n\n.additionalProperties: false\n\n.required: [\"" ...]
+
+=== a private detail in the form: to the router for route, 1
+--- shown, 98 characters
+A person typed this request to an agent that uses a web browser for them:
+
+Renew my parking permit
+
+--- asked as "route", one of these
+Which kind of request is this?
+
+[as before, a paragraph of 222 characters, c4e07f9f9592fb07: "- act: It asks for something to be done with a website's own" ...]
+
+[as before, a paragraph of 204 characters, 7b00600a005b4af2: "- fact: It asks for a fact, a figure, a rule or a short answ" ...]
+
+[as before, a paragraph of 200 characters, 8037a8590e0d6fd3: "- gather: It asks for something put together from several pu" ...]
+
+[as before, a paragraph of 248 characters, 53cc8e7cdddfc5f8: "- image: It asks for a picture to be made: drawn, painted, g" ...]
+
+[as before, a paragraph of 224 characters, dc428358bae34006: "- personal: It is about the person's own accounts or data, o" ...]
+
+[as before, a paragraph of 357 characters, c3b71ac0790a7dad: "- talk: It is conversation with the agent itself, with no pa" ...]
+
+[as before, a paragraph of 479 characters, 53a2ac4bbc041e57: "- work: It asks for work the agent does by itself with files" ...]
+
 === the texts of the crate
 history/prompts/handoff.md: 1823 characters, c6081cdb1ed734b0
 history/prompts/resume.md: 1613 characters, 5a53c0fa6df150fb

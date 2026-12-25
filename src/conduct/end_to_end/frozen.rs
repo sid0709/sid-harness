@@ -7,6 +7,7 @@
 //! After a change that is meant: `SID_WRITE_PROMPTS=1 cargo test --lib frozen`, and read in `frozen/recorded.txt` what
 //! it changed.
 
+mod in_form;
 pub(super) mod kept;
 mod office;
 
@@ -101,7 +102,7 @@ impl Scene {
         clients.sure = RENEWED;
         clients.before.lock().unwrap().extend(replies.iter().map(|reply| (*reply).to_owned()));
         let mut scene = Scene::new(name, goal, clients, kept);
-        scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 0, cards: Cards::default() });
+        scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 0, cards: kept.cards() });
         scene
     }
 
@@ -193,7 +194,7 @@ fn a_human_check_passed_in_auto(kept: &Kept) {
     let mut scene = Scene::at_the_office("check", RENEWAL, &[ASKS_FOR_A_HAND, FILLS, SENDS], kept);
     scene.job.options.decides = true;
     scene.job.options.skills = vec![skill::built_in(skill::CAPTCHA).expect("a skill of the crate")];
-    scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 4, cards: Cards::default() });
+    scene.lines.host = Box::new(Office { seen: scene.seen.clone(), asks: 4, cards: kept.cards() });
     scene.play();
 }
 
@@ -326,6 +327,9 @@ const SCENES: &[(&str, Play)] = &[
     ("what the person said, suggested", what_the_person_said_suggested),
     ("a clear request, where an unclear one is asked about", a_clear_request_where_an_unclear_one_is_asked_about),
     ("an unclear request, and the run its answer begins", an_unclear_request_and_the_run_its_answer_begins),
+    ("a sign-in by hand in Auto, beside the form", in_form::a_sign_in_by_hand_in_auto),
+    ("a sign-in in the form", in_form::a_sign_in_in_the_form),
+    ("a private detail in the form", in_form::a_private_detail_in_the_form),
 ];
 
 #[test]
