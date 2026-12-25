@@ -93,8 +93,10 @@ impl MissionHost {
         mission.apply(&event);
         if let Some(store) = &self.store {
             // Every change goes into the log at once; the snapshot is written again when it holds something a resume
-            // needs. Reading the mission back applies the log after the snapshot, so nothing is lost between them.
-            let kept = store.append(id, &event).and_then(|()| {
+            // needs. Reading the mission back applies the log after the snapshot, so nothing is lost between them. Only a
+            // suggestion stands in the snapshot alone, which loses it once it is answered.
+            let logged = if matches!(event.change, Change::Suggested { .. }) { Ok(()) } else { store.append(id, &event) };
+            let kept = logged.and_then(|()| {
                 if rewrites_snapshot(&event.change) { store.save(id, mission) } else { Ok(()) }
             });
             if let Err(error) = kept {

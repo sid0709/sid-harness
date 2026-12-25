@@ -6,8 +6,10 @@
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, Line, MissionSnapshot, OfferId, OfferState, RunCommand,
 };
+use super::suggested;
 use crate::{
     answers::{NOT_PRIVATE, NOT_PRIVATE_SECRET},
+    memories::suggested::NotKept,
     sealed::Sealed,
 };
 
@@ -26,6 +28,15 @@ pub trait MissionVault {
     /// docs/diary-memory-keys.md §5.5): an open answer then only goes to the run, and a yes or no is not kept here.
     fn keeps_memories(&self) -> bool {
         false
+    }
+    /// The person's word on a suggestion of the Memory Vault's, with their own words in its place if they changed it
+    /// (`Keeper::answer_suggestion`). A platform that never suggests has none waiting.
+    fn answer_suggestion(&mut self, _suggestion: &str, _keep: bool, _text: Option<&str>) -> Result<(), NotKept> {
+        Err(NotKept::Gone)
+    }
+    /// The person wants no more suggestions, and none of those `_shown` (`Keeper::stop_suggesting`).
+    fn stop_suggesting(&mut self, _shown: &[String]) -> Result<(), NotKept> {
+        Err(NotKept::Gone)
     }
 }
 
@@ -122,6 +133,8 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
         },
         Intent::TakeOver | Intent::GiveBack => Effects::default(),
         Intent::Forget { memory } => forget(mission, memory),
+        Intent::Remember { suggestion, keep, text } => suggested::remember(mission, suggestion, keep, text.as_deref(), vault),
+        Intent::StopSuggesting => suggested::stop_suggesting(mission, vault),
     }
 }
 

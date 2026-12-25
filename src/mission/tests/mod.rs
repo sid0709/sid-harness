@@ -8,6 +8,7 @@ mod host;
 mod intend;
 mod reduce;
 mod store;
+mod suggested;
 mod told;
 
 use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};

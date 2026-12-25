@@ -14,11 +14,13 @@ mod ask;
 mod form;
 mod memory;
 mod sent;
+mod suggested;
 
 pub use ask::*;
 pub use form::*;
 pub use memory::*;
 pub use sent::*;
+pub use suggested::*;
 
 /// One change of a mission, numbered by its host from 1 in the order the changes happened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,6 +97,11 @@ pub enum Change {
     Remembered { memories: Vec<MemoryLine> },
     /// The person took back a memory the writer had just kept (`Intent::Forget`).
     Forgotten { memory: String },
+    /// What the writer found and the person is asked about first, or told of. A mission's log leaves it out: what they then
+    /// turn down is kept nowhere.
+    Suggested { suggested: Suggested },
+    /// The person said yes (`kept`) or no to a suggestion, or it waits no more.
+    SuggestionClosed { suggestion: String, kept: bool },
 }
 
 /// An answer a run offered to keep: offers are numbered anew by each run, like questions.
@@ -151,6 +158,9 @@ pub struct MissionSnapshot {
     /// The person holds the run's tab (they took it over), and the run waits until they give it back.
     #[serde(default)]
     pub taken: bool,
+    /// What the last run left for the person to say yes to, until they answer or ask for something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<Suggested>,
 }
 
 /// Whether a run goes on, and what it waits for.

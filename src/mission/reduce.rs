@@ -95,6 +95,8 @@ impl MissionSnapshot {
                     }
                 }
             }
+            Change::Suggested { suggested } => self.suggest(suggested),
+            Change::SuggestionClosed { suggestion, kept } => self.close_suggestion(suggestion, *kept, event.at_ms),
         }
         true
     }
@@ -113,6 +115,7 @@ impl MissionSnapshot {
         self.run = RunState::Working;
         self.ended = None;
         self.status = None;
+        self.suggested = None;
         self.started_at_ms = Some(at_ms);
         if self.title.is_empty() {
             self.title = title(goal);

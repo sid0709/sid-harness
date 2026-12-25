@@ -29,6 +29,15 @@ pub enum Intent {
     GiveBack,
     /// The person takes back a memory the writer just kept.
     Forget { memory: String },
+    /// The person's yes (`keep`) or no to a suggestion, with the words they wrote in its place if they changed it.
+    Remember {
+        suggestion: String,
+        keep: bool,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// The person wants no more suggestions.
+    StopSuggesting,
 }
 
 /// What the run is told. It can carry private words, so it cannot be saved (`Sealed`).

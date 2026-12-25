@@ -4,6 +4,7 @@
 //! and tells it what happened; the keeper decides what is kept, by which model and when, and does the slow part on a
 //! thread of its own. A window that keeps nothing (a guest's, a private one) makes none.
 
+mod suggest;
 #[cfg(test)]
 mod tests;
 
@@ -147,7 +148,8 @@ impl Keeper {
 
     /// A run of a mission ended, with `snapshot` as it then stood: the Memory Vault's writer keeps what lasts of what the
     /// person said in that run, on a thread of its own, and `done` is handed the change to record in the mission when
-    /// something changed. Nothing when the person said nothing, or there is no model.
+    /// something changed. Nothing when the person said nothing, or there is no model. A platform that can ask the person
+    /// first calls `suggest_after_run` in its place.
     pub fn run_ended(&self, snapshot: &MissionSnapshot, done: impl FnOnce(Change) + Send + 'static) {
         let said = writer::words_of_run(snapshot);
         if !said.iter().any(|said| said.person) || self.models.is_none() {

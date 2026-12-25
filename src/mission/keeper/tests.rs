@@ -1,3 +1,5 @@
+mod suggest;
+
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,
