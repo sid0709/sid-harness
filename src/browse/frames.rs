@@ -8,6 +8,7 @@
 //! platform as it came.
 
 mod fill;
+mod forms;
 mod join;
 mod place;
 mod rest;
@@ -257,6 +258,11 @@ impl Page for Framed {
             "choose" | "private" => self.at_keyboard(page, operation, args),
             "mind_passwords" => self.mind_passwords(page),
             "fill" => self.fill(page, args),
+            "forms" => self.forms(page),
+            "form_field" => {
+                let id = number(&args["id"]);
+                self.on_node(page, operation, args, id, |args, local| args["id"] = json!(local))
+            }
             "target" => match number(&args[0]).and_then(|id| self.holder(page, id)) {
                 Some((part, local)) => self.target(page, &part, local, args[1].as_bool().unwrap_or(false)),
                 None => self.inner.script(page, operation, args),

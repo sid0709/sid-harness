@@ -1,5 +1,6 @@
 mod fill;
 mod focus;
+mod forms;
 mod join;
 mod place;
 
@@ -107,7 +108,7 @@ fn page_map() -> Value {
 
 impl Page for Embedding {
     fn frame(&self, _page: PageId) -> Result<Frame, PageError> {
-        Ok(Frame::default())
+        Ok(Frame { url: "https://account.example/create".into(), ..Frame::default() })
     }
 
     fn ready(&self, _page: PageId) -> Result<(), PageError> {
@@ -138,6 +139,7 @@ impl Page for Embedding {
             "fill" => self.filled("page", &args),
             "choose" => self.chosen.clone(),
             "private" if !self.own_field => Value::Null,
+            "forms" => json!([{"id": 5, "url": "https://account.example/create", "fields": [{"id": 4}], "button": null}]),
             "target" => json!({"role": "heading", "name": "Create Your Account", "x": 300, "y": 140}),
             "rest" => {
                 std::thread::sleep(self.page_rest.1);
@@ -184,6 +186,7 @@ impl Page for Embedding {
             "read" => json!("Month"),
             "input" if args["type"] == "dropdown" => json!({"dropdown": self.dropdown == "F1"}),
             "fill" => self.filled("F1", &args),
+            "forms" => json!([{"id": 9, "url": "https://signin.example/widget?app=1", "fields": [{"id": 1}, {"id": 7}], "button": {"id": 8}}]),
             "rest" => self.frame_rest.clone(),
             "box" => json!({"x": 20, "y": 100, "w": 120, "h": 40}),
             _ => json!(true),
