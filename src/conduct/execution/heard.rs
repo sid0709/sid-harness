@@ -88,7 +88,7 @@ pub(super) fn apply(
             label,
             value,
         } => {
-            browser.keep_secret(&key, &value);
+            browser.keep_secret(&key, value.open());
             agent.answer_private(id, &question, &key, &label)
         }
         RunCommand::Continue => agent.say(

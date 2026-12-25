@@ -6,6 +6,10 @@
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, Line, MissionSnapshot, OfferId, OfferState, RunCommand,
 };
+use crate::{
+    answers::{NOT_PRIVATE, NOT_PRIVATE_SECRET},
+    sealed::Sealed,
+};
 
 /// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
 /// still says what the run is told.
@@ -42,7 +46,7 @@ pub struct KeptDetail {
 pub enum DetailReply {
     Text { text: String },
     /// Given privately: the run's browser types `value` by `key`, and the model never reads it.
-    Private { key: String, label: String, value: String },
+    Private { key: String, label: String, value: Sealed },
 }
 
 /// What the vault made of a Yes or No: what it kept (empty when nothing), and what the run is told.
@@ -177,9 +181,12 @@ fn give_answer(mission: &MissionSnapshot, id: &AskId, answer: AskAnswer, vault: 
     };
     match (answer, &ask.kind) {
         (AskAnswer::Decision { allow, said }, kind) if kind.is_decision() => told_answer(ask, said, Some(allow)),
-        (AskAnswer::Text { text }, AskKind::Reply | AskKind::Private) => told_answer(ask, text, None),
+        (AskAnswer::Text { text }, AskKind::Reply) => told_answer(ask, text, None),
+        // Words on its card would be read as those of the composer are, also when a program outside sends them.
+        (AskAnswer::Text { .. }, AskKind::Private) => refuse(Refusal::EnterOnPage),
+        // One that asks for a secret is answered privately, whatever a view says of its answer.
         (AskAnswer::Detail { text, private }, AskKind::Detail { about, .. }) => {
-            detail(mission, ask, about, &text, private, vault)
+            detail(mission, ask, about, &text, private || ask.question.secret, vault)
         }
         _ => refuse(Refusal::NotOpen),
     }
@@ -206,6 +213,7 @@ fn detail(
     let kept = match kept {
         Ok(Some(kept)) => kept,
         Ok(None) => return Effects::default(),
+        Err(note) if ask.question.secret && note == NOT_PRIVATE => return refuse(Refusal::Vault { note: NOT_PRIVATE_SECRET.into() }),
         Err(note) => return refuse(Refusal::Vault { note }),
     };
     let KeptDetail { card, said, reply, follow_up } = kept;

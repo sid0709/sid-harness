@@ -28,6 +28,7 @@ pub use config::Config;
 pub(crate) use standing::Instruction;
 pub(crate) use unread::Unread;
 use observation::*;
+pub(crate) use observation::MAX_ABOUT_CHARS;
 pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};
 
 use std::collections::{BTreeMap, HashMap};

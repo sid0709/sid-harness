@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::mission::RunCommand;
+use crate::{mission::RunCommand, sealed::Sealed};
 
 pub(super) struct Inbox<'a> {
     commands: &'a Receiver<RunCommand>,
@@ -17,7 +17,7 @@ pub(super) struct Inbox<'a> {
     /// The questions whose asker is gone, by their ids: what they asked.
     orphaned: RefCell<HashMap<String, String>>,
     /// The details the person gave privately, by their keys.
-    private: RefCell<Vec<(String, String)>>,
+    private: RefCell<Vec<(String, Sealed)>>,
 }
 
 impl<'a> Inbox<'a> {
@@ -82,7 +82,7 @@ impl<'a> Inbox<'a> {
     }
 
     /// The details the person gave the run privately, by their keys, for the browsers of what it gives out (`workers`).
-    pub(super) fn private(&self) -> Vec<(String, String)> {
+    pub(super) fn private(&self) -> Vec<(String, Sealed)> {
         self.private.borrow().clone()
     }
 
@@ -177,6 +177,6 @@ mod tests {
         assert_eq!(said(), message("no (my answer to: North shop: which size?)"));
         assert_eq!(said(), answer("q4", "Blue", None), "the run's own questions are answered as ever");
         assert_eq!(said(), private, "and no private word becomes a message");
-        assert_eq!(inbox.private(), [("card".to_owned(), "1".to_owned())]);
+        assert_eq!(inbox.private(), [("card".to_owned(), "1".into())]);
     }
 }

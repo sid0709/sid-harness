@@ -5,10 +5,15 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::sealed::Sealed;
+
 /// What a question's card says when the person asked to keep the answer private and it could not
 /// be: the card stays open.
 pub const NOT_PRIVATE: &str =
     "It could not be kept privately. Untick Keep private, or fill it in on the page yourself.";
+
+/// The same for a question whose answer is private whatever the person ticks (`Question::secret`): there is no tick to take off.
+pub const NOT_PRIVATE_SECRET: &str = "It could not be kept privately. Fill it in on the page yourself.";
 
 /// The longest title a question gives a kept answer.
 const LONGEST_TITLE: usize = 110;
@@ -29,7 +34,7 @@ pub enum Reply {
     Private {
         key: String,
         label: String,
-        value: String,
+        value: Sealed,
     },
 }
 
@@ -121,7 +126,7 @@ pub fn answered(
         Some(note) if private => Reply::Private {
             key: note.id,
             label: note.path,
-            value: value.to_owned(),
+            value: value.into(),
         },
         _ => Reply::Text(value.to_owned()),
     };

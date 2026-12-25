@@ -41,6 +41,9 @@ pub struct Question {
     /// as a private detail, and the model types it by its key and never reads it (`Agent::answer_private`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private: bool,
+    /// It asks for something no AI company should be given (`ask/secret.rs`): private whatever the person ticks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// This question approves a pending connected-tool call.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tool: bool,

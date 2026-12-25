@@ -78,7 +78,7 @@ pub(super) fn entry_for(s: &Session, obs: &Observation, stale: u32) -> StepTrace
 }
 
 /// The most characters the name of a detail asked for keeps (`Question::about`): the title it is kept under.
-pub(super) const MAX_ABOUT_CHARS: usize = 80;
+pub(crate) const MAX_ABOUT_CHARS: usize = 80;
 /// The most answers a question offers as buttons: a page's longer list is answered in words.
 pub(super) const MAX_QUESTION_OPTIONS: usize = 12;
 /// What a run in auto mode is told when it asks the person something anyway: the person takes no part there and is not asked

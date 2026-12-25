@@ -42,7 +42,7 @@ pub use engine::{evidence, gate, milestones, progress, recover, run, session, st
 pub use history::{chat, compact, fold, memory, resume, summary, thread};
 pub use learned::{learn, plans, recipes};
 pub use llm::{decisions, model, openrouter, prompt, spoken};
-pub use person::{answers, diary, grants, handed, keys, memories, profile, secrets, skill, vault};
+pub use person::{answers, diary, grants, handed, keys, memories, profile, sealed, secrets, skill, vault};
 pub use record::{ending, meter, report, resource, trace};
 pub use see::{anchor, change, focus, map, mark, observe, page};
 pub use start::{intake, lookup, queries, replan, route, sites};

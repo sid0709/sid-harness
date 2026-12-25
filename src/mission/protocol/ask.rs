@@ -1,5 +1,7 @@
 //! A run's question in a mission: which it is, what kind, how it stands, and how a view answers it.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::run::Question;
@@ -79,7 +81,8 @@ pub enum AskState {
     Closed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// How a question is answered on its card. A detail's words are not printed, whether they are private or not.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AskAnswer {
     /// One of the question's options, or words for a plain question.
@@ -88,4 +91,16 @@ pub enum AskAnswer {
     Decision { allow: bool, said: String },
     /// A detail of the person's, which the vault keeps (privately or not) and the run is told.
     Detail { text: String, private: bool },
+}
+
+impl fmt::Debug for AskAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Text { text } => f.debug_struct("Text").field("text", text).finish(),
+            Self::Decision { allow, said } => f.debug_struct("Decision").field("allow", allow).field("said", said).finish(),
+            Self::Detail { text: _, private } => {
+                f.debug_struct("Detail").field("text", &format_args!("(private)")).field("private", private).finish()
+            }
+        }
+    }
 }

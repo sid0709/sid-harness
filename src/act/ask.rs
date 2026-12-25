@@ -11,6 +11,7 @@
 
 mod decisions;
 mod same_wish;
+mod secret;
 mod surely;
 
 use std::collections::BTreeMap;

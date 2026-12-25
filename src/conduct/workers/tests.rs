@@ -60,7 +60,7 @@ fn what_the_person_gave_the_run_is_handed_to_its_parts() {
         assert_eq!((task.goal.as_str(), task.language.as_str()), ("Ask each shop", "Korean"), "the task as it is by now");
         assert_eq!(given.profile.facts, "The person is Jane.");
         assert_eq!((given.kept.get("phone"), given.tools.get("mail.send")), (Some(&true), Some(&ToolGrant::Allowed)));
-        assert_eq!(given.private, [("card".to_owned(), "41".to_owned())]);
+        assert_eq!(given.private, [("card".to_owned(), "41".into())]);
     });
 }
 
