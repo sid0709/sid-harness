@@ -4,11 +4,13 @@
 //! merges them with the missions and orders them (`today`), so every view lists the day the same way. The items carry
 //! the data alone: a view says them in its own words.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
     board::{self, Need},
-    protocol::{AskKind, Line, MissionSnapshot},
+    protocol::{AskKind, FormState, Line, MissionSnapshot},
 };
 
 /// How far ahead Upcoming looks: the next two days.
@@ -249,21 +251,25 @@ pub fn today<'a>(missions: impl IntoIterator<Item = (&'a str, &'a MissionSnapsho
 /// What a mission is on the rail: what it waits for, oldest first; else its run that works; else nothing.
 fn of_mission(id: &str, mission: &MissionSnapshot) -> Option<Item> {
     // What it waits on the person for is the board's list too (`board::needs`): one rule for the rail and the cards.
-    let mut needs: Vec<(u64, Kind, &str)> = board::needs(mission)
+    let mut needs: Vec<(u64, Kind, Cow<'_, str>)> = board::needs(mission)
         .into_iter()
         .map(|need| match need {
-            Need::Handoff(message) => (mission.updated_ms, Kind::Handoff, message),
-            Need::Part(piece) => (mission.updated_ms, Kind::Handoff, piece.said.as_str()),
-            Need::Taken => (mission.updated_ms, Kind::TakenOver, ""),
+            Need::Handoff(message) => (mission.updated_ms, Kind::Handoff, message.into()),
+            Need::Part(piece) => (mission.updated_ms, Kind::Handoff, piece.said.as_str().into()),
+            Need::Taken => (mission.updated_ms, Kind::TakenOver, "".into()),
+            Need::Form(form) => {
+                let kind = if form.state == FormState::ByHand { Kind::Handoff } else { Kind::Detail };
+                (mission.updated_ms, kind, form.wants().into())
+            }
             Need::Ask(ask) => {
                 let kind = match &ask.kind {
                     AskKind::Permission | AskKind::ToolPermission => Kind::Approval,
                     AskKind::Detail { .. } | AskKind::Private => Kind::Detail,
                     AskKind::Reply => Kind::Question,
                 };
-                (known(ask.asked_ms, mission.updated_ms), kind, ask.question.text.as_str())
+                (known(ask.asked_ms, mission.updated_ms), kind, ask.question.text.as_str().into())
             }
-            Need::Fact(fact) => (known(fact.asked_ms, mission.updated_ms), Kind::Fact, fact.question.as_str()),
+            Need::Fact(fact) => (known(fact.asked_ms, mission.updated_ms), Kind::Fact, fact.question.as_str().into()),
         })
         .collect();
     let source = Source::Mission { id: id.to_owned() };
@@ -276,7 +282,7 @@ fn of_mission(id: &str, mission: &MissionSnapshot) -> Option<Item> {
             source,
             kind,
             title,
-            detail: clip(detail),
+            detail: clip(&detail),
             at_ms: Some(at),
             ends_ms: None,
             more,

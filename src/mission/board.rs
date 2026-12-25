@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     Piece,
-    protocol::{Ask, AskState, Ending, Fact, How, Line, MissionSnapshot, RunState},
+    protocol::{Ask, AskState, Ending, Fact, How, Line, MissionSnapshot, RunState, SecureForm},
 };
 use crate::{
     milestones::State,
@@ -24,14 +24,16 @@ pub enum Need<'a> {
     Part(&'a Piece),
     /// The person holds its run's tab.
     Taken,
-    /// A question still open.
+    /// Its run's secure form: the person fills it in, or does it on the page.
+    Form(&'a SecureForm),
+    /// A question still open, which its form does not answer.
     Ask(&'a Ask),
     /// A yes-or-no about the person, not answered yet.
     Fact(&'a Fact),
 }
 
 /// Everything `mission` waits on the person for: the handoff, else the parts of the task that wait for them; the tab they
-/// hold, the open questions as they were asked, then the yes-or-nos. The Today rail (`agenda`) and the cards go by this
+/// hold, its run's secure form, the open questions as they were asked, then the yes-or-nos. The Today rail (`agenda`) and the cards go by this
 /// one list.
 pub fn needs(mission: &MissionSnapshot) -> Vec<Need<'_>> {
     let mut needs = Vec::new();
@@ -47,7 +49,8 @@ pub fn needs(mission: &MissionSnapshot) -> Vec<Need<'_>> {
     if mission.taken {
         needs.push(Need::Taken);
     }
-    needs.extend(mission.asks.iter().filter(|ask| ask.state == AskState::Open).map(Need::Ask));
+    needs.extend(mission.form.as_ref().filter(|form| form.state.is_open()).map(Need::Form));
+    needs.extend(mission.asks.iter().filter(|ask| ask.state == AskState::Open && !mission.is_in_form(&ask.id)).map(Need::Ask));
     needs.extend(mission.facts.iter().filter(|fact| fact.answered.is_none()).map(Need::Fact));
     needs
 }

@@ -166,14 +166,15 @@ fn refuse(why: Refusal) -> Effects {
 }
 
 /// Words typed in the composer. With no run going on they begin one. Otherwise they answer the first open
-/// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them. A card
+/// question of the run that is not for a detail (a detail has a field of its own) and not in its secure form, or the run goes on with them. A card
 /// of several questions closes with them: they go out as they are, as the answer or as something new.
 fn typed(mission: &MissionSnapshot, text: String) -> Effects {
     if !mission.run.is_running() {
         return Effects { changes: unpicked(mission).into_iter().collect(), begin: Some(text.clone()), order: Some(text), ..Effects::default() };
     }
     let first = mission.asks.iter().find(|ask| {
-        ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail() && mission.round_of(&ask.id).is_none()
+        let elsewhere = ask.kind.is_detail() || mission.is_in_form(&ask.id) || mission.round_of(&ask.id).is_some();
+        ask.id.leg == mission.leg && ask.state == AskState::Open && !elsewhere
     });
     match first {
         Some(ask) if ask.kind.is_decision() => refuse(Refusal::UseDecision),

@@ -1,8 +1,13 @@
 //! The run's secure form in the mission: how it stands, and that it goes with its run.
 
-use super::Script;
+use super::{Script, choice, private};
 use crate::forms::FieldKind;
-use crate::mission::{AskId, AskState, Change, Effects, FormId, FormReply, FormState, MissionHost, Refusal, RunCommand, SecureField, SecureForm, Told, fill_in};
+use crate::mission::{
+    AskId, AskState, Change, Effects, FormId, FormReply, FormState, Intent, MissionHost, Refusal, RunCommand, SecureField, SecureForm, Told,
+    agenda::{Feed, Kind, Section, today},
+    board::{Need, Standing, card, needs},
+    fill_in, intend,
+};
 use crate::run::Question;
 
 fn form() -> SecureForm {
@@ -119,4 +124,53 @@ fn a_mission_with_no_form_is_kept_as_before() {
     let kept = serde_json::to_string(&script.mission).unwrap();
     assert!(!kept.contains("form"), "{kept}");
     assert_eq!(serde_json::from_str::<crate::mission::MissionSnapshot>(&kept).unwrap(), script.mission);
+}
+
+/// A form that is up is one thing the mission needs, with the questions it answers; while the browser types, it needs nothing.
+#[test]
+fn a_mission_needs_the_person_while_its_form_does() {
+    let mut script = Script::new();
+    script.begun("Renew the permit").asked(private("q1")).asked(choice("q2"));
+    let mut told = |state| {
+        script.change(Told::Form(Some(SecureForm { state, ..form() })).change(1));
+        let form = script.mission.form.clone().expect("the form");
+        let own = script.mission.asks[1].clone();
+        let needs = needs(&script.mission);
+        assert!(needs.contains(&Need::Ask(&own)), "one that it does not answer");
+        (needs.contains(&Need::Form(&form)), needs.len())
+    };
+    for state in [FormState::Open, FormState::NotTaken, FormState::Changed, FormState::ByHand] {
+        assert_eq!(told(state), (true, 2), "{state:?}");
+    }
+    for state in [FormState::Filling, FormState::Sent] {
+        assert_eq!(told(state), (false, 1), "{state:?}");
+    }
+
+    let mut script = Script::new();
+    script.begun("Renew the permit").asked(private("q1"));
+    let line = |script: &Script| {
+        let line = today([("permit", &script.mission)], &Feed::default(), script.at_ms).remove(0);
+        (line.section, line.kind, line.detail, line.more)
+    };
+    script.change(Told::Form(Some(form())).change(1));
+    assert_eq!(card(&script.mission).standing, Standing::NeedsYou);
+    assert_eq!(line(&script), (Section::NeedsYou, Kind::Detail, "Licence number".into(), 0));
+    script.change(Told::Form(Some(SecureForm { state: FormState::Filling, ..form() })).change(1));
+    assert_eq!(card(&script.mission).standing, Standing::Working);
+    script.change(Told::Form(Some(SecureForm { state: FormState::ByHand, ..form() })).change(1));
+    assert_eq!(line(&script), (Section::NeedsYou, Kind::Handoff, "Licence number".into(), 0));
+}
+
+/// The form has a field for its questions: words in the composer are none of them, and go to the run as they are.
+#[test]
+fn typed_words_leave_a_question_in_the_form_to_its_field() {
+    let mut script = Script::new();
+    script.begun("Renew the permit").asked(private("q1"));
+    let typed = |script: &Script| intend(&script.mission, Intent::Type { text: "Send it again".into() }, &mut super::FakeVault::default());
+    assert_eq!(typed(&script).refused, Some(Refusal::EnterOnPage));
+    script.change(Told::Form(Some(form())).change(1));
+    let effects = typed(&script);
+    assert_eq!((effects.refused, effects.commands), (None, vec![RunCommand::Message { text: "Send it again".into() }]));
+    script.change(Told::Form(None).change(1));
+    assert_eq!(typed(&script).refused, Some(Refusal::EnterOnPage));
 }

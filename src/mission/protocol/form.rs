@@ -50,6 +50,12 @@ impl SecureForm {
         form.asks.iter_mut().for_each(|ask| ask.leg = leg);
         form
     }
+
+    /// What it asks for, in the names of its fields.
+    pub fn wants(&self) -> String {
+        let names = self.fields.iter().map(|field| field.name.as_str()).filter(|name| !name.is_empty());
+        names.collect::<Vec<_>>().join(", ")
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

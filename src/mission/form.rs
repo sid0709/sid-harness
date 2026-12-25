@@ -1,7 +1,7 @@
 //! The run's secure form in a mission: what comes of what the person does with it, and what its questions come to. What they type is no
 //! `Intent`: an intent can be saved and sent on, and their words cannot (`Sealed`).
 
-use super::protocol::{AskState, Change, FormId, FormReply, FormState, MissionSnapshot, RunCommand, SecureForm};
+use super::protocol::{AskId, AskState, Change, FormId, FormReply, FormState, MissionSnapshot, RunCommand, SecureForm};
 use super::{Effects, Refusal};
 
 /// What a question's card says once the person gave its answer through the form or on the page.
@@ -32,6 +32,11 @@ fn fits(state: FormState, reply: &FormReply) -> bool {
 }
 
 impl MissionSnapshot {
+    /// Whether the person answers this question in the run's form, and not where it is asked.
+    pub fn is_in_form(&self, ask: &AskId) -> bool {
+        self.form.as_ref().is_some_and(|form| form.asks.contains(ask))
+    }
+
     /// The form as the run told it. A question it answers is closed when its answer is given, with no word of it in the chat; one that is no
     /// longer in the same form was left empty.
     pub(super) fn form_told(&mut self, form: &Option<SecureForm>) {
