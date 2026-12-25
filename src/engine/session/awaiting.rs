@@ -27,12 +27,14 @@ pub struct Awaiting {
     pub asked: u32,
     pub asked_at: Option<Instant>,
     pub typing: Typing,
+    /// They type there what a private question of the run asked for.
+    pub private: bool,
 }
 
 impl Awaiting {
     /// A wait for the answer to `question`, which ends the run with `stop` when none comes.
     pub(crate) fn answer(question: String, stop: StopInfo, message: String, answer: Option<String>) -> Self {
-        Self { question, stop, message, answer, hand: false, url: String::new(), base: None, last: None, asked: 0, asked_at: None, typing: Typing::default() }
+        Self { question, stop, message, answer, hand: false, url: String::new(), base: None, last: None, asked: 0, asked_at: None, typing: Typing::default(), private: false }
     }
 
     /// A wait for the person's own hand, for what `stop` names, on the page at `url`.
@@ -40,8 +42,9 @@ impl Awaiting {
         Self { hand: true, url, typing, ..Self::answer(String::new(), stop, message, answer) }
     }
 
-    /// Whether the person types something private on the page meanwhile: their sign-in, or a code sent to them (`run/by_hand.rs`).
+    /// Whether the person types something private on the page meanwhile: their sign-in, a code sent to them, or what a private question asked
+    /// for (`run/by_hand.rs`).
     pub(crate) fn by_hand(&self) -> bool {
-        self.hand && matches!(self.stop.reason, StopReason::Credentials | StopReason::VerificationCode)
+        self.hand && (self.private || matches!(self.stop.reason, StopReason::Credentials | StopReason::VerificationCode))
     }
 }

@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::ports::Answer;
+use crate::task::Irreversible;
 
 /// How likely it must be that a click does something the person is to be asked about.
 const EFFECT_AT: f64 = 0.7;
@@ -35,7 +36,7 @@ impl Agent {
     /// says so.
     pub(super) fn read_effects(&self, s: &mut Session, obs: &Observation, planned: &mut [Action]) {
         let guarded = |commit: Commit| commit.irreversible().is_some_and(|kind| s.task.allowance_on(&obs.url, &s.home, kind) != Allowance::Auto);
-        let guards: Vec<Commit> = EFFECTS.iter().map(|(_, commit, _)| *commit).filter(|commit| guarded(*commit)).collect();
+        let guards = guards(s, &obs.url);
         if guards.is_empty() {
             return;
         }
@@ -66,6 +67,29 @@ impl Agent {
             }
         }
     }
+}
+
+impl Agent {
+    /// What pressing the button named `button` of a form does beyond the page, of what the person is to be asked about or keeps for themselves:
+    /// nothing of it (`Some(None)`), or one of them. None when nobody could read it.
+    pub(crate) fn read_press(&self, s: &mut Session, obs: &Observation, button: &str) -> Option<Option<Irreversible>> {
+        let guards = guards(s, &obs.url);
+        if guards.is_empty() {
+            return Some(None);
+        }
+        let name = if button.trim().is_empty() { "button".to_string() } else { format!("button {:?}", button.trim()) };
+        let decision = Decision { state: page_state(obs, s.task.dom_mode(), false), questions: BTreeMap::from([(effect_key(0), effect_question(&name))]), rule: "effect" };
+        let verdicts = self.decide_surely(s, decision, "what the button of a form the person fills in does beyond the page").ok()?;
+        let read = effect_of(verdicts.answers.get(&effect_key(0))?, &guards).map(|(commit, _)| commit);
+        self.log_event(s, "effect", serde_json::json!({"action": "form", "said": Commit::default(), "read": read}));
+        Some(read.and_then(Commit::irreversible))
+    }
+}
+
+/// The kinds of effect the person is to be asked about on this page, or keeps for themselves.
+fn guards(s: &Session, url: &str) -> Vec<Commit> {
+    let guarded = |commit: Commit| commit.irreversible().is_some_and(|kind| s.task.allowance_on(url, &s.home, kind) != Allowance::Auto);
+    EFFECTS.iter().map(|(_, commit, _)| *commit).filter(|commit| guarded(*commit)).collect()
 }
 
 /// Whether the click could be one that commits: a button, a menu's item, a part of the page with no role of its own, or a

@@ -418,15 +418,7 @@ impl Agent {
         match allowance {
             Allowance::Ask => {
                 dropped.push(format!("{what} was held back ({with} with it): the person is asked first whether the run may {}", kind.verb()));
-                if s.asked_for.insert(kind) {
-                    s.asked_at.insert(kind, url.to_string());
-                    let question = Asked {
-                        id: format!("q{}", s.questions.len() + 1),
-                        text: format!("May the run {} on your behalf ({what})? Answer yes or no.", kind.verb()),
-                        allows: Some(kind),
-                        ..Default::default()
-                    };
-                    s.questions.push(question.clone());
+                if let Some(question) = s.ask_leave(url, kind, &what) {
                     s.asked_now.push(question);
                 }
                 s.notes.push(format!(
