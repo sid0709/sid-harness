@@ -166,7 +166,7 @@
         for (let at = el, level = 0; at && level < 4; at = chain(at)[0], level++) {
             for (let before = at.previousSibling; before; before = before.previousSibling) {
                 const drawn = before.nodeType === Node.ELEMENT_NODE;
-                if (drawn && [before, ...everything(before, [])].some(other => typable(other) || presses(other))) return "";
+                if (drawn && [before, ...everything(before, [])].some(other => typable(other) || presses(other) || tag(other) === "textarea")) return "";
                 if (drawn ? !before.getBoundingClientRect().height : before.nodeType !== Node.TEXT_NODE) continue;
                 const words = plain(drawn ? before.innerText : before.textContent);
                 if (words) return words;
@@ -175,7 +175,10 @@
         return "";
     };
     const nameOf = els => {
-        const [first] = els, own = plain(label(first));
+        const [first] = els;
+        // The text of a box of several lines is what it holds, and would be read as a part of its label.
+        const holds = tag(first) === "textarea" && first.textContent;
+        const own = plain(holds ? attribute(first, "aria-label") || caption(first) || attribute(first, "placeholder") : label(first));
         if (els.length > 1) {
             const around = chain(first).filter(at => els.every(el => within(el, at))).slice(0, 4);
             const group = around.find(at => tag(at) === "fieldset" || role(at) === "group");

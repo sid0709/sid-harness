@@ -85,6 +85,13 @@ test('how much a field holds is told, and never what', () => {
     assert.deepEqual(form.fields.map(({holds, required}) => [holds, required]), [[9, false], [13, true]]);
     const told = JSON.stringify([form, page(html).run('form_field', {id: form.fields[1].id, act: 'length'})]);
     assert.ok(!told.includes('kim') && !told.includes('quiet'), told);
+    // Nor as the name of one without a label, or of a box whose text stands in its label.
+    const names = html => only(`<form>${html}</form>`).fields.map(field => field.name);
+    assert.deepEqual(names('<input value="kim.minji"><input type=password value="quiet harbour">'), ['', '']);
+    assert.deepEqual(names('<textarea>quiet harbour</textarea><input>'), ['', '']);
+    assert.deepEqual(names('<label>Remarks<textarea>quiet harbour</textarea></label>'), ['Remarks']);
+    assert.deepEqual(names('<textarea aria-label=Remarks>quiet harbour</textarea>'), ['Remarks']);
+    assert.deepEqual(names('<div><textarea readonly>quiet harbour</textarea></div><input>'), ['']);
 });
 
 test('the button is the one that Enter presses', () => {
