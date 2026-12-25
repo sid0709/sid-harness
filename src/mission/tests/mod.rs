@@ -3,6 +3,7 @@
 
 mod agenda;
 mod board;
+mod form;
 mod host;
 mod intend;
 mod reduce;

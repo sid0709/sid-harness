@@ -62,7 +62,7 @@ macro_rules! never_saved {
 mod tests {
     use super::*;
     use crate::answers::Reply;
-    use crate::mission::{AskAnswer, AskId, DetailReply, Intent, RunCommand};
+    use crate::mission::{AskAnswer, AskId, DetailReply, FormId, FormReply, Intent, RunCommand};
 
     #[test]
     fn no_type_that_carries_private_words_prints_them() {
@@ -75,6 +75,7 @@ mod tests {
             format!("{:?}", Reply::Private { key: key(), label: label(), value: words() }),
             format!("{:?}", DetailReply::Private { key: key(), label: label(), value: words() }),
             format!("{:?}", RunCommand::Private { id: "q1".into(), key: key(), label: label(), value: words() }),
+            format!("{:?}", RunCommand::Form { id: FormId::default(), reply: FormReply::Fill { values: vec![("1".into(), words())] } }),
             format!("{answer:?}"),
             format!("{:#?}", Intent::Answer { ask: AskId::default(), answer: answer.clone() }),
         ] {
@@ -89,6 +90,7 @@ mod tests {
         never_saved!(Reply);
         never_saved!(DetailReply);
         never_saved!(RunCommand);
+        never_saved!(FormReply);
     }
 
     #[test]

@@ -51,6 +51,7 @@ impl MissionSnapshot {
                     open.state = AskState::Skipped;
                 }
             }
+            Change::Form { form } => self.form.clone_from(form),
             Change::Handoff { message } => {
                 self.run = RunState::Handoff { message: message.clone() };
                 if !message.is_empty() {
@@ -300,6 +301,7 @@ impl MissionSnapshot {
     fn end_run(&mut self) {
         self.run = RunState::Idle;
         self.status = None;
+        self.form = None;
         self.taken = false;
         let leg = self.leg;
         let closing = self.asks.iter_mut().filter(|ask| ask.id.leg == leg && ask.state == AskState::Open && !ask.kind.is_detail());

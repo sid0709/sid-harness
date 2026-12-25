@@ -11,10 +11,12 @@ use super::{Crew, MadeFile, Piece, PieceId};
 use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
 mod ask;
+mod form;
 mod memory;
 mod sent;
 
 pub use ask::*;
+pub use form::*;
 pub use memory::*;
 pub use sent::*;
 
@@ -57,6 +59,8 @@ pub enum Change {
     Answered { ask: AskId, said: String, card: String },
     /// The person will not answer a question for a detail of theirs.
     Skipped { ask: AskId },
+    /// The run's secure form as it stands now; none when there is none any more.
+    Form { form: Option<SecureForm> },
     /// The run stopped for the person to act on the page, saying why.
     Handoff { message: String },
     /// The wait for the person is over, and the run goes on.
@@ -135,6 +139,9 @@ pub struct MissionSnapshot {
     pub asks: Vec<Ask>,
     pub offers: Vec<Offer>,
     pub facts: Vec<Fact>,
+    /// The secure form of the run going on, when it asks for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<SecureForm>,
     /// How the last run ended; none while one goes on, or before the first.
     pub ended: Option<Ending>,
     /// When the run going on began, for the line that says how long it took.

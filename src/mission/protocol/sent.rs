@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AskAnswer, AskId, OfferId};
+use super::{AskAnswer, AskId, FormId, FormReply, OfferId};
 use crate::sealed::Sealed;
 
 /// What a view sends a mission when the person does something. A view never decides what an answer means:
@@ -41,6 +41,8 @@ pub enum RunCommand {
     Skip { id: String },
     /// A detail given privately: the vault keeps it as `key`, named `label`, and only the browser types `value`.
     Private { id: String, key: String, label: String, value: Sealed },
+    /// What the person did with the run's secure form.
+    Form { id: FormId, reply: FormReply },
     /// The person is done on the page.
     Continue,
 }

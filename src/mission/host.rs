@@ -137,6 +137,7 @@ fn rewrites_snapshot(change: &Change) -> bool {
             | Change::File { .. }
             | Change::Piece { .. }
             | Change::Draft { .. }
+            | Change::Form { .. }
     )
 }
 

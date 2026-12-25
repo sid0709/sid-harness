@@ -7,7 +7,7 @@ use std::{fmt, path::PathBuf, sync::Arc};
 
 use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
 
-use super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId};
+use super::{AskId, Change, Crew, DraftNote, MadeFile, Piece, PieceId, SecureForm};
 
 /// What a run tells the person while it works.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,8 @@ pub enum Told {
     Question(Question),
     /// The run has nothing else left to do, and waits for the answer to this question.
     Awaiting(String),
+    /// The run's secure form as it stands now; none when there is none any more.
+    Form(Option<SecureForm>),
     /// The wait for the person is over, and the run goes on.
     Resumed,
     /// The run hands the page to the person, and says why.
@@ -58,6 +60,7 @@ impl Told {
             Self::Plan(plan) => Change::Plan { plan: plan.clone() },
             Self::Question(question) => Change::Asked { question: question.clone() },
             Self::Awaiting(id) => Change::Awaiting { ask: AskId { leg, id: id.clone() } },
+            Self::Form(form) => Change::Form { form: form.as_ref().map(|form| form.on_leg(leg)) },
             Self::Resumed => Change::Resumed,
             Self::Paused(message) => Change::Handoff { message: message.clone() },
             Self::Proposals(proposals) => Change::Offered { proposals: proposals.clone() },
@@ -82,6 +85,7 @@ impl Told {
             Self::Plan(..) => "plan",
             Self::Question(..) => "question",
             Self::Awaiting(..) => "awaiting",
+            Self::Form(..) => "form",
             Self::Resumed => "resumed",
             Self::Paused(..) => "paused",
             Self::Proposals(..) => "proposals",

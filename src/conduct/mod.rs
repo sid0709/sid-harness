@@ -33,7 +33,7 @@ mod workers;
 
 pub use browser_run::{DraftPage, Journey};
 pub use history::run_folder;
-pub use host::{Beside, Job, Lines, RunBrowser, RunHost, RunTools};
+pub use host::{Beside, Cards, Job, Lines, RunBrowser, RunHost, RunTools};
 pub use keyed::{KeyClients, KeyProvider};
 pub use unattended::{conduct_unattended, prepare_folder};
 

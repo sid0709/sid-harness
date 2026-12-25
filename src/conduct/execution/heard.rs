@@ -91,6 +91,8 @@ pub(super) fn apply(
             browser.keep_secret(&key, value.open());
             agent.answer_private(id, &question, &key, &label)
         }
+        // The run's secure form takes these where it waits for them; one that comes after it has nothing to say.
+        RunCommand::Form { .. } => Ok(()),
         RunCommand::Continue => agent.say(
             id,
             "I’m ready for you to continue. Check the page as it is now.",

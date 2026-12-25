@@ -39,6 +39,8 @@ impl Going<'_> {
             }
             told @ (Told::Picture(_) | Told::File(_)) => self.tell(told),
             // The list shows what a part does; its plan, its sources and how long its model takes are its own.
+            // A piece has no form of its own: it hands its page over, as every private detail of one always was.
+            Told::Form(_) => {}
             Told::Status(_) | Told::Resources(_) | Told::Plan(_) | Told::Fact(_) | Told::Crew(_) | Told::Piece(..) | Told::Draft(_) => {}
         }
     }
