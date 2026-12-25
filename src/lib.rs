@@ -45,7 +45,7 @@ pub use llm::{decisions, model, openrouter, prompt, spoken};
 pub use person::{answers, diary, grants, handed, keys, memories, profile, sealed, secrets, skill, vault};
 pub use record::{ending, meter, report, resource, trace};
 pub use see::{anchor, change, focus, forms, map, mark, observe, page};
-pub use start::{intake, lookup, queries, replan, route, sites};
+pub use start::{clarify, intake, lookup, queries, replan, route, sites};
 
 /// The agent works a page by what the page is (its roles, names, states and structure, what the browser
 /// measured of it, what the model says it means) and by what it learned of a kind of control, kept as

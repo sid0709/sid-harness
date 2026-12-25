@@ -4554,6 +4554,7 @@ person/skills/x-twitter/SKILL.md: 3430 characters, f570e095cb0caa83
 person/skills/xlsx/SKILL.md: 1351 characters, ec845c340f6b6c8f
 person/skills/youtube/SKILL.md: 2116 characters, 94ffae58f9b00b3e
 start/prompts/candidates.md: 1012 characters, a907055f83ea3381
+start/prompts/clarify.md: 4136 characters, 7dbcda7a0cf1057c
 start/prompts/draft-online.md: 1366 characters, 5be4b6da15505b1d
 start/prompts/intake.md: 9376 characters, 7f9d4c750a305c81
 start/prompts/queries.md: 1793 characters, 6b40b7b42fd168c4

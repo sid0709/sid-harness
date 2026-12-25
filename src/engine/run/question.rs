@@ -34,6 +34,9 @@ pub struct Question {
     /// them the one it recommends and goes on with meanwhile (`Choice::recommended`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Choice>,
+    /// More than one of the answers may be picked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub several: bool,
     /// Why the run asks, or why it recommends the answer it does, in one short sentence.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,

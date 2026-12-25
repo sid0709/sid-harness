@@ -248,7 +248,7 @@ const MAX_TOOLS_TOLD: usize = 12;
 const MAX_TOOL_CHARS: usize = 160;
 
 /// The tools as the sheet's prompt lists them: a line each, with the first sentence of what it does (never its input schema).
-fn tools_text(tools: &[Tool]) -> String {
+pub(super) fn tools_text(tools: &[Tool]) -> String {
     let mut lines: Vec<String> = tools
         .iter()
         .take(MAX_TOOLS_TOLD)
@@ -491,7 +491,7 @@ pub(crate) fn schema(conversation: bool) -> Value {
     })
 }
 
-mod in_view;
+pub(super) mod in_view;
 pub(crate) mod skills;
 #[cfg(test)]
 mod tests;
