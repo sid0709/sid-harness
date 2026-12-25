@@ -41,7 +41,9 @@ impl MissionVault for Vault {
 /// A Memory Vault in which these sentences wait, under the ids `s-1`, `s-2` and on, and the window that asks about them.
 fn waiting(name: &str, texts: &[&str]) -> (PathBuf, Vault, Suggested) {
     let folder = scratch(name);
-    let one = |(at, text): (usize, &&str)| serde_json::json!({"id": format!("s-{}", at + 1), "op": "add", "kind": "fact", "text": text, "chat": "m-1", "at_ms": now()});
+    // All of one run, and so of one time: the newest would stand first.
+    let at_ms = now();
+    let one = |(at, text): (usize, &&str)| serde_json::json!({"id": format!("s-{}", at + 1), "op": "add", "kind": "fact", "text": text, "chat": "m-1", "at_ms": at_ms});
     let file = serde_json::json!({"automatic": false, "keeping": "ask", "suggested": texts.iter().enumerate().map(one).collect::<Vec<_>>()});
     let kept: Memories = serde_json::from_value(file).unwrap();
     memories::change(&folder, |memories| *memories = kept).unwrap();
