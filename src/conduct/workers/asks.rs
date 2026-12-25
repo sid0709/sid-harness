@@ -89,7 +89,7 @@ impl Asks {
                 return Asked::Already;
             }
         }
-        let id = format!("{}.{}.{}", piece.crew, piece.piece, question.id);
+        let id = piece.names(&question.id);
         let text = question.text.trim();
         let text = if same.is_some() { phrase("{}: {} Your answer counts for the other parts too.", &[&title, &text]) } else { format!("{title}: {text}") };
         let leave = question.needs_decision();

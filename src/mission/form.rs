@@ -2,7 +2,7 @@
 //! `Intent`: an intent can be saved and sent on, and their words cannot (`Sealed`).
 
 use super::protocol::{AskId, AskState, Change, FormId, FormReply, FormState, MissionSnapshot, RunCommand, SecureForm};
-use super::{Effects, Refusal};
+use super::{Effects, PieceId, Refusal};
 
 /// What a question's card says once the person gave its answer through the form or on the page.
 const FILLED_IN: &str = "Filled in by you.";
@@ -35,6 +35,13 @@ impl MissionSnapshot {
     /// Whether the person answers this question in the run's form, and not where it is asked.
     pub fn is_in_form(&self, ask: &AskId) -> bool {
         self.form.as_ref().is_some_and(|form| form.asks.contains(ask))
+    }
+
+    /// Whether the run that is on can take this question into its form: one for a detail, still open, that the run itself asks. A piece of the
+    /// task that is worked on beside others has no form, and its question is answered on its card.
+    pub fn can_go_into_form(&self, ask: &AskId) -> bool {
+        let is_its_own = self.run.is_running() && ask.leg == self.leg && PieceId::asking(&ask.id).is_none();
+        is_its_own && self.open_ask(ask).is_some_and(|ask| ask.kind.is_detail())
     }
 
     /// The form as the run told it. A question it answers is closed when its answer is given, with no word of it in the chat; one that is no

@@ -3,7 +3,7 @@
 use super::{Script, choice, private};
 use crate::forms::FieldKind;
 use crate::mission::{
-    AskId, AskState, Change, Effects, FormId, FormReply, FormState, Intent, MissionHost, Refusal, RunCommand, SecureField, SecureForm, Told,
+    AskId, AskState, Change, Effects, FormId, FormReply, FormState, Intent, MissionHost, PieceId, Refusal, RunCommand, SecureField, SecureForm, Told,
     agenda::{Feed, Kind, Section, today},
     board::{Need, Standing, card, needs},
     fill_in, intend,
@@ -173,4 +173,17 @@ fn typed_words_leave_a_question_in_the_form_to_its_field() {
     assert_eq!((effects.refused, effects.commands), (None, vec![RunCommand::Message { text: "Send it again".into() }]));
     script.change(Told::Form(None).change(1));
     assert_eq!(typed(&script).refused, Some(Refusal::EnterOnPage));
+}
+
+#[test]
+fn the_piece_that_asks_is_read_from_the_id_of_its_question() {
+    for piece in [PieceId { crew: 1, piece: 2 }, PieceId { crew: 10, piece: 4 }] {
+        // The id a piece gives its question can have any form of its own.
+        for own in ["q3", "permission.7", "2.1.q1"] {
+            assert_eq!(PieceId::asking(&piece.names(own)), Some(piece), "{own:?}");
+        }
+    }
+    for own in ["q3", "1.2", "permission.1.2", "1.q.2", ""] {
+        assert_eq!(PieceId::asking(own), None, "{own:?}");
+    }
 }

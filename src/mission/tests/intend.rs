@@ -206,10 +206,12 @@ fn a_question_for_a_detail_is_skipped_and_the_run_that_asked_is_told() {
 fn a_question_for_a_detail_goes_to_the_secure_form_and_stays_open() {
     let mut script = Script::new();
     script.begun("Book a table").asked(detail("q1", "Mobile phone number", false)).asked(plain("q2", "Which day?"));
+    script.asked(detail("1.2.q1", "Mobile phone number", false));
     let mut vault = FakeVault::default();
     let mut privately = |mission: &MissionSnapshot, id: &str| intend(mission, Intent::Privately { ask: ask(1, id) }, &mut vault);
     assert_eq!(privately(&script.mission, "q1"), Effects { commands: vec![RunCommand::Privately { id: "q1".into() }], ..Effects::default() });
     assert_eq!(privately(&script.mission, "q2"), refused(Refusal::NotOpen), "only a detail has a place in a form");
+    assert_eq!(privately(&script.mission, "1.2.q1"), refused(Refusal::NotOpen), "a piece of the task has no form");
     script.change(Change::Stopped { message: "Stopped.".into() });
     assert_eq!(privately(&script.mission, "q1"), refused(Refusal::NotOpen), "a run that is over has no form");
 }

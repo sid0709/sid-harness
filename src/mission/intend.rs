@@ -273,11 +273,10 @@ fn skip(mission: &MissionSnapshot, id: &AskId) -> Effects {
 /// A question for a detail that the run that asked it puts into its secure form. The question stays open until the form is filled in, and
 /// its card still takes the answer when the run has no form for it.
 fn privately(mission: &MissionSnapshot, id: &AskId) -> Effects {
-    let runs = mission.run.is_running() && id.leg == mission.leg;
-    let Some(ask) = mission.open_ask(id).filter(|ask| runs && ask.kind.is_detail()) else {
+    if !mission.can_go_into_form(id) {
         return refuse(Refusal::NotOpen);
-    };
-    Effects { commands: vec![RunCommand::Privately { id: ask.id.id.clone() }], ..Effects::default() }
+    }
+    Effects { commands: vec![RunCommand::Privately { id: id.id.clone() }], ..Effects::default() }
 }
 
 /// The Yes or No of a question the run stopped on. The vault keeps it, and the task goes on with what it says.
