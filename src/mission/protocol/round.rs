@@ -144,9 +144,10 @@ impl MissionSnapshot {
         round.asks.iter().filter_map(|id| self.asks.iter().find(|ask| ask.id == *id))
     }
 
-    /// Whether the answer of `round` can still be changed: the run it began has done nothing yet.
+    /// Whether the answer of `round` can still be changed: the run it began has done nothing yet. One that waits for the person has come
+    /// to something: they tell it what they want instead.
     pub fn can_change(&self, round: &Round) -> bool {
-        self.began_by(round) && self.run.is_running() && self.reached != Some(Reached::Acted)
+        self.began_by(round) && self.run.is_running() && !self.run.is_waiting() && self.reached != Some(Reached::Acted)
     }
 
     /// Whether the last run was begun by the answer of `round`.

@@ -47,6 +47,10 @@ fn answer(mission: &MissionSnapshot, round: &Round, picks: &[Pick]) -> Effects {
         return refuse(Refusal::NotOpen);
     }
     let waits = mission.waits_for(round);
+    if mission.run.is_running() && !waits {
+        // The run that asked has not quite ended, or the one whose answer they change: two would be on at once.
+        return refuse(Refusal::Busy);
+    }
     // The turn that asked is not always the one before this message: the person changed their answer, or the run it was to begin or that
     // waited for it is over. Then the answer says what it answers.
     let far = round.again.is_some() || (round.waits && !waits);

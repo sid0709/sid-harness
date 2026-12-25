@@ -98,7 +98,7 @@ impl Runs {
             self.hand(id, Hand::give_back);
         }
         if let Some(goal) = effects.begin.clone() {
-            self.begin(id, goal);
+            self.begin(id, goal, effects.answers);
         }
         if effects.stop {
             self.stop(id, t("Stopped."));
@@ -128,9 +128,11 @@ impl Runs {
     }
 
     /// Begins a run of mission `id` on `goal`. The run begins in its mission before it can say anything, so that what
-    /// it says carries its number; how it ends is recorded when it ends, unless it was stopped.
-    fn begin(&self, id: &str, goal: String) {
+    /// it says carries its number; how it ends is recorded when it ends, unless it was stopped. `answers`: `goal` is what the
+    /// person picked on a card.
+    fn begin(&self, id: &str, goal: String, answers: bool) {
         let chat = lock(&self.chats).entry(id.to_owned()).or_default().clone();
+        chat.answer_next(answers);
         let cancelled = Arc::new(AtomicBool::new(false));
         let hand = Hand::default();
         let (commands, heard) = mpsc::channel();

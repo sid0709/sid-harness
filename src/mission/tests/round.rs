@@ -129,6 +129,15 @@ fn an_answer_begins_the_next_run_and_allows_nothing() {
 }
 
 #[test]
+fn a_card_whose_run_has_not_ended_yet_is_answered_a_moment_later() {
+    let mut script = Script::new();
+    script.begun("Renew my permit").change(Change::Unclear { unclear: permits(), waits: false });
+    assert_eq!(does(&script.mission, picks(&["At work"])).refused, Some(Refusal::Busy), "two runs would be on at once");
+    script.change(finished(true, &permits().words()));
+    assert!(does(&script.mission, picks(&["At work"])).begin.is_some());
+}
+
+#[test]
 fn a_card_takes_one_answer_and_only_a_whole_one() {
     let mut script = asked(two());
     for act in [picks(&["At home"]), picks(&["At home", "A century"]), RoundAct::Answer { picks: Vec::new() }, RoundAct::Change] {
@@ -200,7 +209,11 @@ fn an_answer_can_be_changed_until_the_run_does_something() {
     assert!(effects.answers);
     assert_eq!(carried(&mut script, effects).as_deref(), Some("Which permit do you mean? At work"));
     assert_eq!(script.mission.rounds[0].again, None);
-    script.change(Change::Reached { reached: Reached::Started }).change(Change::Reached { reached: Reached::Acted });
+    script.change(Change::Reached { reached: Reached::Started }).change(Change::Handoff { message: "Sign in on the page.".into() });
+    assert!(!can(&script), "the run waits for the person");
+    script.change(Change::Resumed);
+    assert!(can(&script));
+    script.change(Change::Reached { reached: Reached::Acted });
     assert!(!can(&script), "the run has done something");
     assert_eq!(does(&script.mission, RoundAct::Change).refused, Some(Refusal::NotOpen));
 }

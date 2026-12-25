@@ -284,12 +284,13 @@ impl MissionSnapshot {
             }
             _ => false,
         });
-        let repeated = self.ended_asking()
-            || matches!(self.lines.last(), Some(Line::Sid { text: last } | Line::Step { text: last }) if last == text);
-        if !into_draft && !repeated {
+        // Questions for the person are no answer: the card says them, and they stand on no page.
+        let asking = self.ended_asking();
+        let repeated = matches!(self.lines.last(), Some(Line::Sid { text: last } | Line::Step { text: last }) if last == text);
+        if !into_draft && !repeated && !asking {
             self.lines.push(Line::Sid { text: text.to_owned() });
         }
-        if !sources.is_empty() {
+        if !sources.is_empty() && !asking {
             self.lines.push(Line::Sources { sources: sources.to_vec() });
         }
         self.files_under(text);
