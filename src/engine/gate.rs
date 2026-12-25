@@ -68,7 +68,7 @@ use crate::model::Reply;
 use crate::observe::{Observation, without_fragment};
 use crate::ports::{Decision, Part, Question};
 use crate::prompt;
-use crate::run::{Agent, Question as Asked, Status, StopInfo};
+use crate::run::{Agent, Question as Asked, Status, StopInfo, Typing};
 use crate::session::{Awaiting, Session};
 use crate::task::{Allowance, Autonomy, StopReason};
 use crate::vault::Policy;
@@ -192,18 +192,8 @@ fn wait_for_answer(s: &mut Session, reply: &mut Reply, planned: &mut Vec<Action>
         problem: format!("The page needs your {}, which your details do not have.", question.about),
         action: "Answer the question in the chat, or fill it in on the page yourself.".to_string(),
     });
-    s.awaiting = Some(Awaiting {
-        question: question.id.clone(),
-        message: if stopped && !reply.message.trim().is_empty() { reply.message.trim().to_string() } else { format!("Waiting for your {}.", question.about) },
-        answer: if stopped { reply.answer.clone() } else { None },
-        stop,
-        hand: false,
-        url: String::new(),
-        base: None,
-        last: None,
-        asked: 0,
-        asked_at: None,
-    });
+    let message = if stopped && !reply.message.trim().is_empty() { reply.message.trim().to_string() } else { format!("Waiting for your {}.", question.about) };
+    s.awaiting = Some(Awaiting::answer(question.id.clone(), stop, message, if stopped { reply.answer.clone() } else { None }));
     s.wait_over = false;
     reply.status = Status::Working;
     reply.message = format!("Waiting for your answer: {}", question.text);
@@ -320,18 +310,7 @@ impl Agent {
         reply.status = Status::Working;
         reply.message = format!("Waiting for you: {}", stop.action.trim());
         reply.stop = None;
-        s.awaiting = Some(Awaiting {
-            question: String::new(),
-            message,
-            answer: reply.answer.clone(),
-            stop,
-            hand: true,
-            url: without_fragment(&obs.url).to_string(),
-            base: None,
-            last: None,
-            asked: 0,
-            asked_at: None,
-        });
+        s.awaiting = Some(Awaiting::hand(stop, message, reply.answer.clone(), without_fragment(&obs.url).to_string(), Typing::from(obs)));
         s.wait_over = false;
         s.sent_back = true;
     }

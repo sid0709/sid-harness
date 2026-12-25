@@ -180,6 +180,14 @@ pub struct PageNode {
     /// `scrolls 600-1300 of 3400`, so that a scroll is aimed at it, by its number, and not at the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scroll: Option<Scrolls>,
+    /// A field one signs in with, as the page itself marks it: a password box, or one for a code that is sent once. What a wait for the
+    /// person's own hand goes by (`run/by_hand.rs`). Never shown to the model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+    /// A field that shows something private in letters: a password box the page shows open, or one the run typed a detail of the person's
+    /// into. What it holds is told to no model, and it is painted over in the pictures (`person/secrets.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub veiled: bool,
 }
 
 /// Where a part of the page that scrolls on its own stands, in CSS pixels: the top of what shows, how much shows, and

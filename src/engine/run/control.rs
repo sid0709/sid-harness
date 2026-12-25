@@ -271,7 +271,7 @@ impl Agent {
     /// keeps the look's screen as the one before, and writes no trace, saves no state and counts no step, so that the
     /// runner may look every few seconds while the person works. False when the run does not wait for a hand, when
     /// something came from the person or the wait is over, when the page left for another address, and when the look
-    /// is one `step` must answer.
+    /// is one `step` must answer. While they type something private the checker is not asked at all (`by_hand.rs`).
     pub fn waiting_unchanged(&self, id: &str, obs: &Observation) -> bool {
         let Some(session) = self.session(id) else { return false };
         let mut s = session.lock().unwrap();
@@ -280,6 +280,9 @@ impl Agent {
         }
         let dom = s.task.dom_mode();
         let Some(waiting) = s.awaiting.as_mut().filter(|waiting| waiting.hand) else { return false };
+        if waiting.by_hand() {
+            return by_hand::goes_on(waiting, obs);
+        }
         if waiting.stop.reason == StopReason::Captcha
             && let Some(check) = crate::skill::verification::detect(obs)
         {

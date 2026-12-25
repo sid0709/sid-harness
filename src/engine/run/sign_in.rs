@@ -34,19 +34,8 @@ impl Agent {
         s.forget_plan();
         let url = skill.sign_in.to_string();
         let kind = if s.task.tabs { Kind::NewTab { url, background: false } } else { Kind::Navigate { url } };
-        // The wait takes the page it opened at its first look (`hand_done`): a sign-in page may move on to its own address.
-        s.awaiting = Some(Awaiting {
-            question: String::new(),
-            stop: stop.clone(),
-            message: problem,
-            answer: None,
-            hand: true,
-            url: String::new(),
-            base: None,
-            last: None,
-            asked: 0,
-            asked_at: None,
-        });
+        // The wait takes the page it opened at its first look (`by_hand.rs`): a sign-in page may move on to its own address.
+        s.awaiting = Some(Awaiting::hand(stop.clone(), problem, None, String::new(), Typing::default()));
         s.wait_over = false;
         let message = format!("Waiting for you: {}", stop.action);
         s.message = message.clone();

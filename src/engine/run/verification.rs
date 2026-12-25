@@ -45,18 +45,7 @@ impl Agent {
             action,
         };
         s.forget_plan();
-        let waiting = Awaiting {
-            question: String::new(),
-            stop: stop.clone(),
-            message: problem.clone(),
-            answer: None,
-            hand: true,
-            url: observe::without_fragment(&obs.url).into(),
-            base: None,
-            last: None,
-            asked: 0,
-            asked_at: None,
-        };
+        let waiting = Awaiting::hand(stop.clone(), problem.clone(), None, observe::without_fragment(&obs.url).into(), Typing::from(obs));
         self.log_event(s, "verification", serde_json::json!({
             "provider": check.skill, "managed": check.check == Check::Checking, "auto": automatic,
         }));

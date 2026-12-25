@@ -25,6 +25,10 @@ impl Agent {
         }
         s.seq += 1;
         s.step_started = SystemTime::now();
+        // While the person types their sign-in or a code on the page, a look only tells whether they are done (`by_hand.rs`).
+        if let Some(step) = self.wait_by_hand(s, obs) {
+            return Ok(LookOutcome::Reply(Box::new(step)));
+        }
         if !obs.viewport.has_size() {
             return Err(self.refuse(s, obs, "the viewport has no size".to_string()));
         }
@@ -151,7 +155,8 @@ impl Agent {
         // something came from them: the answer, or any message, which the model reads with this look. When the
         // runner says nothing came in time, the run ends as the model asked to when it had nothing else left.
         // A run that waits for the person's own hand on the page goes on once the page moved on from what was handed over
-        // (`hand_done`), or a message came; the model is told the person worked on the page meanwhile.
+        // (`hand_done`), or a message came; the model is told the person worked on the page meanwhile. One where they type something
+        // private comes here only once it is over (`wait_by_hand`).
         if let Some(mut waiting) = s.awaiting.clone() {
             if !s.inbox.is_empty() {
                 s.awaiting = None;
@@ -163,7 +168,7 @@ impl Agent {
             } else if s.wait_over {
                 return Ok(LookOutcome::Reply(Box::new(self.end_waiting(s, obs, waiting))));
             } else if waiting.hand {
-                if !self.hand_done(s, obs, &sig, &mut waiting) {
+                if !waiting.by_hand() && !self.hand_done(s, obs, &sig, &mut waiting) {
                     let step = Step { status: Status::Working, message: s.message.clone(), number: s.step, usage: s.usage, hand: Some(waiting.stop.clone()), ..Default::default() };
                     s.awaiting = Some(waiting);
                     return Ok(LookOutcome::Reply(Box::new(self.step_without_model(s, obs, s.stale, step, trace::SOURCE_ANSWER))));

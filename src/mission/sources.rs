@@ -142,6 +142,10 @@ impl RunBrowser for NotingBrowser {
         self.browser.keep_secret(key, value);
     }
 
+    fn mind_passwords(&self) {
+        self.browser.mind_passwords();
+    }
+
     fn focus_survey(&mut self, focus: Vec<f64>) {
         self.browser.focus_survey(focus);
     }

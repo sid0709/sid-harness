@@ -1,6 +1,7 @@
 //! The loop: one step from an observation to the next batch of actions, with the stall checks,
 //! the gate slot, and the end of the run.
 
+mod by_hand;
 mod config;
 mod control;
 mod drafts;
@@ -22,6 +23,7 @@ mod standing;
 mod unread;
 mod verification;
 
+pub use by_hand::Typing;
 pub use config::Config;
 pub(crate) use standing::Instruction;
 pub(crate) use unread::Unread;

@@ -13,6 +13,8 @@ use crate::{
     tools::Tool,
 };
 use serde_json::Value;
+mod by_hand;
+
 use std::{
     collections::VecDeque,
     sync::{Mutex, mpsc},
@@ -317,8 +319,13 @@ const STOPS_FOR_A_CHALLENGE: &str = r#"{"status":"need_person","message":"The fo
 fn run_alone(
     agent: Agent,
     id: String,
-    mut browser: LocalPage,
+    browser: LocalPage,
 ) -> (LocalPage, Result<String, String>) {
+    run_for(Duration::from_secs(8), agent, id, browser)
+}
+
+/// Runs `agent` on `browser` until it ends or `most` passes, with no word from the person.
+fn run_for(most: Duration, agent: Agent, id: String, mut browser: LocalPage) -> (LocalPage, Result<String, String>) {
     let (sender, commands) = mpsc::channel();
     let mut journey = Journey::default();
     let running = std::thread::spawn(move || {
@@ -326,7 +333,7 @@ fn run_alone(
         (browser, result)
     });
     let start = Instant::now();
-    while !running.is_finished() && start.elapsed() < Duration::from_secs(8) {
+    while !running.is_finished() && start.elapsed() < most {
         std::thread::sleep(Duration::from_millis(20));
     }
     drop(sender);

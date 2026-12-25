@@ -1,6 +1,6 @@
 use std::{
     collections::HashSet,
-    sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError},
+    sync::mpsc::{Receiver, TryRecvError},
     time::{Duration,Instant},
 };
 
@@ -15,7 +15,7 @@ use crate::{
 
 use crate::words::{phrase, t};
 
-use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, watch::run_failure};
+use super::{DraftPage, Journey, RunBrowser, closing, inbox::Inbox, verification::their_word, watch::run_failure};
 use crate::mission::{RunCommand, Told};
 
 mod calls;
@@ -227,11 +227,7 @@ pub(super) fn run_heard(
             journey.waiting = Some(step.message.clone());
             let held = crate::ending::waiting(&step.message);
             browser.tell(Told::Awaiting(question.clone()));
-            let command = match commands.recv_timeout(ANSWER_WAIT) {
-                Ok(command) => Some(command),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return Err("Stopped.".into()),
-            };
+            let command = their_word(browser, commands, Some(ANSWER_WAIT))?;
             drop(held);
             journey.waiting = None;
             browser.tell(Told::Resumed);
@@ -282,15 +278,16 @@ pub(super) fn run_heard(
                 browser.tell(Told::Fact(question));
             }
             let command = loop {
-                match commands.recv().map_err(|_| "Stopped.".to_owned())? {
+                match their_word(browser, commands, None)? {
                     // A detail left unanswered while the run is stopped changes nothing yet:
                     // it goes on once the person says so.
-                    RunCommand::Skip { id: question } if stopped => {
+                    Some(RunCommand::Skip { id: question }) if stopped => {
                         agent
                             .decline(id, &question)
                             .map_err(|error| error.to_string())?;
                     }
-                    command => break command,
+                    Some(command) => break command,
+                    None => {}
                 }
             };
             drop(held);
