@@ -62,6 +62,30 @@ pub(super) fn a_private_detail_in_the_form(kept: &Kept) {
     assert_eq!(states(scene), [FormState::Open, FormState::Filling, FormState::Filled, FormState::Done]);
 }
 
+/// A task on its schedule has nobody there, and one that only reads types nothing: neither has a form, though its person has the card.
+#[test]
+fn a_task_on_its_schedule_and_one_that_only_reads_have_no_form() {
+    let by_hand = |told: &Told, office: &mut Office| {
+        assert!(!matches!(told, Told::Form(_)), "{told:?}");
+        matches!(told, Told::Paused(_)).then(|| {
+            if office.stage == Stage::Door {
+                office.sent_by_hand();
+            }
+            Does::Says(RunCommand::Continue)
+        })
+    };
+    let mut scheduled = at_the_counter("form-scheduled", Office::default(), &[SIGN_IN, SIGN_IN], &Kept::default(), by_hand);
+    scheduled.job.options.unattended = Some(Unattended { sites: vec!["permits.example".into()], limits: Limits::default(), start_page: None });
+    let seen = scheduled.seen.clone();
+    let _ = scheduled.ends();
+    assert!(!seen.told.lock().unwrap().is_empty());
+    let mut reads = at_the_counter("form-reads", Office::default(), &[SIGN_IN, SIGN_IN], &Kept::default(), by_hand);
+    reads.job.options.read_only = true;
+    let seen = reads.seen.clone();
+    let _ = reads.ends();
+    assert!(seen.told.lock().unwrap().iter().any(|told| matches!(told, Told::Paused(_))), "they have the page");
+}
+
 /// A run that is not asked for anything private sends what it sends for a person who has no such form.
 #[test]
 fn a_run_with_no_need_of_the_form_sends_what_it_always_did() {

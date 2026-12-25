@@ -128,8 +128,15 @@ impl Scene {
 
     /// Plays the run to its end, which has its request done, and gives back its chat.
     fn play(self) -> Chat {
+        let (chat, told) = (self.job.chat.clone(), self.seen.told.clone());
+        let answer = self.ends();
+        assert!(answer.is_ok(), "{answer:?}\n{:#?}", told.lock().unwrap());
+        chat
+    }
+
+    /// Plays the run to its end, whatever that is.
+    fn ends(self) -> Result<String, String> {
         let Scene { job, lines, seen, person, runs } = self;
-        let chat = job.chat.clone();
         let running = thread::spawn(move || match job.options.unattended {
             Some(_) => {
                 let folder = prepare_folder(&job.runs, &job.goal)?;
@@ -143,12 +150,11 @@ impl Scene {
             thread::sleep(Duration::from_millis(5));
         }
         let answer = running.join().expect("a run without a fault");
-        assert!(answer.is_ok(), "{answer:?}\n{:#?}", seen.told.lock().unwrap());
         // The person is there until the end, and what they do holds a line to the run.
         *seen.hears.lock().unwrap() = None;
         drop(person);
         let _ = std::fs::remove_dir_all(runs);
-        chat
+        answer
     }
 }
 
