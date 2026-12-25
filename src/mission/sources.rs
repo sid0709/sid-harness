@@ -147,6 +147,10 @@ impl RunBrowser for NotingBrowser {
         self.browser.keep_secret(key, value);
     }
 
+    fn forget_secret(&self, key: &str) {
+        self.browser.forget_secret(key);
+    }
+
     fn mind_passwords(&self) {
         self.browser.mind_passwords();
     }

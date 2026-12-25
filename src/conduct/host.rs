@@ -129,6 +129,8 @@ pub trait RunBrowser: Browser {
     fn release_pickers(&mut self);
     /// Keeps a detail the person gave privately as `key`: only the browser types its words.
     fn keep_secret(&self, key: &str, value: &str);
+    /// Lets go of the detail kept as `key`, and wipes it.
+    fn forget_secret(&self, _key: &str) {}
     /// Has the page keep in mind which of its boxes are password boxes, for the look after the person's own hand: one whose letters they had
     /// it show is one all the same (`page_private.js`). Nothing is read, and nothing comes back.
     fn mind_passwords(&self) {}

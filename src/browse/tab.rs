@@ -310,6 +310,10 @@ impl RunBrowser for Tab {
         Tab::keep_secret(self, key, value);
     }
 
+    fn forget_secret(&self, key: &str) {
+        self.secrets.forget(key);
+    }
+
     fn mind_passwords(&self) {
         // A page that is on its way to another has none to keep.
         let _ = self.page.script(PageId::Run, "mind_passwords", Value::Null);

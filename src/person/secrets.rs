@@ -52,6 +52,11 @@ impl Secrets {
         self.held().extend(values.into_iter().map(|(key, value)| (key, Zeroizing::new(value))));
     }
 
+    /// Lets go of the value of `key`, and wipes it: nothing can be typed by it any more, and nothing is taken out for it.
+    pub fn forget(&self, key: &str) {
+        self.held().remove(key);
+    }
+
     /// The value of `key`: one held, or a part of the Key Vault (`key:<name>.<part>`) read now from the platform's
     /// store and held from then on.
     pub fn get(&self, key: &str) -> Option<String> {
@@ -282,5 +287,7 @@ mod tests {
         secrets.scrub_results(&mut results);
         assert_eq!(results[0].detail, "typed 11 characters: [private]");
         assert_eq!(format!("{secrets:?}"), "Secrets(2 held)");
+        secrets.forget("national_id");
+        assert_eq!((secrets.get("national_id"), secrets.scrub_text("123-45-6789")), (None, "123-45-6789".to_owned()), "let go, it is a word like any other");
     }
 }
