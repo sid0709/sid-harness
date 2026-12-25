@@ -10,6 +10,7 @@
 
 mod keeping;
 mod prompt;
+pub mod suggested;
 #[cfg(test)]
 mod tests;
 pub mod writer;
@@ -127,6 +128,12 @@ pub struct Memories {
     keeping: Option<Keeping>,
     #[serde(default)]
     pub memories: Vec<Memory>,
+    /// What waits for the person's yes.
+    #[serde(default, deserialize_with = "suggested::readable", skip_serializing_if = "Vec::is_empty")]
+    suggested: Vec<suggested::Suggestion>,
+    /// The hash of each sentence they turned down (`suggested::declined`), the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declined: Vec<String>,
     /// How many times in a row the person turned down what was suggested.
     #[serde(default, skip_serializing_if = "is_zero")]
     turned_down: u32,
@@ -142,7 +149,14 @@ fn is_zero(count: &u32) -> bool {
 
 impl Default for Memories {
     fn default() -> Self {
-        Memories { automatic: true, keeping: None, memories: Vec::new(), turned_down: 0 }
+        Memories {
+            automatic: true,
+            keeping: None,
+            memories: Vec::new(),
+            suggested: Vec::new(),
+            declined: Vec::new(),
+            turned_down: 0,
+        }
     }
 }
 
@@ -177,7 +191,7 @@ impl Memories {
         if self.memories.len() >= MAX_MEMORIES {
             return Err(Refusal::Full);
         }
-        let id = self.new_id();
+        let id = new_id("m-", |id| self.get(id).is_some());
         let pinned = source.by != By::Ai;
         let source = Source { words: clip_text(source.words.trim(), SOURCE_CHARS), ..source };
         self.memories.push(Memory {
@@ -249,20 +263,21 @@ impl Memories {
             .find(|memory| normalized(&memory.text) == wanted)
             .map(|memory| memory.id.clone())
     }
+}
 
-    /// An id no memory has.
-    fn new_id(&self) -> String {
-        loop {
-            let mut bytes = [0u8; 4];
-            if getrandom::fill(&mut bytes).is_err() {
-                bytes = (self.memories.len() as u32 + 1).to_be_bytes();
-            }
-            let id = format!("m-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-            if self.get(&id).is_none() {
-                return id;
-            }
+/// An id that is not `taken`: `kind` and eight hex digits.
+fn new_id(kind: &str, taken: impl Fn(&str) -> bool) -> String {
+    for next in 1u32.. {
+        let mut bytes = [0u8; 4];
+        if getrandom::fill(&mut bytes).is_err() {
+            bytes = next.to_be_bytes();
+        }
+        let id = format!("{kind}{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        if !taken(&id) {
+            return id;
         }
     }
+    unreachable!("there are more ids than memories")
 }
 
 /// The words of a memory as kept, or why they are not: trimmed, clipped to what its writer may write, and never what

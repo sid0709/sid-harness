@@ -1360,6 +1360,7 @@ dependencies = [
  "icu_normalizer",
  "image",
  "miniz_oxide 0.9.1",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
