@@ -1,0 +1,5 @@
+# The texts the models read are compiled into the crate as they stand, and what a run sends is compared with a recording of
+# it. Keep them LF on every checkout: Git for Windows would otherwise turn them into CRLF, and a build made there would send
+# other words than one made elsewhere.
+*.md text eol=lf
+*.txt text eol=lf
