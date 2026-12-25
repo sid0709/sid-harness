@@ -73,6 +73,7 @@
     // Whether it shows something private in letters.
     const hides = el => (detail(el) || password(el)) && held(el) !== "" && !(tag(el) === "input" && dots(el));
     return {
+        dots,
         password,
         mind,
         // The same for the whole page.

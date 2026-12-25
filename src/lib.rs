@@ -260,6 +260,7 @@ mod scripts_see_every_document {
         ("page_events.js", include_str!("see/page_events.js")),
         ("page_fill.js", include_str!("see/page_fill.js")),
         ("page_find.js", include_str!("see/page_find.js")),
+        ("page_forms.js", include_str!("see/page_forms.js")),
         ("page_frames.js", include_str!("see/page_frames.js")),
         ("page_input.js", include_str!("see/page_input.js")),
         ("page_press.js", include_str!("see/page_press.js")),

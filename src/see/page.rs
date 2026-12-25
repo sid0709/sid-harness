@@ -18,15 +18,15 @@
 /// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
 /// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
 /// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`, `fill`), wait until it
-/// is at rest (`rest`), and give it the events of a person's input where the platform has no real input (`input`, H4.4). It is
-/// the function of `page.js`
+/// is at rest (`rest`), find its forms for the person's private details (`forms`, `form_field`), and give it the events of a
+/// person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
 /// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
 /// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js`, where a control is pressed of
-/// `page_press.js` and what no model reads of a page of `page_private.js` it calls, put together here as
-/// `page_script.mjs` puts them together for their tests (`node --test`).
+/// `page_press.js`, what no model reads of a page of `page_private.js` and the forms of a page of `page_forms.js` it calls, put
+/// together here as `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press, privacy) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press, privacy, formsOf) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -48,6 +48,8 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_press.js"),
     ", ",
     include_str!("page_private.js"),
+    ", ",
+    include_str!("page_forms.js"),
     ")"
 );
 

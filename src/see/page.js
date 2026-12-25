@@ -175,6 +175,20 @@
         return true;
     }
 
+    // A thing keeps its number for as long as the page holds it, so that what a run was told of it by number stays so and only what
+    // differs has to be told again. What is new gets a number no other had; a page loaded again begins anew.
+    const numbered = node => {
+        const numbers = globalThis.sidNumbers ||= {of: new WeakMap(), last: 0};
+        let id = numbers.of.get(node);
+        if (!id) numbers.of.set(node, id = ++numbers.last);
+        (globalThis.sidNodes ||= [null])[id] = node;
+        return id;
+    };
+    if (operation === "forms" || operation === "form_field") {
+        const forms = formsOf({tag, role, label, box, clean, active, veil, numbered, ...events(active)});
+        return operation === "forms" ? forms.list() : forms.field(args);
+    }
+
     const refs = globalThis.sidNodes || [];
     if (operation === "frame_box") return frames(operation, args, {tag, box, refs});
     if (operation === "paste") {
@@ -362,9 +376,6 @@
     const focused = active();
     const result = measure();
     const nodes = [];
-    // A thing keeps its number for as long as the page holds it, so that what a run was told of it by number stays so and only what
-    // differs has to be told again. What is new gets a number no other had; a page loaded again begins anew.
-    const numbers = globalThis.sidNumbers ||= {of: new WeakMap(), last: 0};
     globalThis.sidNodes = [null];
     globalThis.sidMap = nodes;
     const required = [];
@@ -372,10 +383,7 @@
     let frameCount = 0;
     function add(node, name, semantic, b, depth, frame, extra = {}) {
         const {x, y, w, h} = b;
-        let id = numbers.of.get(node);
-        if (!id) numbers.of.set(node, id = ++numbers.last);
-        nodes.push({id, role: semantic, name, x: x + scrollX, y: y + scrollY, w, h, depth, frame, ...extra});
-        globalThis.sidNodes[id] = node;
+        nodes.push({id: numbered(node), role: semantic, name, x: x + scrollX, y: y + scrollY, w, h, depth, frame, ...extra});
     }
     function walk(node, depth, frame, inControl = false) {
         if (nodes.length >= 1600 || visited.size >= 18000 || depth > 80 || visited.has(node)) return;
