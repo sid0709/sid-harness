@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use super::choice::{made_of, plain};
 use super::checks::{grew, other_site, site, still_there};
 use super::*;
-use crate::forms::{FormButton, FormField};
+use crate::forms::{CardPart, FormButton, FormField};
 use crate::observe::RequiredField;
 use crate::ports::{Decision, Part, QuestionKind};
 use crate::testing::{Never, Reads, Replying, Sure};
@@ -30,6 +30,13 @@ fn join() -> PageForm {
 
 fn renewal() -> PageForm {
     form(3, vec![field(31, FieldKind::Other, "Full name"), field(32, FieldKind::Other, "Licence number")], "Send the renewal")
+}
+
+/// A page where a permit is paid for: who it is for, and a card.
+fn till() -> PageForm {
+    let card = |id: u64, part: CardPart, name: &str| FormField { card: Some(part), ..field(id, FieldKind::Card, name) };
+    let whole = [card(52, CardPart::Holder, "Name on card"), card(53, CardPart::Number, "Card number"), card(54, CardPart::Expiry, "Expires"), card(55, CardPart::Code, "CVC")];
+    form(5, std::iter::once(field(51, FieldKind::Other, "Full name")).chain(whole).collect(), "Pay 90 €")
 }
 
 fn hands_over(reason: StopReason) -> StopInfo {
@@ -127,6 +134,64 @@ fn a_question_that_comes_while_the_form_is_open_joins_it_when_it_goes_the_same_w
     assert_eq!((names(&made), made.slots[1].field.id.as_str()), (vec!["Licence number", "Full name"], "2"));
     assert!(!agent.add_questions(&id, &mut made, &[asks("q3", "Your password?", "Password")], &forms), "it goes into another form");
     assert!(!agent.add_questions(&id, &mut made, &[asks("q4", "Your PIN?", "PIN")], &forms), "it is typed by its key");
+}
+
+/// How each field stands in the form: its number, its name, whether it is private and needed, and the question it answers.
+fn slots(made: &Made) -> Vec<(&str, &str, bool, bool, Option<&str>)> {
+    made.slots.iter().map(|slot| (slot.field.id.as_str(), slot.field.name.as_str(), slot.field.private, slot.field.required, slot.question.as_deref())).collect()
+}
+
+/// A run asks one question at a time, and nobody gives a card in four parts.
+#[test]
+fn whoever_is_asked_for_a_part_of_a_card_is_asked_for_all_of_it() {
+    let (agent, id, asked) = reading(&[("q1", &["Card number", "CVC", "CVC"])]);
+    let number = asks("q1", "What is your card number?", "Card number");
+    let mut made = agent.form_for_questions(&id, PAGE, &[number], &[till()]).unwrap();
+    // In the order the page has them, and without what is no part of the card.
+    let rest = [("2", "Name on card", false, false, None), ("1", "Card number", true, true, Some("q1")), ("3", "Expires", true, true, None), ("4", "CVC", true, true, None)];
+    assert_eq!(slots(&made), rest);
+    assert_eq!(made.slots.iter().map(|slot| slot.field.card).collect::<Vec<_>>(), [Some(CardPart::Holder), Some(CardPart::Number), Some(CardPart::Expiry), Some(CardPart::Code)]);
+    // The run asks for the next part while the form is open: it is there already.
+    assert!(agent.add_questions(&id, &mut made, &[asks("q2", "And the security code?", "Security code")], &[till()]));
+    assert_eq!((slots(&made)[..3] == rest[..3], slots(&made)[3]), (true, ("4", "CVC", true, true, Some("q2"))));
+    assert!(!agent.add_questions(&id, &mut made, &[asks("q3", "The code on the back?", "Code")], &[till()]), "it has its question");
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    // What was answered another way is not asked for any more, and the rest goes with the last question about the card.
+    let mut left = made.clone();
+    left.keep_open(&["q2".into()]);
+    assert_eq!(names(&left), ["Name on card", "Expires", "CVC"]);
+    left.keep_open(&[]);
+    assert!(left.slots.is_empty());
+    made.keep_asked();
+    assert_eq!(names(&made), ["Card number", "CVC"], "without its page, only what was asked for");
+}
+
+#[test]
+fn a_card_that_is_asked_for_beside_something_else_comes_and_goes_by_itself() {
+    let (agent, id, _) = reading(&[("q1", &["Full name", "Card number", "Full name"])]);
+    let mut page = till();
+    page.fields[3].holds = 5;
+    let mut made = agent.form_for_questions(&id, PAGE, &[asks("q1", "Your full name?", "Name")], std::slice::from_ref(&page)).unwrap();
+    assert_eq!(names(&made), ["Full name"], "nobody asked for a card");
+    assert!(agent.add_questions(&id, &mut made, &[asks("q2", "Your card number?", "Card number")], std::slice::from_ref(&page)));
+    assert_eq!(names(&made), ["Full name", "Card number", "Name on card", "CVC"], "what is typed already keeps its place, and a filled field is not asked for");
+    made.keep_open(&["q1".into()]);
+    assert_eq!(slots(&made), [("1", "Full name", true, false, Some("q1"))]);
+    made.keep_open(&[]);
+    // A number is never given twice: what was typed under it was for another field.
+    assert!(agent.add_questions(&id, &mut made, &[asks("q3", "Your full name?", "Name")], &[page]));
+    assert_eq!(slots(&made), [("5", "Full name", true, false, Some("q3"))]);
+}
+
+#[test]
+fn what_a_card_may_do_without_is_not_needed() {
+    let mut page = till();
+    // A middle name, which HTML has a mark for and a card no part of its own.
+    page.fields.push(field(56, FieldKind::Card, "Middle name"));
+    page.fields[1].required = true;
+    let made = made_of(&page).unwrap();
+    assert_eq!(made.slots.iter().map(|slot| slot.field.required).collect::<Vec<_>>(), [false, true, true, true, true, false]);
+    assert_eq!(made.slots.iter().map(|slot| slot.field.private).collect::<Vec<_>>(), [true, false, true, true, true, true], "sites show the name on a card");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! The run's secure form in the mission: how it stands, and that it goes with its run.
 
 use super::{Script, choice, private};
-use crate::forms::FieldKind;
+use crate::forms::{CardPart, FieldKind};
 use crate::mission::{
     AskId, AskState, Change, Effects, FormId, FormReply, FormState, Intent, MissionHost, PieceId, Refusal, RunCommand, SecureField, SecureForm, Told,
     agenda::{Feed, Kind, Section, today},
@@ -117,6 +117,17 @@ fn a_host_records_what_became_of_the_form() {
 }
 
 /// A mission kept before there was a form reads as one without, and one without is written as it was then.
+/// Only a field of a card says which part of it it takes: what a view knew of every other field is as it was.
+#[test]
+fn a_field_names_the_part_of_a_card_only_when_it_takes_one() {
+    let field = |card: Option<CardPart>| SecureField { id: "1".into(), kind: FieldKind::Card, card, ..SecureField::default() };
+    let kept = |card| serde_json::to_string(&field(card)).unwrap();
+    assert!(!kept(None).contains("\"card\":") && kept(Some(CardPart::ShortYear)).contains("\"card\":\"shortYear\""), "{}", kept(Some(CardPart::ShortYear)));
+    for card in [None, Some(CardPart::Number)] {
+        assert_eq!(serde_json::from_str::<SecureField>(&kept(card)).unwrap(), field(card));
+    }
+}
+
 #[test]
 fn a_mission_with_no_form_is_kept_as_before() {
     let mut script = Script::new();

@@ -140,6 +140,7 @@ impl Office {
             .map(|(id, kind, name)| FormField {
                 id: id.into(),
                 kind,
+                card: None,
                 name: name.into(),
                 required: true,
                 holds: self.holds(id).chars().count(),

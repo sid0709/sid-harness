@@ -2,7 +2,7 @@
 //! not settle it, the decision model reads the run's words beside the names of the page's empty fields; it is never told what one holds.
 
 use super::*;
-use crate::forms::FormField;
+use crate::forms::{CardPart, FormField};
 use crate::ports::{Decision, Part, Question as Asks, Verdicts};
 use crate::vault::safe_page;
 
@@ -60,7 +60,8 @@ impl Agent {
     }
 
     /// The form for the run's private questions `asked`, all of the page at `url`: with one field for each that has its field in the same form
-    /// of the page; when the first has none that is sure, one for each such, for the run to type by its key.
+    /// of the page, and those of the whole card when one asks for a part of it; when the first has none that is sure, one for each such, for
+    /// the run to type by its key.
     pub(crate) fn form_for_questions(&self, id: &str, url: &str, asked: &[Question], forms: &[PageForm]) -> Option<Made> {
         let found = self.fields_for(id, asked, forms);
         let first = found.first()?.map(|(form, _)| form);
@@ -68,11 +69,14 @@ impl Agent {
         if page.is_none() && !safe_page(url) {
             return None;
         }
-        let mut made = Made { page, slots: Vec::new() };
+        let mut made = Made::of(page);
         for (question, field) in asked.iter().zip(&found) {
             if field.map(|(form, _)| form) == first {
                 add(&mut made, question, field.map(|(_, field)| field));
             }
+        }
+        if whole_card(&mut made) {
+            in_the_pages_order(&mut made);
         }
         Some(made)
     }
@@ -80,18 +84,30 @@ impl Agent {
     /// Adds the questions `asked` to a form that is open for others, those that go into the same form of the page. Whether any did.
     pub(crate) fn add_questions(&self, id: &str, made: &mut Made, asked: &[Question], forms: &[PageForm]) -> bool {
         let found = self.fields_for(id, asked, forms);
-        let had = made.slots.len();
+        let had = made.questions().len();
+        let has_card = made.slots.iter().any(|slot| slot.field.kind == FieldKind::Card);
         for (question, field) in asked.iter().zip(found) {
             let same = match (field, &made.page) {
                 (Some((form, _)), Some(page)) => forms[form].id == page.id && forms[form].url == page.url,
                 (None, None) => true,
                 _ => false,
             };
-            if same && made.slots.iter().all(|slot| field.is_none() || slot.on_page != field.map(|(_, field)| field)) {
-                add(made, question, field.map(|(_, field)| field));
+            let on_page = field.map(|(_, field)| field);
+            match made.slots.iter_mut().find(|slot| on_page.is_some() && slot.on_page == on_page) {
+                _ if !same => {}
+                None => add(made, question, on_page),
+                // The field is there with the rest of its card, and answers this question now.
+                Some(slot) if slot.question.is_none() => {
+                    slot.question = Some(question.id.clone());
+                    (slot.field.private, slot.field.required) = (true, true);
+                }
+                Some(_) => {}
             }
         }
-        made.slots.len() > had
+        if !has_card {
+            whole_card(made);
+        }
+        made.questions().len() > had
     }
 
     /// The field of the page each question asks for, by its form's place in `forms` and its own number: none where that is not sure.
@@ -145,22 +161,59 @@ pub(crate) fn made_of(form: &PageForm) -> Option<Made> {
         fields.retain(|field| field.kind != FieldKind::Other);
         fields.truncate(MAX_FIELDS);
     }
-    let mut made = Made { page: Some(form.clone()), slots: Vec::new() };
+    let mut made = Made::of(Some(form.clone()));
     for field in fields {
-        let id = (made.slots.len() + 1).to_string();
-        made.slots.push(Slot { field: SecureField { id, required: field.required || field.kind != FieldKind::Other, ..shown_as(field) }, on_page: Some(field.id), question: None });
+        made.add(SecureField { required: needed(field), ..shown_as(field) }, Some(field.id), None);
     }
     (!made.slots.is_empty()).then_some(made)
 }
 
-/// A field of the page as the form has it. Only a user name is no secret there: what else HTML has no word for may well be one.
+/// Adds the other empty fields of a payment card when the run asks for a part of it: whoever gives the number has the rest at hand, and is not
+/// asked for one part after the other. Whether any was added.
+fn whole_card(made: &mut Made) -> bool {
+    let Some(page) = &made.page else { return false };
+    let asked: Vec<&mut Slot> = made.slots.iter_mut().filter(|slot| slot.field.kind == FieldKind::Card).collect();
+    if asked.is_empty() {
+        return false;
+    }
+    let mut rest: Vec<FormField> = page.fields.iter().filter(|field| field.kind == FieldKind::Card && empty(field)).cloned().collect();
+    for slot in asked {
+        // Without what the run asked for, the rest of the card is of no use to it.
+        slot.field.required = true;
+        rest.retain(|field| Some(field.id) != slot.on_page);
+    }
+    for field in &rest {
+        made.add(SecureField { required: needed(field), ..shown_as(field) }, Some(field.id), None);
+    }
+    !rest.is_empty()
+}
+
+fn in_the_pages_order(made: &mut Made) {
+    let Some(page) = &made.page else { return };
+    made.slots.sort_by_key(|slot| page.fields.iter().position(|field| Some(field.id) == slot.on_page));
+}
+
+/// Whether the person has to fill a field in: what HTML marks as theirs is asked for because it is needed. Of a card that is not said of the
+/// name on it, which not every page needs.
+fn needed(field: &FormField) -> bool {
+    let marked = match field.kind {
+        FieldKind::Other => false,
+        FieldKind::Card => field.card.is_some_and(|part| part != CardPart::Holder),
+        _ => true,
+    };
+    marked || field.required
+}
+
+/// A field of the page as the form has it. A user name is no secret there, nor is the name on a card: sites show them on every page. What else
+/// HTML has no word for may well be one.
 fn shown_as(field: &FormField) -> SecureField {
     let password = matches!(field.kind, FieldKind::Password | FieldKind::NewPassword);
     SecureField {
         id: String::new(),
         kind: field.kind,
+        card: field.card,
         name: plain(&field.name),
-        private: field.kind != FieldKind::Username,
+        private: field.kind != FieldKind::Username && field.card != Some(CardPart::Holder),
         shown: password && !field.masked,
         required: field.required,
         boxes: field.boxes.max(1),
@@ -171,12 +224,11 @@ fn shown_as(field: &FormField) -> SecureField {
 fn add(made: &mut Made, question: &Question, on_page: Option<u64>) {
     let field = made.page.as_ref().and_then(|page| page.fields.iter().find(|field| Some(field.id) == on_page));
     let own = if question.about.trim().is_empty() { &question.text } else { &question.about };
-    let id = (made.slots.len() + 1).to_string();
     let field = match field {
-        Some(field) => SecureField { id, private: true, ..shown_as(field) },
-        None => SecureField { id, name: plain(own), private: true, boxes: 1, ..SecureField::default() },
+        Some(field) => SecureField { private: true, ..shown_as(field) },
+        None => SecureField { name: plain(own), private: true, boxes: 1, ..SecureField::default() },
     };
-    made.slots.push(Slot { field, on_page, question: Some(question.id.clone()) });
+    made.add(field, on_page, Some(question.id.clone()));
 }
 
 fn empty(field: &FormField) -> bool {

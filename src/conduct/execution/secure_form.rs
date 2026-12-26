@@ -287,7 +287,7 @@ impl Forms {
     fn close_answered(&mut self, desk: &Desk<'_, '_>) {
         let open: Vec<String> = desk.agent.private_questions(desk.id).into_iter().map(|question| question.id).collect();
         let Some(shown) = self.shown.as_mut().filter(|shown| shown.stop.is_none() && shown.form.state.takes_words()) else { return };
-        shown.made.slots.retain(|slot| slot.question.as_ref().is_some_and(|question| open.contains(question)));
+        shown.made.keep_open(&open);
         if shown.made.slots.is_empty() { self.close(desk) } else { self.show(desk) }
     }
 }

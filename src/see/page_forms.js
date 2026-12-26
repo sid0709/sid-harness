@@ -206,6 +206,17 @@
         return found;
     };
 
+    // Which part of a payment card HTML says each field takes: none where several share one, as those that take four digits each of a number.
+    const PARTS = new Map([["cc-name", "holder"], ["cc-number", "number"], ["cc-exp", "expiry"], ["cc-exp-month", "month"], ["cc-exp-year", "year"], ["cc-csc", "code"]]);
+    const partsOf = fields => {
+        const said = fields.map(els => els.flatMap(marks).map(name => PARTS.get(name)).find(Boolean) || null);
+        return said.map((part, at) => {
+            if (said.indexOf(part) !== said.lastIndexOf(part)) return null;
+            // The year has room for its last two digits often, and no more.
+            return part === "year" && fields[at][0].maxLength === 2 ? "shortYear" : part;
+        });
+    };
+
     // Whether something that is no part of a form lies over all of it that is on the screen.
     const covered = (els, around) => {
         let seen = 0;
@@ -253,7 +264,7 @@
             const asked = els.some(secret) ? els.filter(el => !searches(el)) : els;
             const form = tag(around) === "form" ? around : null;
             const fields = rows(asked.length ? asked : els);
-            return {around, form, fields, kinds: kinds(fields), button: button(form, fields, form ? buttons : free, order)};
+            return {around, form, fields, kinds: kinds(fields), parts: partsOf(fields), button: button(form, fields, form ? buttons : free, order)};
         });
         const inside = all.filter(el => tag(el) === "iframe" && el.contentDocument?.body && shows(el)).map(el => el.contentDocument);
         return [...found.map(form => ({...form, page})), ...inside.flatMap(formsIn)];
@@ -263,7 +274,7 @@
     const told = globalThis.sidFields ||= new Map();
     const list = () => {
         told.clear();
-        return formsIn(document).map(({around, form, fields, kinds, button, page}) => ({
+        return formsIn(document).map(({around, form, fields, kinds, parts, button, page}) => ({
             id: numbered(around),
             url: address(page),
             page: page === document ? "" : location.href,
@@ -272,7 +283,7 @@
                 const id = numbered(els[0]);
                 told.set(id, els);
                 return {
-                    id, kind: kinds[at], name: nameOf(els), boxes: els.length, masked: els.every(veil.dots),
+                    id, kind: kinds[at], card: parts[at], name: nameOf(els), boxes: els.length, masked: els.every(veil.dots),
                     required: els.some(el => el.required || attribute(el, "aria-required") === "true"),
                     holds: els.reduce((sum, el) => sum + el.value.length, 0),
                 };

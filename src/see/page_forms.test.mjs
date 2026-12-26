@@ -58,6 +58,20 @@ test('a user name is the text box right before a password box, and the one a pag
     assert.deepEqual([shown.kind, shown.masked], ['password', false]);
 });
 
+test('which part of a card a field takes is told by its mark', () => {
+    const parts = html => only(`<form>${html}</form>`).fields.map(({kind, card}) => [kind, card]);
+    const marked = (mark, more = '') => `<input autocomplete="${mark}" ${more}>`;
+    assert.deepEqual(parts(marked('cc-name') + marked('section-pay billing CC-number') + marked('cc-exp') + marked('cc-csc', 'type=password')),
+        [['card', 'holder'], ['card', 'number'], ['card', 'expiry'], ['card', 'code']]);
+    assert.deepEqual(parts(marked('cc-exp-month', 'maxlength=2') + marked('cc-exp-year', 'maxlength=4')), [['card', 'month'], ['card', 'year']]);
+    assert.deepEqual(parts(marked('cc-exp-month') + marked('cc-exp-year', 'maxlength=2')), [['card', 'month'], ['card', 'shortYear']], 'it has room for two digits');
+    assert.deepEqual(parts(`<div row>${marked('cc-csc', 'maxlength=1').repeat(3)}</div>`), [['card', 'code']], 'a row of boxes is one field');
+    // None of these takes the whole of a part: half of the name, and four digits of the number.
+    assert.deepEqual(parts(marked('cc-given-name') + marked('cc-number', 'maxlength=4').repeat(4) + marked('cc-exp')), [...Array(5).fill(['card', null]), ['card', 'expiry']]);
+    // The words of a page say nothing of it.
+    assert.deepEqual(parts('<label>Card number<input></label><label>Password<input type=password></label>'), [['username', null], ['password', null]]);
+});
+
 test('a field that cannot be seen or typed in is none', () => {
     const hidden = [
         '<input type=password style="display:none">', '<div style="display:none"><input type=password></div>', '<input type=password style="visibility:hidden">',

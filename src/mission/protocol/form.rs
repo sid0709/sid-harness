@@ -5,7 +5,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::AskId;
-use crate::{forms::FieldKind, sealed::Sealed};
+use crate::{
+    forms::{CardPart, FieldKind},
+    sealed::Sealed,
+};
 
 /// Which form of which run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -64,6 +67,9 @@ pub struct SecureField {
     /// What a reply calls it.
     pub id: String,
     pub kind: FieldKind,
+    /// The part of a payment card it takes, by HTML's name for it: a view can give it that part of a card the person has saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardPart>,
     /// The page's name for it, or the question's, as plain text of at most 40 characters.
     pub name: String,
     /// Its words stay private from every model, and it shows dots.

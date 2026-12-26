@@ -28,6 +28,8 @@ pub struct FormField {
     /// Its number on the page's map, while its document lives (`PageNode::id`).
     pub id: u64,
     pub kind: FieldKind,
+    /// The part of a payment card it takes, when it is one of those and takes the whole of it.
+    pub card: Option<CardPart>,
     /// The page's own name for it, as plain text of one line.
     pub name: String,
     /// The page does not take the form without it.
@@ -62,6 +64,23 @@ impl FieldKind {
     pub fn is_private(self) -> bool {
         matches!(self, Self::Password | Self::NewPassword | Self::Code | Self::Card)
     }
+}
+
+/// The part of a payment card that a field takes, by HTML's name for it. A part of the holder's name has none here: a card has the whole one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CardPart {
+    /// The name on the card, which is no secret.
+    Holder,
+    Number,
+    /// The month and the year in one field.
+    Expiry,
+    Month,
+    Year,
+    /// The last two digits of the year: the field has room for no more.
+    ShortYear,
+    /// The security code.
+    Code,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

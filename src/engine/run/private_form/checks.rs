@@ -38,7 +38,7 @@ pub(crate) fn still_there(made: &Made, forms: &[PageForm], pressed: bool) -> Opt
         if !same(&now.url, &old.url) || !same(&now.page, &old.page) || !safe(now) || (pressed && button(now) != button(old)) {
             return None;
         }
-        let mut found = Made { page: Some(now.clone()), slots: made.slots.clone() };
+        let mut found = Made { page: Some(now.clone()), ..made.clone() };
         for slot in &mut found.slots {
             let was = old.fields.iter().find(|field| Some(field.id) == slot.on_page)?;
             slot.on_page = Some(field_again(was, now)?.id);

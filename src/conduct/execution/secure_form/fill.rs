@@ -1,8 +1,10 @@
 //! What the person did with the form: filled it in, left it, or took the page over. What they typed goes into the page in one step of the
 //! browser's, which presses the page's button with it when it may, and no look comes between.
 
+use zeroize::Zeroizing;
+
 use super::*;
-use crate::forms::{After, Filling, FormFill, PageForm};
+use crate::forms::{After, CardPart, Filling, FormFill, PageForm};
 use crate::run::private_form::{made_of, safe, still_there};
 use crate::sealed::Sealed;
 
@@ -51,6 +53,7 @@ impl Forms {
         let mut kept = Vec::new();
         for (at, words) in given {
             let Some(field) = found.slots[at].on_page else { continue };
+            let words = if found.slots[at].field.card == Some(CardPart::Number) { closed_up(words) } else { words };
             self.values += 1;
             // No detail of the person's vault has a key like it.
             let key = format!("form:{}", self.values);
@@ -235,6 +238,13 @@ impl Forms {
         self.put_up(desk, anew);
         Ok(End::Stays)
     }
+}
+
+/// A card's number without what people write between its digits, as HTML has it: some pages have room for the digits alone.
+fn closed_up(words: Sealed) -> Sealed {
+    let mut number = Zeroizing::new(String::with_capacity(words.open().len()));
+    number.extend(words.open().chars().filter(|c| !c.is_whitespace() && *c != '-'));
+    if number.is_empty() { words } else { number.into() }
 }
 
 impl Shown {

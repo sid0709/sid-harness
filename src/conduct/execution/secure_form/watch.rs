@@ -54,6 +54,7 @@ impl Forms {
         }
         let same = shown.made.page.as_ref().is_none_or(|page| crate::vault::host_of(&page.url) == crate::vault::host_of(&shown.url));
         shown.made.page = None;
+        shown.made.keep_asked();
         shown.made.slots.iter_mut().for_each(|slot| slot.on_page = None);
         shown.form.state = FormState::Open;
         if same {
