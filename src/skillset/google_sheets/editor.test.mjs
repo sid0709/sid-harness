@@ -28,7 +28,7 @@ function fixture({box={value:"A1"},grid=true,frame=false,ready="complete",active
 test('a table is pasted once in the exact sheet, preserving long Unicode and quoted fields', async () => {
     const {events,editor,location} = fixture();
     assert.equal((await editor({create:true})).url, location.href);
-    const value = '가🙂'.repeat(40000);
+    const value = 'か🙂'.repeat(40000);
     const result = await editor({id:'test-id',gid:'17',first:'A1',rows:[['Company','About'],[value,'a\nb"c']]});
     assert.equal(result.sent,true);
     assert.equal(events.length,1);
@@ -49,7 +49,7 @@ test('an unexpected sheet, selection or sign-in page gets no paste', async () =>
 
 test("a mounted editor in the event frame works before all resources finish loading", async () => {
     const {editor,events}=fixture({box:{textContent:" $A$1 "},grid:false,frame:true,ready:"interactive"});
-    const result=await editor({id:"test-id",gid:"17",first:"A1",rows:[["내용"]]});
+    const result=await editor({id:"test-id",gid:"17",first:"A1",rows:[["内容"]]});
     assert.equal(result.diagnostics.target,"iframe");
     assert.equal(result.diagnostics.complete,false);
     assert.equal(result.diagnostics.reason,"dispatched");

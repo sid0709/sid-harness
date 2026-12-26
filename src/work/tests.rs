@@ -61,10 +61,10 @@ fn a_name_never_leads_out_of_the_folder_and_is_one_a_disk_takes() {
     assert_eq!(names::safe(".hidden/.x.txt").unwrap(), "hidden/x.txt");
     assert_eq!(names::safe("a:b?.txt\n").unwrap(), "a-b-.txt");
     assert_eq!(names::safe("one\ttwo\u{7}.txt").unwrap(), "one-two-.txt");
-    let long = names::safe(&format!("{}.pdf", "이".repeat(200))).unwrap();
-    assert!(long.len() <= 200 && long.ends_with("이.pdf"), "{long}");
-    // "한글" as a disk may keep it, in the parts its letters are made of.
-    assert_eq!(names::safe("\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}.txt").unwrap(), "한글.txt");
+    let long = names::safe(&format!("{}.pdf", "い".repeat(200))).unwrap();
+    assert!(long.len() <= 200 && long.ends_with("い.pdf"), "{long}");
+    // "がé" as a disk may keep it, in the parts its letters are made of.
+    assert_eq!(names::safe("\u{304B}\u{3099}e\u{301}.txt").unwrap(), "がé.txt");
 }
 
 #[test]

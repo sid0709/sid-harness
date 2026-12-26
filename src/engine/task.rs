@@ -91,7 +91,7 @@ pub struct Task {
     /// is the same at every step. Empty when the chat has no earlier turn, or the run was given
     /// no thread.
     pub conversation: String,
-    /// The language the person wants to be answered in, by its name in English ("Korean"); empty for the language they
+    /// The language the person wants to be answered in, by its name in English ("French"); empty for the language they
     /// write in. Fixed for the whole run, like the rest of what the standing instruction holds.
     pub language: String,
     /// Whether the browser the run works in has tabs the run can go between: a page may open one,

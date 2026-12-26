@@ -29,7 +29,8 @@ impl Info {
 /// `<div id="<gid>" …>` (its rows and its columns' headers).
 pub(super) fn info(html: &str) -> Info {
     let title = between(html, "<title>", "</title>").map(|title| decode_entities(title.trim())).unwrap_or_default();
-    let title = ["- Google Sheets", "- Google Drive", "- Google 스프레드시트"].iter().fold(title, |title, end| title.trim_end_matches(end).trim().to_string());
+    // The app's name at its end is in the person's language, but for "Google".
+    let title = title.rsplit_once("- Google ").map_or(title.as_str(), |(title, _)| title.trim()).to_string();
     let mut sheets = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find("id=\"sheet-button-") {

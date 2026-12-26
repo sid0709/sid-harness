@@ -1,7 +1,7 @@
 ---
 name: onboarding
 description: When the person is new to Sid, says hello, or asks what Sid can do for them.
-keywords: hello, hi, what can you do, getting started, new to sid, first time, 처음, 안녕, 뭘 할 수 있어
+keywords: hello, hi, what can you do, getting started, new to sid, first time
 ---
 You are meeting this person for the first time. The aim is not to explain Sid: it is that they feel, within minutes, that a capable assistant already gets how they work and can act in the sites they are signed in to.
 

@@ -33,7 +33,7 @@ test('what a form asks for is told by its marks, whatever it is', () => {
 });
 
 test('the words of a page have no part in it', () => {
-    const words = [['사용자 이름', '비밀번호', '로그인'], ['Benutzername', 'Passwort', 'Anmelden'], ['اسم المستخدم', 'كلمة المرور', 'تسجيل الدخول'], ['x', 'y', 'z'], ['Password', 'User name', 'Cancel']];
+    const words = [['ユーザー名', 'パスワード', 'ログイン'], ['Benutzername', 'Passwort', 'Anmelden'], ['اسم المستخدم', 'كلمة المرور', 'تسجيل الدخول'], ['x', 'y', 'z'], ['Password', 'User name', 'Cancel']];
     for (const [user, word, send] of words) {
         const form = only(`<form dir=auto><label for=a>${user}</label><input id=a><label for=b>${word}</label><input id=b type=password><button>${send}</button></form>`);
         assert.deepEqual(brief(form), [`username: ${user}`, `password: ${word}`, `[${send}]`]);

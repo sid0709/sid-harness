@@ -38,18 +38,18 @@ fn a_memory_is_kept_once_and_never_as_a_secret_or_as_nothing() {
 #[test]
 fn the_model_changes_and_removes_only_what_the_person_did_not_pin() {
     let mut memories = Memories::default();
-    let theirs = memories.add(Kind::Instruction, "Answer in Korean.", "", ai("2026-12-16", ""), 1).unwrap();
+    let theirs = memories.add(Kind::Instruction, "Answer in French.", "", ai("2026-12-16", ""), 1).unwrap();
     let mine = memories.add(Kind::Fact, "Lives in Mapo-gu, Seoul.", "", person(), 1).unwrap();
-    memories.update(&theirs, None, "Answer in Korean unless I write in English.", By::Ai, "2026-12-17", 2).unwrap();
+    memories.update(&theirs, None, "Answer in French unless I write in English.", By::Ai, "2026-12-17", 2).unwrap();
     assert_eq!(memories.get(&theirs).unwrap().source.day, "2026-12-17");
     assert!(!memories.get(&theirs).unwrap().pinned);
     assert_eq!(memories.update(&mine, None, "Lives in Busan.", By::Ai, "2026-12-17", 3), Err(Refusal::Pinned));
     assert_eq!(memories.remove(&mine, By::Ai), Err(Refusal::Pinned));
-    memories.update(&theirs, Some(Kind::Preference), "Korean answers.", By::Person, "", 4).unwrap();
+    memories.update(&theirs, Some(Kind::Preference), "French answers.", By::Person, "", 4).unwrap();
     let edited = memories.get(&theirs).unwrap();
     assert!(edited.pinned && edited.kind == Kind::Preference, "an edit of the person's pins it: {edited:?}");
     memories.pin(&theirs, false).unwrap();
-    assert_eq!(memories.remove(&theirs, By::Ai).unwrap().text, "Korean answers.");
+    assert_eq!(memories.remove(&theirs, By::Ai).unwrap().text, "French answers.");
     assert_eq!(memories.remove("m-unknown", By::Person), Err(Refusal::Unknown));
     memories.used(&[mine.clone(), "m-other".into()], 9);
     assert_eq!((memories.get(&mine).unwrap().used, memories.get(&mine).unwrap().last_used_ms), (1, 9));

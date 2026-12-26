@@ -9,7 +9,7 @@ const ASK_DRAFT_PREFIX: &str = "d";
 /// The key of the question how much of the draft is left unknown, asked when the run read pages out of sight.
 const ASK_UNKNOWN: &str = "u1";
 /// What a draft does with a requirement (`draft_questions`). Only what the draft can mend sends it back: a run of 2026-12-10 was sent
-/// back for "find the AI 평가표 page" and "read the prompt column", which no draft holds, and wrote the whole record again (34 s).
+/// back for "find the AI review page" and "read the prompt column", which no draft holds, and wrote the whole record again (34 s).
 const DRAFT_MISSING: &str = "missing";
 const DRAFT_WRONG: &str = "wrong";
 const DRAFT_NOT_HELD: &str = "not_held";
@@ -55,7 +55,7 @@ impl Agent {
                 (UNKNOWN_DETAIL.to_string(), "A detail or two.".to_string()),
                 (UNKNOWN_PART.to_string(), "A whole part: a column of a table, most of the items, or a section.".to_string()),
             ]);
-            questions.insert(ASK_UNKNOWN.to_string(), Question::choice("How much of what this draft lists does it leave as unknown, not confirmed, not checked or not found (in whatever language it is written, such as \"미확인\"), or empty or a dash for want of it?", options));
+            questions.insert(ASK_UNKNOWN.to_string(), Question::choice("How much of what this draft lists does it leave as unknown, not confirmed, not checked or not found (in whatever language it is written), or empty or a dash for want of it?", options));
         }
         let started = SystemTime::now();
         let answered = decider.decide(Decision { state, questions, rule: "draft" });

@@ -39,11 +39,11 @@ fn the_small_call_is_shown_what_may_settle_the_request() {
         memories: "The person's Memory Vault: the blue car is at home".into(),
         tools: vec![Tool { id: "mail:find".into(), title: "Find mail".into(), description: "Finds a mail. Input schema: {}".into(), kind: crate::resource::ResourceKind::App, reaches: Vec::new() }],
         page: Some(("https://permits.example/mine?token=abc".into(), "My permits".into())),
-        language: "Korean".into(),
+        language: "French".into(),
     };
     unclear(model.as_ref(), &Never, &seen).unwrap();
     let asked = asked.lock().unwrap();
-    for part in ["Earlier turns: two permits", "Lives by the river", "the blue car is at home", "- Find mail: Finds a mail.", "Title: My permits\nAddress: https://permits.example/mine\n", "in Korean"] {
+    for part in ["Earlier turns: two permits", "Lives by the river", "the blue car is at home", "- Find mail: Finds a mail.", "Title: My permits\nAddress: https://permits.example/mine\n", "in French"] {
         assert!(asked[0].contains(part), "{part}: {}", asked[0]);
     }
     assert!(!asked[0].contains("token"), "what follows the address may be the person's alone");

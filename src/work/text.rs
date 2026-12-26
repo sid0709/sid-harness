@@ -129,7 +129,8 @@ mod tests {
 
     #[test]
     fn letters_are_read_in_the_way_they_were_written() {
-        let korean = "이름,전화번호,주소\n홍길동,010-0000-0000,서울특별시 중구 세종대로 1\n";
+        // What each of these ways writes can only be tried with letters of its own.
+        let korean = "\u{C774}\u{B984},\u{C804}\u{D654}\u{BC88}\u{D638},\u{C8FC}\u{C18C}\n\u{D64D}\u{AE38}\u{B3D9},010-0000-0000,\u{C11C}\u{C6B8}\u{D2B9}\u{BCC4}\u{C2DC} \u{C911}\u{AD6C} \u{C138}\u{C885}\u{B300}\u{B85C} 1\n";
         assert_eq!(decode(&written(EUC_KR, korean)), korean);
         let japanese = "名前,住所\n山田太郎,東京都千代田区一丁目\nこれはテストの文章です。\n";
         assert_eq!(decode(&written(SHIFT_JIS, japanese)), japanese);
@@ -158,8 +159,8 @@ mod tests {
 
     #[test]
     fn a_letter_cut_off_by_the_end_of_what_was_read_is_still_utf_8_and_bytes_of_a_machine_are_no_words() {
-        let korean = "가나다라마바사".as_bytes();
-        assert!(is_words(&korean[..korean.len() - 1]));
+        let letters = "あいうえおかき".as_bytes();
+        assert!(is_words(&letters[..letters.len() - 1]));
         assert!(!is_words(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 200, 201]));
         assert!(!is_words(b"abc\0\0\0def\x01\x02"));
         assert!(!is_words(format!("{}\0", "many plain words before one empty byte are no text ".repeat(9)).as_bytes()));

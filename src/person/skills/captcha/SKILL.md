@@ -1,7 +1,7 @@
 ---
 name: captcha
 description: Read this when a check that they are human blocks access, including reCAPTCHA. In Auto mode read the picture with the captcha action, then solve the check yourself.
-keywords: captcha, human check, reCAPTCHA, 사람 인증, 로봇이 아닙니다
+keywords: captcha, human check, reCAPTCHA
 ---
 
 A reCAPTCHA badge, privacy notice or completed check does not block the task. A verification code delivered to the person has its own stop reason.

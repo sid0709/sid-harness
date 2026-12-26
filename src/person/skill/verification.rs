@@ -56,7 +56,15 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
     let mut challenge = false;
     let mut image_hint = false;
     let mut field_hint = false;
+    // Whether the nodes that come are in a provider's frame: its name is the same in every language.
+    let mut within = false;
+    // What Cloudflare's page before a site shows in every language: the site's own address for a
+    // heading, and the number of the visit.
+    let host = crate::vault::host_of(&obs.url);
+    let mut titled = false;
+    let mut numbered = false;
     for n in &map.nodes {
+        within &= n.frame > 0;
         if n.w <= 0.0 || n.h <= 0.0 || n.states.iter().any(|s| s == "hidden") {
             continue;
         }
@@ -71,6 +79,11 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
         hcaptcha_frame |= frame && name.contains("hcaptcha");
         recaptcha_frame |= frame && name.contains("recaptcha");
         cloudflare_frame |= frame && (name.contains("cloudflare") || name.contains("turnstile"));
+        if frame {
+            within = ["hcaptcha", "recaptcha", "cloudflare", "turnstile"].iter().any(|provider| name.contains(provider));
+        }
+        titled |= n.role == "heading" && !host.is_empty() && name == host;
+        numbered |= name.starts_with("ray id");
         // An instruction inside a frame that asks for pictures is a challenge to solve. A
         // provider's badge or notice on the page itself does not count.
         if n.frame > 0 && challenge_instruction(&name) {
@@ -89,16 +102,10 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
                 | "i'm human"
                 | "verify you are human"
                 | "verify you are a human"
-                | "사람입니다"
-                | "사람인지 확인"
-                | "사람인지 확인하세요"
-                | "사람임을 확인합니다"
         );
-        let robot = matches!(
-            label,
-            "i'm not a robot" | "i am not a robot" | "로봇이 아닙니다"
-        );
-        if n.role == "checkbox" && (human || robot) {
+        let robot = matches!(label, "i'm not a robot" | "i am not a robot");
+        // A provider's frame has one box to tick, whatever it says.
+        if n.role == "checkbox" && (human || robot || within) {
             let checked = n.states.iter().any(|s| s == "checked");
             // One completed widget must not mask another pending one.
             if !checked || input.is_none() {
@@ -112,18 +119,14 @@ pub(crate) fn detect(obs: &Observation) -> Option<Verification> {
             verify |= human;
             waiting |= label.starts_with("verifying you are human")
                 || label.starts_with("checking your browser")
-                || label == "performing security verification"
-                || label.starts_with("사람인지 확인하는 중");
-            passed |= matches!(
-                label,
-                "verification successful" | "verification complete" | "인증 성공" | "확인 완료"
-            );
+                || label == "performing security verification";
+            passed |= matches!(label, "verification successful" | "verification complete");
         }
     }
-    let interstitial = matches!(
-        obs.title.trim().to_lowercase().trim_end_matches(['.', '…']),
-        "just a moment" | "잠시만 기다려 주세요"
-    );
+    let before_the_site = titled && numbered;
+    waiting |= before_the_site;
+    let interstitial = before_the_site
+        || obs.title.trim().to_lowercase().trim_end_matches(['.', '…']) == "just a moment";
     // A provider's picture challenge that has opened: a checkbox already ticked or gone is
     // still a check to solve while the pictures and their instruction are there.
     if challenge && (hcaptcha_frame || recaptcha_frame || cloudflare_frame) {

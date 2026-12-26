@@ -237,7 +237,7 @@ impl Agent {
             && matches!(reply.status, Status::Stuck | Status::NeedPerson)
             && let Some(stop) = &reply.stop
             && stop.reason == StopReason::PageProblem && s.research.names_gap(&stop.problem, &stop.action)
-            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+            && let Some(summary) = s.research.summary()
         {
             reply.status = Status::Done;
             reply.message = summary.lines().next().unwrap_or_default().into();
@@ -274,7 +274,7 @@ impl Agent {
             send_back(s, reply, planned, number, ANSWER_PASS_MESSAGE, note);
         }
         if reply.status == Status::Done && s.research.has_gaps()
-            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+            && let Some(summary) = s.research.summary()
         {
             let answer = reply.answer.get_or_insert_with(String::new);
             if !answer.contains(&summary) {

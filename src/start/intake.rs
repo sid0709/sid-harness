@@ -123,7 +123,7 @@ pub fn understand_in(
 }
 
 /// The same, with the words for the person (the summary, the milestones' titles) in the language they chose (`language`, a
-/// name such as "Korean"), or, with none, in the one they wrote in.
+/// name such as "French"), or, with none, in the one they wrote in.
 #[allow(clippy::too_many_arguments)]
 pub fn understand_in_language(
     model: &dyn Model,

@@ -1,7 +1,7 @@
 ---
 name: image-search
 description: To find pictures, with each one's address, size and page, with no tab.
-keywords: image search, images, photo search, google images, thumbnail, picture, 이미지 검색
+keywords: image search, images, photo search, google images, thumbnail, picture
 ---
 Use `imageSearch.search` in an eval (no origin needed). It reads Google Images' results with the browser's own session and gives compact JSON; no tab and no page map.
 

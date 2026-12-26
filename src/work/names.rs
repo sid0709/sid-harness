@@ -11,7 +11,7 @@ use super::{Origin, WorkFile, kind::extension};
 const LONGEST: usize = 200;
 
 /// A name a file can have in the folder: a path within it, no part hidden or going up, no sign a file system refuses. The
-/// letters are put together as they are typed: a disk may keep "é" or "한" as the parts it is made of, and the model
+/// letters are put together as they are typed: a disk may keep "é" or "が" as the parts it is made of, and the model
 /// writes it whole.
 pub(super) fn safe(name: &str) -> Result<String, String> {
     let name = whole_letters(name.trim());

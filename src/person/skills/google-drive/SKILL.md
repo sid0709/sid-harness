@@ -1,7 +1,7 @@
 ---
 name: google-drive
 description: For the files in the person's Google Drive: find and list them, with no tab.
-keywords: google drive, drive, files, folder, shared with me, recent files, 드라이브, 구글 드라이브, 파일, 폴더
+keywords: google drive, drive, files, folder, shared with me, recent files
 ---
 Use the `googleDrive` functions in an eval (no origin needed). They read Drive with the person's own login, from the list Drive's own page holds: no tab opens.
 

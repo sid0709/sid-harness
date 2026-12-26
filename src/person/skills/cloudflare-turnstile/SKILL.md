@@ -1,7 +1,7 @@
 ---
 name: cloudflare-turnstile
 description: Read this when a Cloudflare security check or Turnstile widget is blocking progress. In Auto mode tick its box and use the captcha action for any picture it shows.
-keywords: Cloudflare, Turnstile, human verification, 사람 인증
+keywords: Cloudflare, Turnstile, human verification
 ---
 
 A Cloudflare Turnstile badge, privacy notice or completed check does not block the task. A verification code delivered to the person has its own stop reason.

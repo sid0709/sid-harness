@@ -90,18 +90,13 @@ fn replay(batch: Value, source: String) {
     assert_eq!(event["missingCells"], json!(["B26", "C30"]));
     research.record(port.write.take().unwrap());
     assert!(research.has_gaps());
-    assert!(research.names_gap("회사 24", "B26"));
+    assert!(research.names_gap("会社 24", "B26"));
     assert!(!research.names_gap("Permissions", "Access denied"));
-    let summary = research.summary(true).unwrap();
-    assert!(summary.contains("30행") && summary.contains("B26") && summary.contains("C30"));
+    let summary = research.summary().unwrap();
+    assert!(summary.contains("30 data rows") && summary.contains("B26") && summary.contains("C30"));
     research.record(ResearchWrite::Started);
-    assert!(research.summary(true).is_none());
-    assert!(
-        research
-            .fallback(true)
-            .unwrap()
-            .contains("확인하지 못했습니다")
-    );
+    assert!(research.summary().is_none());
+    assert!(research.fallback().unwrap().contains("was not verified"));
 }
 
 #[test]
@@ -109,12 +104,12 @@ fn thirty_rows_with_two_gaps_rate_limit_and_lost_ack_use_one_paste() {
     let pages: Vec<_> = (0..30)
         .map(|i| {
             json!({"url":format!("https://example.org/{i}"),
-        "values":[format!("회사 {i}"),if i==24{""}else{"2024"},if i==28{""}else{"Kim"},
+        "values":[format!("会社 {i}"),if i==24{""}else{"2024"},if i==28{""}else{"Kim"},
             "Data tools",format!("https://example.org/{i}"),"AI"]})
         })
         .collect();
-    replay(json!({"columns":["회사명","설립연도","창업자","제품 설명","공식 웹사이트","~제품 카테고리"],"pages":pages}),
-        r#"return await googleSheets.create("Companies",sid.report({uniqueBy:"회사명",groupBy:"제품 카테고리"}),0)"#.into());
+    replay(json!({"columns":["会社名","設立年","創業者","製品の説明","公式サイト","~製品の分類"],"pages":pages}),
+        r#"return await googleSheets.create("Companies",sid.report({uniqueBy:"会社名",groupBy:"製品の分類"}),0)"#.into());
 }
 
 #[test]

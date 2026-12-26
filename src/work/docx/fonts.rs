@@ -150,7 +150,7 @@ mod tests {
         }
         let caps = |caps| of_words("Total", &Letters { caps, ..Look::plain().letters });
         assert!(caps(Caps::AsWritten) < caps(Caps::Small) && caps(Caps::Small) < caps(Caps::Large));
-        assert!(of_words("한국어", &Look::plain().letters) > 36.);
+        assert!(of_words("日本語", &Look::plain().letters) > 36.);
     }
 
     #[test]
@@ -160,8 +160,8 @@ mod tests {
         assert_eq!(chosen("Georgia, 'Times New Roman', serif"), ("Georgia".into(), Some("Times New Roman".into())));
         assert_eq!(chosen("Arial, sans-serif"), ("Arial".into(), None), "the same again is no other font");
         assert_eq!([first("system-ui"), first("serif"), first("monospace"), first("")], ["Arial", "Times New Roman", "Courier New", "Arial"]);
-        assert_eq!(eastern("Inter, 'Noto Sans KR', sans-serif").as_deref(), Some("Noto Sans KR"));
-        assert_eq!(eastern("\"맑은 고딕\", Arial").as_deref(), Some("맑은 고딕"));
+        assert_eq!(eastern("Inter, 'Noto Sans JP', sans-serif").as_deref(), Some("Noto Sans JP"));
+        assert_eq!(eastern("\"游ゴシック\", Arial").as_deref(), Some("游ゴシック"));
         assert_eq!(eastern("'Century Gothic', Arial, sans-serif"), None);
     }
 }

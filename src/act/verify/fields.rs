@@ -279,9 +279,9 @@ mod tests {
             (
                 "registration",
                 &[
-                    ("이름", "text", "예시"),
-                    ("소속", "text", "개발팀"),
-                    ("이메일", "email", "sample@example.org"),
+                    ("名前", "text", "見本"),
+                    ("所属", "text", "開発部"),
+                    ("メール", "email", "sample@example.org"),
                 ],
             ),
         ];

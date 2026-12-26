@@ -134,11 +134,11 @@ fn a_program_takes_no_longer_than_the_run_has() {
 #[test]
 fn a_long_output_is_given_by_its_beginning_and_its_end_and_kept_whole() {
     let chat = Chat::new();
-    let long: String = (0..4_000).map(|number| format!("줄 {number}\n")).collect();
+    let long: String = (0..4_000).map(|number| format!("行 {number}\n")).collect();
     let answer = chat.call(json!({"code": "…"}), |_| Ok(said(&long, End::Done)));
     let whole = long.trim_end().chars().count();
-    assert!(answer.contains(&format!("It printed {whole} characters. These are the first 8000 and the last 8000; the whole is printed.txt, which the files tool reads on, from: 8000.\n줄 0\n줄 1\n")), "{}", &answer[..400]);
-    assert!(answer.contains(&format!("\n[… {} characters left out here …]\n", whole - 16_000)) && answer.ends_with("\n줄 3999"));
+    assert!(answer.contains(&format!("It printed {whole} characters. These are the first 8000 and the last 8000; the whole is printed.txt, which the files tool reads on, from: 8000.\n行 0\n行 1\n")), "{}", &answer[..400]);
+    assert!(answer.contains(&format!("\n[… {} characters left out here …]\n", whole - 16_000)) && answer.ends_with("\n行 3999"));
     assert!(answer.chars().count() < 16_500);
     assert_eq!(fs::read_to_string(chat.files.path("printed.txt").unwrap()).unwrap(), long.trim_end());
     // The next one is kept beside it.

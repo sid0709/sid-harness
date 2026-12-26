@@ -10,7 +10,7 @@ Do not keep what concerns this task alone (a date, an item, where to go this tim
 Never keep a card, account or identity number, a password, a code or a key, even when they give one: leave it out.
 Keep a sensitive matter (health, beliefs, money, family) only when they ask you to remember it.
 
-Write each memory as one short sentence that stands alone, in the language the person used, without "the person" or "the user" ("Answer in Korean."). When the person contradicts a memory, update that memory rather than adding another; when what they said is already a memory, change nothing. Never update or remove a memory marked pinned. Give "site" only when the memory holds on one site alone (its domain), else null. At most {changes} changes.
+Write each memory as one short sentence that stands alone, in the language the person used, without "the person" or "the user" ("Answer in French."). When the person contradicts a memory, update that memory rather than adding another; when what they said is already a memory, change nothing. Never update or remove a memory marked pinned. Give "site" only when the memory holds on one site alone (its domain), else null. At most {changes} changes.
 
 Reply with a JSON object: {"changes": [...]}, each change one of
 {"op": "add", "id": null, "kind": "instruction" | "preference" | "fact", "text": "...", "site": null},

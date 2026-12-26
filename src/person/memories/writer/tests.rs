@@ -97,7 +97,7 @@ fn a_run_s_words_are_the_person_s_and_the_questions_they_answered_and_never_a_pa
 #[test]
 fn the_writer_reads_the_memories_and_the_words_and_its_changes_are_read_back() {
     let memories = vec![
-        Memory { id: "m-1".into(), kind: Kind::Instruction, text: "Answer in Korean.".into(), pinned: true, ..Memory::default() },
+        Memory { id: "m-1".into(), kind: Kind::Instruction, text: "Answer in French.".into(), pinned: true, ..Memory::default() },
         Memory { id: "m-2".into(), kind: Kind::Preference, text: "Fast delivery.".into(), site: "shop.example".into(), ..Memory::default() },
     ];
     let model = Writes::new(r#"{"changes":[{"op":"add","id":null,"kind":"preference","text":"Aisle seats on flights.","site":null}]}"#);
@@ -107,7 +107,7 @@ fn the_writer_reads_the_memories_and_the_words_and_its_changes_are_read_back() {
     assert_eq!(asked[0].schema_name, SCHEMA_NAME);
     assert!(asked[0].messages[0].text.contains("At most 3 changes."), "{}", asked[0].messages[0].text);
     let material = &asked[0].messages[1].text;
-    for part in ["Today is 2026-12-17.", "- m-1 · instruction · pinned · Answer in Korean.", "- m-2 · preference · on shop.example · Fast delivery.", "- The person: I always take an aisle seat"] {
+    for part in ["Today is 2026-12-17.", "- m-1 · instruction · pinned · Answer in French.", "- m-2 · preference · on shop.example · Fast delivery.", "- The person: I always take an aisle seat"] {
         assert!(material.contains(part), "{part}: {material}");
     }
     assert!(ask(&Writes::new("No changes."), &memories, &[], "2026-12-17").is_err());
@@ -145,10 +145,10 @@ fn the_changes_hold_only_under_the_guards() {
 #[test]
 fn a_run_keeps_the_memory_vault_by_itself_unless_it_is_turned_off_or_nothing_was_said() {
     let folder = tempfile::tempdir().unwrap();
-    let model = Writes::new(r#"{"changes":[{"op":"add","id":null,"kind":"instruction","text":"Answer in Korean.","site":null}]}"#);
-    let outcome = remember(folder.path(), &model, &[said(true, "Always answer me in Korean")], "2026-12-17", 3).unwrap();
+    let model = Writes::new(r#"{"changes":[{"op":"add","id":null,"kind":"instruction","text":"Answer in French.","site":null}]}"#);
+    let outcome = remember(folder.path(), &model, &[said(true, "Always answer me in French")], "2026-12-17", 3).unwrap();
     assert_eq!(outcome.changes.len(), 1);
-    assert_eq!(load(folder.path()).memories[0].text, "Answer in Korean.");
+    assert_eq!(load(folder.path()).memories[0].text, "Answer in French.");
     assert!(remember(folder.path(), &model, &[said(false, "Which airport?")], "2026-12-17", 4).unwrap().changes.is_empty());
     change(folder.path(), |memories| memories.automatic = false).unwrap();
     assert!(remember(folder.path(), &model, &[said(true, "Remember I like tea")], "2026-12-17", 5).unwrap().changes.is_empty());

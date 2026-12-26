@@ -14,6 +14,7 @@ use crate::{
 };
 use serde_json::Value;
 mod by_hand;
+mod languages;
 
 use std::{
     collections::VecDeque,
@@ -55,7 +56,7 @@ fn task() -> Task {
 fn visible_widgets_are_distinct_from_badges_and_codes() {
     assert_eq!(detect(&checkbox()).unwrap().skill, HCAPTCHA);
     assert_eq!(
-        detect(&page(&[("checkbox", "로봇이 아닙니다")]))
+        detect(&page(&[("checkbox", "I'm not a robot")]))
             .unwrap()
             .skill,
         skill::CAPTCHA

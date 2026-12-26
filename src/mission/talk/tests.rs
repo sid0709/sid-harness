@@ -44,12 +44,12 @@ fn the_model_is_told_the_memory_and_the_conversation_in_the_chosen_language() {
         requests: Mutex::default(),
         content: " Focus. ",
     };
-    let answer = reply(&model, " why? ", &vault, &[], "Person: hi", "Korean").unwrap();
+    let answer = reply(&model, " why? ", &vault, &[], "Person: hi", "French").unwrap();
     assert_eq!(answer.answer, "Focus.");
     assert!(answer.memory_uses.is_empty());
     let asked = model.requests.lock().unwrap();
     let system = &asked[0].messages[0].text;
-    assert!(system.contains("Answer in Korean, whatever language they write in"));
+    assert!(system.contains("Answer in French, whatever language they write in"));
     assert!(system.contains("### Phone\n555-0100") && system.contains("- National ID"));
     assert!(!system.contains("123-45") && system.contains("### Why remote\nFocus."));
     assert!(system.contains("Memory reference: field:n"));

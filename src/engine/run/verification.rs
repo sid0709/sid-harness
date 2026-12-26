@@ -16,28 +16,19 @@ impl Agent {
         if check.check == Check::Interactive && s.task.autonomy == crate::task::Autonomy::Auto {
             return None;
         }
-        let ko = crate::conduct::checkpoint::korean(&s.task);
         let provider = check.provider();
         let automatic = self.config.answer_waits && s.task.autonomy == crate::task::Autonomy::Auto;
         let problem = if check.generic {
-            if ko { "이 페이지는 사람 인증이 필요합니다.".to_string() } else { "This page needs human verification.".to_string() }
+            "This page needs human verification.".to_string()
+        } else if check.check == Check::Checking {
+            format!("{provider} is checking this page.")
         } else {
-            match (ko, check.check) {
-                (true, Check::Checking) => format!("{provider}에서 확인 중입니다."),
-                (true, _) => format!("{provider}에서 사람 인증이 필요합니다."),
-                (false, Check::Checking) => format!("{provider} is checking this page."),
-                (false, _) => format!("{provider} needs human verification."),
-            }
+            format!("{provider} needs human verification.")
         };
-        let action = match (ko, automatic) {
-            (true, true) => {
-                "이 탭에서 인증을 완료해 주세요. 확인되면 자동으로 이어갑니다. 대기가 계속되면 ‘계속’을 누르세요."
-            }
-            (true, false) => "이 탭에서 인증을 완료한 뒤 ‘계속’을 누르세요.",
-            (false, true) => {
-                "Complete any interactive check in this tab. Sid resumes when it sees the check clear. Use Continue if needed."
-            }
-            (false, false) => "Complete the verification in this tab, then choose Continue.",
+        let action = if automatic {
+            "Complete any interactive check in this tab. Sid resumes when it sees the check clear. Use Continue if needed."
+        } else {
+            "Complete the verification in this tab, then choose Continue."
         }.to_owned();
         let stop = StopInfo {
             reason: StopReason::Captcha,

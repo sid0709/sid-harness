@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(marked("token SK-LIVE-ABC12345", "sk-live-abc12345"), "token #");
         assert!(find("sk-live-abc12345", "sk-live-abc12345").is_empty());
         assert!(find("ABCDEFG", "abcdefg").is_empty(), "too short to look for");
-        assert_eq!(marked("비밀번호 QUIET#HARBOUR 입니다", "quiet#harbour"), "비밀번호 # 입니다");
+        assert_eq!(marked("パスワードは QUIET#HARBOUR です", "quiet#harbour"), "パスワードは # です");
     }
 
     #[test]
@@ -128,7 +128,7 @@ mod tests {
             assert_eq!(marked(&format!("No. {written} stays"), "KT 40-118"), found, "at most two separators in a row");
         }
         assert_eq!(marked("AKT 40-1189 and KT 40-1180", "KT 40-118"), "AKT 40-1189 and KT 40-1180", "inside another number");
-        assert_eq!(marked("번호 kt40118번", "KT 40-118"), "번호 #번");
+        assert_eq!(marked("番号 kt40118番", "KT 40-118"), "番号 #番");
         assert_eq!(marked("QUIET HARBOUR 7", "Quiet-Harbour-7"), "#");
         assert_eq!(marked("quiet and harbour", "quiet harbour"), "quiet and harbour");
         assert_eq!(marked("Order 4 200 11", "order-42"), "Order 4 200 11");

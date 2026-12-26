@@ -1,7 +1,7 @@
 ---
 name: google-calendar
 description: For the person's Google Calendar: read events, or start one for them to save, with no tab.
-keywords: google calendar, calendar, schedule, events, meeting, agenda, 캘린더, 일정, 약속
+keywords: google calendar, calendar, schedule, events, meeting, agenda
 ---
 Use the `googleCalendar` functions in an eval (no origin needed). They read Calendar with the person's own login: no tab opens, and you see the events, never a cookie.
 

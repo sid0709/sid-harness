@@ -1,7 +1,7 @@
 ---
 name: slack
 description: For the person's Slack: read, search and post, with no tab.
-keywords: slack, channel, thread, workspace, direct message, dm, team chat, 슬랙
+keywords: slack, channel, thread, workspace, direct message, dm, team chat
 ---
 Use the `slack` functions in an eval (no origin needed). They call Slack's Web API with the person's own Slack login in Sid, as Slack's web app does, from a Slack page Sid keeps out of sight: no tab opens and you never see a token.
 

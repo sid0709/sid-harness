@@ -128,11 +128,11 @@ fn verified_research_can_end_with_an_unavailable_detail_but_not_an_unfinished_ac
     ] {
         let (model, _) = Sequenced::new(&[reply]);
         let agent=Agent::new(Config {done_passes:1,..Config::default()},model).with_decider(Chooses::of(decision));
-        let mut task=Task::new("기업을 Google Sheets에 조사해 주세요");
+        let mut task=Task::new("企業を Google Sheets に調べてください");
         task.autonomy=Autonomy::Auto;
-        task.requirements=vec!["회사명, 설립연도, 웹사이트".into()];
+        task.requirements=vec!["会社名, 設立年, サイト".into()];
         let id=agent.start(task,Profile::default());
-        let columns=vec!["회사명".into(),"설립연도".into(),"웹사이트".into()];
+        let columns=vec!["会社名".into(),"設立年".into(),"サイト".into()];
         let handle=agent.session(&id).unwrap();
         {
             let mut s=handle.lock().unwrap();
@@ -141,7 +141,7 @@ fn verified_research_can_end_with_an_unavailable_detail_but_not_an_unfinished_ac
                 s.research.record(ResearchWrite::Verified{
                     url:"https://example.test/sheet".into(),identity:0,
                     rows:vec![columns,vec!["Acme".into(),"".into(),"a.example".into()]],
-                    gaps:vec![json!({"entity":"Acme","field":"설립연도","cell":"B2"})],
+                    gaps:vec![json!({"entity":"Acme","field":"設立年","cell":"B2"})],
                 });
             }
         }
@@ -149,7 +149,7 @@ fn verified_research_can_end_with_an_unavailable_detail_but_not_an_unfinished_ac
         assert_eq!(step.status,expected,"{decision} {reply} {}",step.message);
         if expected==Status::Done {
             let answer=step.answer.unwrap();
-            assert!(answer.contains("Acme 설립연도 (B2)") && answer.contains("https://example.test/sheet"),"{answer}");
+            assert!(answer.contains("Acme 設立年 (B2)") && answer.contains("https://example.test/sheet"),"{answer}");
         }
     }
 }

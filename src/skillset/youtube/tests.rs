@@ -22,7 +22,7 @@ fn player() -> Value {
         "microformat": {"playerMicroformatRenderer": {"publishDate": "2025-10-06T08:00:00-07:00"}},
         "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
             {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=en", "name": {"simpleText": "English"}, "languageCode": "en"},
-            {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=ko&kind=asr", "name": {"simpleText": "Korean (auto-generated)"}, "languageCode": "ko", "kind": "asr"},
+            {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=ja&kind=asr", "name": {"simpleText": "Japanese (auto-generated)"}, "languageCode": "ja", "kind": "asr"},
         ]}},
     })
 }
@@ -46,7 +46,7 @@ fn transcript(segments: Vec<Value>) -> Value {
         "body": {"transcriptSegmentListRenderer": {"initialSegments": segments}},
         "footer": {"transcriptFooterRenderer": {"languageMenu": {"sortFilterSubMenuRenderer": {"subMenuItems": [
             {"title": "English", "selected": true, "continuation": {"reloadContinuationData": {"continuation": "TRANSCRIPT-EN"}}},
-            {"title": "Korean (auto-generated)", "selected": false, "continuation": {"reloadContinuationData": {"continuation": "TRANSCRIPT-KO"}}},
+            {"title": "Japanese (auto-generated)", "selected": false, "continuation": {"reloadContinuationData": {"continuation": "TRANSCRIPT-JA"}}},
         ]}}}},
     }}}}}}]})
 }
@@ -86,14 +86,14 @@ fn the_details_and_the_languages_are_the_watch_pages() {
     let details = call(&SKILL, "getMetadata", &[json!(format!("https://youtu.be/{ID}"))], &mut site).unwrap();
     assert_eq!(details, json!({"videoId": ID, "url": format!("https://www.youtube.com/watch?v={ID}"), "title": "A talk", "channelName": "Some Channel", "thumbnailUrl": "https://i.ytimg.com/large.jpg", "durationSeconds": 754, "viewCount": 12345, "description": "What it is about.", "publishDate": "2025-10-06", "isLiveContent": false}));
     let languages = call(&SKILL, "listTranscriptLanguages", &[json!(ID)], &mut site).unwrap();
-    assert_eq!(languages, json!([{"languageCode": "en", "name": "English", "kind": "manual"}, {"languageCode": "ko", "name": "Korean (auto-generated)", "kind": "asr"}]));
+    assert_eq!(languages, json!([{"languageCode": "en", "name": "English", "kind": "manual"}, {"languageCode": "ja", "name": "Japanese (auto-generated)", "kind": "asr"}]));
 }
 
 #[test]
 fn a_transcript_is_the_panels_as_sentences_or_timed_lines_and_another_language_comes_through_its_menu() {
     let answers = |params: &str| match params {
         "TRANSCRIPT-EN" => transcript(vec![segment(0, 4000, "Hello and welcome."), segment(4000, 9500, "Today we talk"), segment(9500, 12000, "about Rust. ok?")]),
-        _ => transcript(vec![segment(0, 3000, "안녕하세요.")]),
+        _ => transcript(vec![segment(0, 3000, "こんにちは.")]),
     };
     let mut site = watching().with(move |call| {
         if !call.url.starts_with("https://www.youtube.com/youtubei/v1/get_transcript") {
@@ -107,9 +107,9 @@ fn a_transcript_is_the_panels_as_sentences_or_timed_lines_and_another_language_c
     assert_eq!(text, json!("Hello and welcome.\nToday we talk about Rust.\nok?"));
     let timed = call(&SKILL, "getTranscript", &[json!(ID), json!({"includeTimestamp": true})], &mut site).unwrap();
     assert_eq!(timed, json!("[00:00 - 00:04] Hello and welcome.\n[00:04 - 00:09] Today we talk\n[00:09 - 00:12] about Rust. ok?"));
-    let korean = call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "ko"})], &mut site).unwrap();
-    assert_eq!(korean, json!("안녕하세요."));
-    assert!(call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "fr"})], &mut site).unwrap_err().contains("YouTube lists: English (en), Korean (auto-generated) (ko, automatic)"));
+    let japanese = call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "ja"})], &mut site).unwrap();
+    assert_eq!(japanese, json!("こんにちは."));
+    assert!(call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "fr"})], &mut site).unwrap_err().contains("YouTube lists: English (en), Japanese (auto-generated) (ja, automatic)"));
 }
 
 #[test]

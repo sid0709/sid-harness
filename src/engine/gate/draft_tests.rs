@@ -79,7 +79,7 @@ fn a_script_that_writes_a_document_has_its_draft_read_and_one_that_reads_does_no
 /// leaves things as not known is sent back when the run read pages that may hold them; with none read, it is not asked.
 #[test]
 fn a_draft_that_leaves_things_unknown_is_sent_back_when_pages_were_read() {
-    let draft = format!("| Model | Price | Specifications |\n| --- | --- | --- |\n| Air 13 | $1,299 | M5 (그 밖의 사양 미확인) |\n{}", "A line of the record. ".repeat(15));
+    let draft = format!("| Model | Price | Specifications |\n| --- | --- | --- |\n| Air 13 | $1,299 | M5 (ほかの仕様は未確認) |\n{}", "A line of the record. ".repeat(15));
     let paste = serde_json::json!({"status": "working", "message": "Writing the record.", "actions": [{"kind": "paste", "text": draft}]}).to_string();
     let read_look = || {
         let mut obs = look(false, &[]);
@@ -107,7 +107,7 @@ fn a_draft_that_leaves_things_unknown_is_sent_back_when_pages_were_read() {
 
 /// What a draft does with a requirement decides whether it is held: a part left out is mended in the draft, and so is a whole part
 /// left unknown when pages were read; a requirement no draft holds ("find the page", "read the prompt") and a detail or two left
-/// unknown let it go out. A run of 2026-12-10 was held for "find the AI 평가표 page", and wrote the record again for 34 s.
+/// unknown let it go out. A run of 2026-12-10 was held for "find the AI review page", and wrote the record again for 34 s.
 #[test]
 fn only_what_the_draft_can_mend_holds_it() {
     let draft = format!("| Model | Price |\n| --- | --- |\n| Air 13 | $1,299 |\n{}", "A line of the record. ".repeat(20));
@@ -121,7 +121,7 @@ fn only_what_the_draft_can_mend_holds_it() {
         let (model, _) = Sequenced::new(&[&paste]);
         let agent = Agent::new(Config { max_stale: 100, ..Config::default() }, model).with_decider(crate::testing::Chooses::of(option));
         let mut task = writing_task();
-        task.requirements = vec!["find the AI 평가표 page".to_string(), "each model with its price".to_string()];
+        task.requirements = vec!["find the AI review page".to_string(), "each model with its price".to_string()];
         let id = agent.start(task, Profile::default());
         let step = agent.step(&id, read_look()).unwrap();
         assert_eq!(step.message == DRAFT_PASS_MESSAGE, held, "{option}: {:?}", step.actions);

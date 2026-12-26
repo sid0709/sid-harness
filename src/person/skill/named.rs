@@ -60,6 +60,6 @@ mod tests {
         // The plural names a skill as the word does.
         assert_eq!(names("Can you read most recent gmails?"), ["gmail"]);
         assert_eq!(names("the google doc I shared"), ["google-docs"]);
-        assert!(names("노션 페이지를 읽어 줘").is_empty());
+        assert!(names("ノーションのページを読んで").is_empty());
     }
 }

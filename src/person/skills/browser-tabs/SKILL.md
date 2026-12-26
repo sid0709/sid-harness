@@ -1,7 +1,7 @@
 ---
 name: browser-tabs
 description: For work in several tabs, the browsing history, bookmarks, downloads or windows.
-keywords: tabs, new tab, switch tab, compare pages, windows, bookmarks, history, downloads, chrome, visited, 방문 기록, 북마크
+keywords: tabs, new tab, switch tab, compare pages, windows, bookmarks, history, downloads, chrome, visited
 ---
 Tabs
 - new_tab opens a tab of your own; with background true it loads while you stay where you are. switch_tab goes to one by its number in the TABS list. close_tab only when the task says so, or for a tab you opened and the job no longer needs. park_tab when the new tab replaces the one you came from and you will not go back.

@@ -82,7 +82,7 @@ test('a password box is one still when the page shows its letters', () => {
     box.type = 'text';
     assert.deepEqual(look(), [{name: 'Password', value: '', kind: 'password', secret: true, veiled: true}]);
     // The button in its label says something else now.
-    for (const [before, after] of [['Password Show', 'Password Hide'], ['Show password', 'Hide password'], ['パスワードを表示', 'パスワードを隠す'], ['비밀번호 표시', '비밀번호 숨기기']]) {
+    for (const [before, after] of [['Password Show', 'Password Hide'], ['Show password', 'Hide password'], ['パスワードを表示', 'パスワードを隠す'], ['Passwort anzeigen', 'Passwort verbergen']]) {
         const box = input('password', {'aria-label': before}, {value: 'quiet harbour'});
         const {look} = page(box);
         look();

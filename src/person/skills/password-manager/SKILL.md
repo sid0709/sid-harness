@@ -1,7 +1,7 @@
 ---
 name: password-manager
 description: For a sign-in, a sign-up, a two-step code, a card or an address: how Sid's vault fills them.
-keywords: login, log in, sign in, sign up, signup, password, 2fa, mfa, one-time code, verification code, checkout, payment, card, 로그인, 회원가입, 결제
+keywords: login, log in, sign in, sign up, signup, password, 2fa, mfa, one-time code, verification code, checkout, payment, card
 ---
 Sid's vault holds the person's saved sign-ins and private details. You never see a secret: the harness types it by its key.
 

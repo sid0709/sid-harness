@@ -148,8 +148,8 @@ pub(crate) fn spelled(value: i32, way: &str) -> String {
         "decimal-leading-zero" => format!("{value:02}"),
         "hangul" | "hangul-consonant" | "circled-decimal" => {
             let signs = match kind {
-                "hangul" => "가나다라마바사아자차카타파하",
-                "hangul-consonant" => "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ",
+                "hangul" => "\u{AC00}\u{B098}\u{B2E4}\u{B77C}\u{B9C8}\u{BC14}\u{C0AC}\u{C544}\u{C790}\u{CC28}\u{CE74}\u{D0C0}\u{D30C}\u{D558}",
+                "hangul-consonant" => "\u{3131}\u{3134}\u{3137}\u{3139}\u{3141}\u{3142}\u{3145}\u{3147}\u{3148}\u{314A}\u{314B}\u{314C}\u{314D}\u{314E}",
                 _ => "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳",
             };
             usize::try_from(value - 1).ok().and_then(|at| signs.chars().nth(at)).map_or(value.to_string(), String::from)
