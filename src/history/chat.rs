@@ -24,6 +24,8 @@ pub struct Chat {
     files: Arc<Mutex<Files>>,
     /// Set when the person asked to take the last task up again: what they say next goes on with it.
     continuing: Arc<AtomicBool>,
+    /// Set when the person answered the card of the last turn that asked them something (`mission::Round`).
+    answering: Arc<AtomicBool>,
 }
 
 /// The files of a chat, once it has a folder for them, and those handed over since the person last said something.
@@ -71,8 +73,7 @@ impl Chat {
                 lines,
                 ..Thread::default()
             })),
-            files: Arc::default(),
-            continuing: Arc::default(),
+            ..Self::default()
         }
     }
 
@@ -136,10 +137,7 @@ impl Chat {
     }
 
     pub fn render(&self) -> Rendered {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        self.lock().render(now)
+        self.lock().render(now())
     }
 
     /// The person asks to take the last task up again (a Continue button): what they say next goes on with it, on its pages
@@ -150,6 +148,26 @@ impl Chat {
 
     pub(crate) fn take_continuing(&self) -> bool {
         self.continuing.swap(false, Ordering::AcqRel)
+    }
+
+    /// What the person says next is what they picked on the card of the turn that asked them (`mission::Effects::answers`): it belongs to
+    /// that turn, whatever was tried since, and is not asked about again. `false` takes that back, when no run could begin.
+    pub fn answer_next(&self, answering: bool) {
+        self.answering.store(answering, Ordering::Release);
+    }
+
+    pub(crate) fn take_answering(&self) -> bool {
+        self.answering.swap(false, Ordering::AcqRel)
+    }
+
+    /// The chat as the run of an answer is told it (`Thread::as_it_asked`).
+    pub(crate) fn as_it_asked(&self) -> Self {
+        Self::restored(self.lock().as_it_asked().lines)
+    }
+
+    /// The address and title of the page the turn that asked was about.
+    pub(crate) fn asked_on(&self) -> Option<(String, String)> {
+        self.lock().asked_on().map(|page| (page.url.clone(), page.title.clone()))
     }
 
     /// Whether the last task did not come to its end, so that there is something to go on with (`Thread::unfinished`).
@@ -235,6 +253,11 @@ impl Chat {
     }
 }
 
+/// The time in seconds, for how long ago the last turn was.
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +301,34 @@ mod tests {
         chat.withdraw(&files[..1]);
         assert_eq!(chat.take_attached(), files[1..]);
         assert!(chat.handed_over().is_empty());
+    }
+
+    #[test]
+    fn the_run_of_an_answer_is_told_the_chat_as_it_stood_when_it_asked() {
+        let chat = Chat::default();
+        assert!(!chat.take_answering() && chat.asked_on().is_none() && chat.as_it_asked().is_empty());
+        let ended = |run: &str, status: &'static str, text: &str, address: &str| {
+            let page = (address.to_owned(), "A page".to_owned());
+            chat.ended(run, Ending { route: Some("act".into()), by: "browser", status, text: text.into(), page, ..Ending::default() });
+        };
+        chat.said("one", Via::Chat, "Water the plants list");
+        ended("one", "done", "Done.", "https://garden.example/list");
+        chat.said("two", Via::Chat, "Renew my permit");
+        ended("two", "need_person", "Which permit do you mean?", "https://permits.example/?of=me");
+        // Told as it is while nothing came of it since.
+        assert_eq!(chat.as_it_asked().render(), chat.render());
+        // The person changed their answer, and the run after it could not start.
+        chat.said("three", Via::Chat, "At home");
+        chat.said("four", Via::Chat, "Which permit do you mean? At work");
+        ended("four", "failed", "There is no network.", "");
+        chat.answer_next(true);
+        assert!(chat.take_answering() && !chat.take_answering(), "for the next words alone");
+        let told = chat.as_it_asked().render();
+        assert_eq!(told.waiting.as_deref(), Some("Which permit do you mean?"));
+        assert!(told.browser.contains("Water the plants") && !told.browser.contains("At home") && !told.browser.contains("no network"), "{}", told.browser);
+        assert_eq!(chat.asked_on(), Some(("https://permits.example/?of=me".into(), "A page".into())));
+        assert!(chat.render().browser.contains("At home"), "the chat itself keeps all of it");
+        assert_eq!(chat.snapshot().len(), 7);
     }
 
     #[test]

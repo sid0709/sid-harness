@@ -68,7 +68,7 @@ use crate::model::Reply;
 use crate::observe::{Observation, without_fragment};
 use crate::ports::{Decision, Part, Question};
 use crate::prompt;
-use crate::run::{Agent, Question as Asked, Status, StopInfo};
+use crate::run::{Agent, Question as Asked, Status, StopInfo, Typing};
 use crate::session::{Awaiting, Session};
 use crate::task::{Allowance, Autonomy, StopReason};
 use crate::vault::Policy;
@@ -192,18 +192,8 @@ fn wait_for_answer(s: &mut Session, reply: &mut Reply, planned: &mut Vec<Action>
         problem: format!("The page needs your {}, which your details do not have.", question.about),
         action: "Answer the question in the chat, or fill it in on the page yourself.".to_string(),
     });
-    s.awaiting = Some(Awaiting {
-        question: question.id.clone(),
-        message: if stopped && !reply.message.trim().is_empty() { reply.message.trim().to_string() } else { format!("Waiting for your {}.", question.about) },
-        answer: if stopped { reply.answer.clone() } else { None },
-        stop,
-        hand: false,
-        url: String::new(),
-        base: None,
-        last: None,
-        asked: 0,
-        asked_at: None,
-    });
+    let message = if stopped && !reply.message.trim().is_empty() { reply.message.trim().to_string() } else { format!("Waiting for your {}.", question.about) };
+    s.awaiting = Some(Awaiting::answer(question.id.clone(), stop, message, if stopped { reply.answer.clone() } else { None }));
     s.wait_over = false;
     reply.status = Status::Working;
     reply.message = format!("Waiting for your answer: {}", question.text);
@@ -247,7 +237,7 @@ impl Agent {
             && matches!(reply.status, Status::Stuck | Status::NeedPerson)
             && let Some(stop) = &reply.stop
             && stop.reason == StopReason::PageProblem && s.research.names_gap(&stop.problem, &stop.action)
-            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+            && let Some(summary) = s.research.summary()
         {
             reply.status = Status::Done;
             reply.message = summary.lines().next().unwrap_or_default().into();
@@ -284,7 +274,7 @@ impl Agent {
             send_back(s, reply, planned, number, ANSWER_PASS_MESSAGE, note);
         }
         if reply.status == Status::Done && s.research.has_gaps()
-            && let Some(summary) = s.research.summary(crate::conduct::checkpoint::korean(&s.task))
+            && let Some(summary) = s.research.summary()
         {
             let answer = reply.answer.get_or_insert_with(String::new);
             if !answer.contains(&summary) {
@@ -320,18 +310,7 @@ impl Agent {
         reply.status = Status::Working;
         reply.message = format!("Waiting for you: {}", stop.action.trim());
         reply.stop = None;
-        s.awaiting = Some(Awaiting {
-            question: String::new(),
-            message,
-            answer: reply.answer.clone(),
-            stop,
-            hand: true,
-            url: without_fragment(&obs.url).to_string(),
-            base: None,
-            last: None,
-            asked: 0,
-            asked_at: None,
-        });
+        s.awaiting = Some(Awaiting::hand(stop, message, reply.answer.clone(), without_fragment(&obs.url).to_string(), Typing::from(obs)));
         s.wait_over = false;
         s.sent_back = true;
     }
@@ -439,15 +418,7 @@ impl Agent {
         match allowance {
             Allowance::Ask => {
                 dropped.push(format!("{what} was held back ({with} with it): the person is asked first whether the run may {}", kind.verb()));
-                if s.asked_for.insert(kind) {
-                    s.asked_at.insert(kind, url.to_string());
-                    let question = Asked {
-                        id: format!("q{}", s.questions.len() + 1),
-                        text: format!("May the run {} on your behalf ({what})? Answer yes or no.", kind.verb()),
-                        allows: Some(kind),
-                        ..Default::default()
-                    };
-                    s.questions.push(question.clone());
+                if let Some(question) = s.ask_leave(url, kind, &what) {
                     s.asked_now.push(question);
                 }
                 s.notes.push(format!(

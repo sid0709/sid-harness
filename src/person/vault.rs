@@ -34,6 +34,10 @@ pub struct Field {
     pub value: String,
     pub policy: Policy,
     pub sensitive: bool,
+    /// The host of the page it was given for in the secure form (`engine/run/private_form.rs`): it is typed there and nowhere else. Empty for
+    /// one the person keeps for any page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub only_on: String,
 }
 
 impl Field {
@@ -42,7 +46,12 @@ impl Field {
     /// show it.
     pub fn new(key: &str, label: &str, value: &str, policy: Policy, sensitive: bool) -> Field {
         let held = sensitive || policy != Policy::Fill;
-        Field { key: key.trim().to_string(), label: label.trim().to_string(), value: if held { String::new() } else { value.trim().to_string() }, policy, sensitive: held }
+        Field { key: key.trim().to_string(), label: label.trim().to_string(), value: if held { String::new() } else { value.trim().to_string() }, policy, sensitive: held, only_on: String::new() }
+    }
+
+    /// Whether it may be typed on the page at `url`.
+    pub fn allows(&self, url: &str) -> bool {
+        self.only_on.is_empty() || (safe_page(url) && host_fits(&self.only_on, &host_of(url)))
     }
 
     /// Whether the model reads the value.
@@ -111,6 +120,17 @@ pub fn host_fits(saved: &str, page: &str) -> bool {
     }
     let (short, long) = if saved.len() <= page.len() { (&saved, &page) } else { (&page, &saved) };
     short.contains('.') && long.ends_with(&format!(".{short}"))
+}
+
+/// Whether a page may be given something private: nobody on the way can read what goes to it, as it is an https page or one of this computer's
+/// own.
+pub fn safe_page(url: &str) -> bool {
+    let start = url.trim().to_ascii_lowercase();
+    let host = host_of(url);
+    // An address of the sixth version stands in brackets, before its port.
+    let number = host.strip_prefix('[').and_then(|rest| rest.split_once(']')).map_or(host.as_str(), |(number, _)| number);
+    let here = || host == "localhost" || host.ends_with(".localhost") || number.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback());
+    !host.is_empty() && (start.starts_with("https://") || (start.starts_with("http://") && here()))
 }
 
 /// The host of an address: lowercase, with no scheme, no user, no port and no path.
@@ -317,6 +337,34 @@ mod tests {
         let vault = Vault { logins: vec![login], ..Default::default() };
         assert!(vault.has_references() && vault.prompt_block().contains("saved sign-ins for 1 site:"));
         assert!(!vault.prompt_block().contains("jane"), "the prompt names no site and no user");
+    }
+
+    #[test]
+    fn a_detail_given_for_one_site_is_typed_on_no_other_and_never_in_the_open() {
+        let free = Field::new("phone", "Phone", "", Policy::Fill, true);
+        assert!(free.allows("https://anywhere.example/") && free.allows("http://anywhere.example/"), "one kept for any page is held to none");
+        let bound = Field { only_on: "permits.example".into(), ..free };
+        assert!(bound.allows("https://permits.example/renew") && bound.allows("https://forms.permits.example:8443/"));
+        for other in ["http://permits.example/renew", "https://permits.example.evil.example/", "https://evilpermits.example/", "about:blank", ""] {
+            assert!(!bound.allows(other), "{other}");
+        }
+        for (page, safe) in [
+            ("https://shop.example/", true),
+            ("HTTPS://shop.example/", true),
+            ("http://shop.example/", false),
+            ("http://localhost:3000/login", true),
+            ("http://app.localhost/", true),
+            ("http://127.0.0.1:8080/", true),
+            ("http://[::1]:8080/", true),
+            ("http://127.0.0.1.evil.example/", false),
+            ("http://localhost.evil.example/", false),
+            ("http://localhost@evil.example/", false),
+            ("http://192.168.0.7/", false),
+            ("https:///", false),
+            ("file:///C:/page.html", false),
+        ] {
+            assert_eq!(safe_page(page), safe, "{page}");
+        }
     }
 
     #[test]

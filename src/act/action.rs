@@ -116,6 +116,10 @@ pub struct Target {
     /// Its place among its twins in that section, from 1; 0 when it has none there.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub nth: u32,
+    /// Where a link leads, as the map says; empty for what is no link. It is for who judges the action before it
+    /// runs: what a link does may show in its address when its name is in a language they have no words for.
+    #[serde(skip)]
+    pub href: String,
 }
 
 impl Target {

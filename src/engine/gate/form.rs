@@ -135,6 +135,19 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
                 at += 1;
                 continue;
             }
+            // One given in the secure form goes only to the site it was given for.
+            if !field.allows(url) {
+                let page = crate::vault::host_of(url);
+                dropped.push(format!("action {} (type): the key {:?} may be used only on {}", at + 1, field.label, field.only_on));
+                s.notes.push(format!(
+                    "The harness did not type {:?}: it may be used only on {}, and this page is {}.",
+                    field.label,
+                    field.only_on,
+                    if page.is_empty() { "not a page of any site".to_string() } else { page }
+                ));
+                planned.remove(at);
+                continue;
+            }
             (field.label.clone(), field.policy)
         } else {
             dropped.push(format!("action {} (type): there is no vault detail {key:?}", at + 1));
@@ -145,7 +158,7 @@ pub(super) fn hold_vault(s: &mut Session, url: &str, planned: &mut Vec<Action>, 
             planned.remove(at);
             continue;
         };
-        let field = crate::vault::Field { key: key.clone(), label, value: String::new(), policy, sensitive: true };
+        let field = crate::vault::Field { key: key.clone(), label, value: String::new(), policy, sensitive: true, only_on: String::new() };
         if field.policy == Policy::Never {
             dropped.push(format!("action {} (type): the person keeps {} to themselves", at + 1, field.label));
             s.notes.push(format!("The person keeps their {} to themselves: leave the field that asks for it empty, and say so in your notes.", field.label));

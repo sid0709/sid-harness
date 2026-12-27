@@ -1,11 +1,11 @@
 //! What the person's intents come to: one rule for every view.
 
-use super::{FakeVault, Script, choice, decision, detail, plain, private, tool_call};
+use super::{FakeVault, Script, choice, decision, detail, plain, private, secret, tool_call};
 use crate::learn::Proposal;
 use crate::memories::{Kind, writer::How};
 use crate::mission::{
-    AskAnswer, AskId, AskState, Change, Effects, Intent, Line, MemoryLine, OfferId, Refusal, RunCommand, RunState,
-    intend,
+    AskAnswer, AskId, AskState, Change, Effects, Intent, Line, MemoryLine, MissionSnapshot, OfferId, Refusal, RunCommand,
+    RunState, intend,
 };
 
 fn ask(leg: u32, id: &str) -> AskId {
@@ -75,6 +75,8 @@ fn typed_words_never_answer_a_decision_or_a_private_question() {
     let mut script = Script::new();
     script.begun("Pay").asked(private("q1"));
     assert_eq!(typed(&script, "123"), refused(Refusal::EnterOnPage));
+    let sent = Intent::Answer { ask: ask(1, "q1"), answer: AskAnswer::Text { text: "123".into() } };
+    assert_eq!(intend(&script.mission, sent, &mut FakeVault::default()), refused(Refusal::EnterOnPage), "nor do words sent as its answer");
 }
 
 /// The card system of every view (docs/full-agent-harness.md §11): a choice is answered by picking one of its answers or
@@ -142,6 +144,28 @@ fn a_detail_is_kept_first_and_then_told_to_the_run_that_asked() {
     );
 }
 
+/// A question that asks for a secret (`act/ask/secret.rs`): a view that sends its answer as an open one does not make it one.
+#[test]
+fn the_answer_to_a_question_for_a_secret_is_private_whatever_a_view_says() {
+    let mut script = Script::new();
+    script.begun("Renew the permit").asked(secret("q1", "Permit PIN"));
+    let answer = |private| Intent::Answer { ask: ask(1, "q1"), answer: AskAnswer::Detail { text: "4711".into(), private } };
+    for says in [false, true] {
+        let effects = intend(&script.mission, answer(says), &mut FakeVault { keeps: true, ..FakeVault::default() });
+        let private = RunCommand::Private {
+            id: "q1".into(),
+            key: "detail-1".into(),
+            label: "Permit PIN".into(),
+            value: "4711".into(),
+        };
+        assert_eq!(effects.commands, vec![private], "{says}");
+        assert!(!format!("{:?}", effects.changes).contains("4711"), "{:?}", effects.changes);
+    }
+    // With nowhere to keep it, the card has no tick to take off.
+    let kept_nowhere = intend(&script.mission, answer(false), &mut crate::mission::Unkept);
+    assert_eq!(kept_nowhere, refused(Refusal::Vault { note: crate::answers::NOT_PRIVATE_SECRET.into() }));
+}
+
 #[test]
 fn a_detail_of_an_ended_run_is_news_to_the_next_run_or_begins_one() {
     let mut script = Script::new();
@@ -176,6 +200,20 @@ fn a_question_for_a_detail_is_skipped_and_the_run_that_asked_is_told() {
     assert_eq!(effects.changes, vec![Change::Skipped { ask: ask(1, "q1") }]);
     assert_eq!(effects.commands, vec![RunCommand::Skip { id: "q1".into() }]);
     assert_eq!(intend(&script.mission, Intent::Skip { ask: ask(1, "q2") }, &mut vault), refused(Refusal::NotOpen));
+}
+
+#[test]
+fn a_question_for_a_detail_goes_to_the_secure_form_and_stays_open() {
+    let mut script = Script::new();
+    script.begun("Book a table").asked(detail("q1", "Mobile phone number", false)).asked(plain("q2", "Which day?"));
+    script.asked(detail("1.2.q1", "Mobile phone number", false));
+    let mut vault = FakeVault::default();
+    let mut privately = |mission: &MissionSnapshot, id: &str| intend(mission, Intent::Privately { ask: ask(1, id) }, &mut vault);
+    assert_eq!(privately(&script.mission, "q1"), Effects { commands: vec![RunCommand::Privately { id: "q1".into() }], ..Effects::default() });
+    assert_eq!(privately(&script.mission, "q2"), refused(Refusal::NotOpen), "only a detail has a place in a form");
+    assert_eq!(privately(&script.mission, "1.2.q1"), refused(Refusal::NotOpen), "a piece of the task has no form");
+    script.change(Change::Stopped { message: "Stopped.".into() });
+    assert_eq!(privately(&script.mission, "q1"), refused(Refusal::NotOpen), "a run that is over has no form");
 }
 
 #[test]

@@ -33,6 +33,7 @@
 //! summary alone. The chat the person sees again after a restart (`Thread::transcript`) is the whole
 //! of what the file holds.
 
+mod asked;
 mod journal;
 mod render;
 

@@ -10,6 +10,7 @@ use std::{
 
 use crate::{
     chat::Chat,
+    forms::{After, Filling, FormFill, PageForm},
     mission::{PieceId, RunCommand, Teller, Told},
     ports::{Browser, Error, ToolPort},
     task::Resource,
@@ -56,6 +57,10 @@ pub trait RunHost: Send {
     fn browser(&self, tabs: bool, read_only: bool) -> Box<dyn RunBrowser>;
     /// Whether `address` is on one of a scheduled task's `sites`, by the rule its browser is held to.
     fn on_sites(&self, sites: &[String], address: &str) -> bool;
+    /// The cards the platform has beside those that every one has, as the person set them.
+    fn cards(&self) -> Cards {
+        Cards::default()
+    }
     /// What the platform does with files that the harness cannot do alone (`work::Workshop`).
     fn workshop(&self) -> Option<Arc<dyn Workshop>> {
         None
@@ -74,6 +79,16 @@ pub trait RunHost: Send {
     /// Said to the platform of a piece when the piece is over: its tab is closed, or left open for the person, who has
     /// something to do there (`keep`).
     fn over(&self, _keep: bool) {}
+}
+
+/// The cards a platform has beside those that every one has, and so what its runs ask the person through them. All are off by themselves: a
+/// platform that says nothing of them has runs that ask as they always did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cards {
+    /// Answers to pick for a request that can be read in two ways, before anything is done.
+    pub unclear: bool,
+    /// The secure form: private details go from the platform's own form into the page's, and no model has a part in it.
+    pub secure_form: bool,
 }
 
 /// What the platform gives a piece of the task that is worked on beside others (`RunHost::beside`).
@@ -114,6 +129,25 @@ pub trait RunBrowser: Browser {
     fn release_pickers(&mut self);
     /// Keeps a detail the person gave privately as `key`: only the browser types its words.
     fn keep_secret(&self, key: &str, value: &str);
+    /// Lets go of the detail kept as `key`, and wipes it.
+    fn forget_secret(&self, _key: &str) {}
+    /// Has the page keep in mind which of its boxes are password boxes, for the look after the person's own hand: one whose letters they had
+    /// it show is one all the same (`page_private.js`). Nothing is read, and nothing comes back.
+    fn mind_passwords(&self) {}
+    /// The forms of the page with a field that a person types in, in the page and in its frames. No value is read.
+    fn forms(&mut self) -> Result<Vec<PageForm>, String> {
+        Ok(Vec::new())
+    }
+    /// Types the values of `fill` into the page's form by the browser's own keys, and presses its button when it is told to, in one step: no
+    /// look at the page and no picture of it is taken between. Everything is checked again before the first key.
+    fn fill_form(&mut self, _fill: &FormFill) -> Result<Filling, String> {
+        Ok(Filling::Changed)
+    }
+    /// Waits, `limit` at most, for what the page shows once the form `sent` was sent. When it is the same form again, its private fields are
+    /// emptied before anything looks at them.
+    fn after_form(&mut self, _sent: &PageForm, _limit: Duration) -> Result<After, String> {
+        Ok(After::Gone)
+    }
     /// Where the next survey of the page looks first.
     fn focus_survey(&mut self, focus: Vec<f64>);
 }

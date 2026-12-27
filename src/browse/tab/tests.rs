@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::{Judge, NO_REAL_INPUT, Preview, Tab};
 use crate::{
     action::{Action, Kind, Point},
-    browse::{Download, FileAsk, Frame, Hand, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch, Shot},
+    browse::{Asked, Download, FileAsk, Frame, Hand, Input, Navigation, Pace, Page, PageError, PageId, SessionFetch, Shot},
     mission::Teller,
     observe::{ActionResult, Viewport},
     ports::Browser,
@@ -32,6 +32,8 @@ struct Scripted {
     /// Whether a click lands on a native dropdown and one has the keyboard (`dropdown.rs`).
     dropdown: bool,
     field: Option<form::Field>,
+    /// The forms it has for the person's private details (`private_form.rs`).
+    site: Option<private_form::Site>,
     /// What it answers an operation of the page script with, instead of the answer below.
     answers: Vec<(&'static str, Value)>,
     /// Whether it draws a part of the page that does not show, or prints it (`keep.rs`).
@@ -55,6 +57,7 @@ impl Scripted {
             started: Arc::default(),
             dropdown: false,
             field: None,
+            site: None,
             answers: Vec::new(),
             draws: false,
             downloads: Mutex::default(),
@@ -91,7 +94,8 @@ impl Page for Scripted {
             let (count, timeout) = both.wait_timeout_while(count, Duration::from_secs(3), |count| *count < batch).unwrap();
             assert!(!timeout.timed_out() || *count >= batch, "all reads must start before any finishes");
         }
-        Ok(Frame { url: self.url_of(page), document: "d1".into(), ..Frame::default() })
+        let frame = Frame { url: self.url_of(page), document: "d1".into(), ..Frame::default() };
+        Ok(self.site.as_ref().map_or(frame, private_form::Site::frame))
     }
     fn ready(&self, _page: PageId) -> Result<(), PageError> {
         Ok(())
@@ -103,6 +107,9 @@ impl Page for Scripted {
         {
             self.note(format!("field {operation} {args}"));
             return Ok(value);
+        }
+        if let Some(answer) = self.site.as_ref().and_then(|site| site.reply(operation, &args)) {
+            return answer;
         }
         if let Some((_, answer)) = self.answers.iter().find(|(asked, _)| *asked == operation) {
             return Ok(answer.clone());
@@ -131,6 +138,10 @@ impl Page for Scripted {
                 "load": {"drawn": true, "idle": true}, "page": {"nodes": [{"id": 1, "role": "heading", "name": "A page", "depth": 0,
                 "x": 10, "y": 10, "w": 100, "h": 20}]}}),
             "measure" => json!({"url": url, "viewport": viewport(), "revision": 0, "editable": true}),
+            "private" => {
+                self.note(format!("private {args}"));
+                json!(true)
+            }
             "choose" => {
                 self.note(format!("script choose {args}"));
                 args
@@ -162,7 +173,10 @@ impl Page for Scripted {
     }
     fn input(&self, input: Input) -> Result<(), PageError> {
         self.note(format!("input {input:?}"));
-        Ok(())
+        self.site.as_ref().map_or(Ok(()), |site| site.input(&input))
+    }
+    fn asked(&self, _page: PageId) -> Option<Vec<Asked>> {
+        self.site.as_ref().map(private_form::Site::asked)
     }
     fn navigate(&self, to: Navigation) -> Result<Value, PageError> {
         self.note(format!("navigate {to:?}"));
@@ -472,3 +486,5 @@ mod dropdown;
 mod fill;
 mod form;
 mod keep;
+mod private;
+mod private_form;

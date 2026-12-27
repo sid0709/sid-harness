@@ -3,10 +3,13 @@
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
 mod files;
+mod frozen;
 mod heard;
+mod in_private;
 mod missions;
 mod programs;
 mod side_by_side;
+mod unclear;
 
 use std::{
     collections::VecDeque,
@@ -37,7 +40,7 @@ use crate::{
     ports::{Browser, Decider, Decision, Error, Model, Verdicts},
     profile::Profile,
     task::Mode,
-    testing::{Chooses, Replying, Sure},
+    testing::{Chooses, Reads, Replying, Sure},
     work::Workspace,
 };
 
@@ -47,10 +50,11 @@ const LINE: &str = "The library opens at 9:00 every weekday.";
 const PRICE: f64 = 0.001;
 const DONE: &str = r#"{"status":"done","message":"Found it.","answer":"The library opens at 9:00 on weekdays.","source":[{"node":1,"text":"The library opens at 9:00 every weekday."}],"actions":[]}"#;
 
-/// The models of a run that is told what to say: the router picks `route`, the request is read into `SHEET`, a
+/// The models of a run that is told what to say: the router picks `route`, the request is read into `sheet`, a
 /// conversation is answered with `reply`, and the page is driven by `step`. Every other decision is no.
 pub(super) struct Scripted {
     route: &'static str,
+    sheet: &'static str,
     reply: &'static str,
     step: &'static str,
     asked: Arc<Mutex<Vec<String>>>,
@@ -61,11 +65,15 @@ pub(super) struct Scripted {
     instructions: Arc<Mutex<Vec<String>>>,
     /// What the decision model is sure of; every other question is no.
     sure: &'static [(&'static str, f64)],
+    /// What it answers instead where it has to choose, by the key of the question.
+    reads: &'static [(&'static str, &'static [&'static str])],
+    /// The router reads the request as one that points back to the turns before it.
+    follows: bool,
 }
 
 impl Scripted {
     pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
-        Self { route, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[] }
+        Self { route, sheet: SHEET, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[], reads: &[], follows: false }
     }
 }
 
@@ -92,7 +100,7 @@ impl Model for Driving {
 impl Clients for Scripted {
     fn client(&self, model: &str) -> Box<dyn Model + Send + Sync> {
         // The reading of a request and the answer in words are asked of the same model; each is told apart by its prompt.
-        Box::new(ByPrompt { name: model.to_owned(), reply: self.reply })
+        Box::new(ByPrompt { name: model.to_owned(), sheet: self.sheet, reply: self.reply })
     }
     fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
         Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone(), instructions: self.instructions.clone() })
@@ -110,9 +118,15 @@ impl Clients for Scripted {
         Decisions::new(false, zeroize::Zeroizing::new("key".into()), model)
     }
     fn decider(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
+        if !self.reads.is_empty() {
+            return Reads::of(self.reads).0;
+        }
         Box::new(Keeps { asked: self.asked.clone(), sure: *Sure::of(self.sure) })
     }
     fn router(&self, _model: &str) -> Box<dyn Decider + Send + Sync> {
+        if self.follows {
+            return Reads::of(&[("route", &[self.route]), ("refers_back", &["0.97"])]).0;
+        }
         Chooses::of(self.route)
     }
     fn drawer(&self) -> Result<Drawer, String> {
@@ -120,9 +134,10 @@ impl Clients for Scripted {
     }
 }
 
-/// A model that reads a request into `SHEET` when asked for its sheet, and answers `reply` to anything else.
+/// A model that reads a request into `sheet` when asked for its sheet, and answers `reply` to anything else.
 struct ByPrompt {
     name: String,
+    sheet: &'static str,
     reply: &'static str,
 }
 
@@ -131,7 +146,7 @@ impl Model for ByPrompt {
         let asked: String = request.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n");
         let sheet = asked.contains("done_when") && asked.contains("start_url");
         Ok(crate::ports::ModelResponse {
-            content: if sheet { SHEET } else { self.reply }.into(),
+            content: if sheet { self.sheet } else { self.reply }.into(),
             usage: crate::ports::Usage { cost: PRICE, ..Default::default() },
             ..Default::default()
         })

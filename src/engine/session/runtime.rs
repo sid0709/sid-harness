@@ -276,6 +276,23 @@ impl Session {
         });
     }
 
+    /// Asks the person's leave for one kind of action that cannot be taken back, on the page at `url`: `what` names the click. None when they
+    /// were asked for it already.
+    pub(crate) fn ask_leave(&mut self, url: &str, kind: Irreversible, what: &str) -> Option<crate::run::Question> {
+        if !self.asked_for.insert(kind) {
+            return None;
+        }
+        self.asked_at.insert(kind, url.to_string());
+        let question = crate::run::Question {
+            id: format!("q{}", self.questions.len() + 1),
+            text: format!("May the run {} on your behalf ({what})? Answer yes or no.", kind.verb()),
+            allows: Some(kind),
+            ..Default::default()
+        };
+        self.questions.push(question.clone());
+        Some(question)
+    }
+
     /// Puts one of the person's saved answers in front of the model at its next look, as the
     /// person approved it; or says there is none of that name.
     pub(crate) fn recall(&mut self, key: &str) {

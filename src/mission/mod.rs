@@ -7,6 +7,7 @@
 pub mod agenda;
 pub mod board;
 mod crew;
+mod form;
 mod guard;
 mod host;
 mod intend;
@@ -15,9 +16,11 @@ mod made;
 pub mod picture;
 mod protocol;
 mod reduce;
+mod rounds;
 pub mod runs;
 mod sources;
 mod store;
+mod suggested;
 pub mod talk;
 mod told;
 mod unkept;
@@ -25,6 +28,7 @@ mod unkept;
 mod tests;
 
 pub use crew::{Crew, Piece, PieceId, PieceState};
+pub use form::fill_in;
 pub use guard::guarded;
 pub use host::{MissionHost, MissionListener};
 pub use keeper::Keeper;

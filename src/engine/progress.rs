@@ -264,7 +264,7 @@ mod tests {
 
     fn click(id: &str, name: &str, section: &str) -> Action {
         let mut action = Action::new(id, Kind::Click { x: 1.0, y: 1.0, modifiers: String::new() });
-        action.target = Some(Target { id: 5, role: "checkbox".into(), name: name.into(), section: section.into(), nth: 0, frame: 0 });
+        action.target = Some(Target { id: 5, role: "checkbox".into(), name: name.into(), section: section.into(), ..Default::default() });
         action
     }
 
@@ -441,7 +441,7 @@ mod tests {
         progress.note(&[failed], &by_id, 3, 5);
         assert_eq!(progress.unresolved().len(), 1);
         let mut row = Action::new("k1", Kind::Click { x: 1.0, y: 1.0, modifiers: String::new() });
-        row.target = Some(Target { id: 9, role: "seen".into(), name: "Alumni Network".into(), section: String::new(), nth: 0, frame: 0 });
+        row.target = Some(Target { id: 9, role: "seen".into(), name: "Alumni Network".into(), ..Default::default() });
         progress.note(&[done("k1", "clicked the words \"Alumni Network\" where the screen shows them")], &plan(vec![row]), 3, 5);
         assert!(progress.unresolved().is_empty(), "{:?}", progress.unresolved());
     }

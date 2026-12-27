@@ -1,7 +1,7 @@
 ---
 name: x-twitter
 description: For X (Twitter): read, search, post and interact, with no tab.
-keywords: twitter, tweet, x.com, post on x, retweet, repost, x dm, 트위터
+keywords: twitter, tweet, x.com, post on x, retweet, repost, x dm
 ---
 Use the `twitter` functions in an eval (no origin needed). They call X's own web API with the person's X login in Sid, from an X page Sid keeps out of sight: no tab opens and you never see a token. Reads go at once; the first change of a task (post, reply, like, repost, bookmark, follow, block, mute, DM, delete) is held until the person allows X changes, then run the same eval again.
 

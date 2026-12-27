@@ -158,12 +158,12 @@ mod tests {
     fn a_workbook_that_was_written_is_read_back_with_its_numbers_and_what_only_looks_like_one() {
         let tables = [
             Table { name: "Costs/2026".into(), rows: vec![row(&["Item", "Price", "Code"]), row(&["Tea & <cake>", "12.50", "007"]), row(&["", "-3", "010-0000-0000"]), row(&["", "1234567890123456", ""])] },
-            Table { name: "".into(), rows: vec![row(&["가격"])] },
+            Table { name: "".into(), rows: vec![row(&["価格"])] },
         ];
         let bytes = workbook(&tables);
         let zip = Zip::open(&bytes).unwrap();
         assert_eq!(office::kind(&zip), Some(office::Office::Sheet));
-        assert_eq!(office::words(&zip, office::Office::Sheet).unwrap(), "## Sheet \"Costs 2026\"\n1: Item | Price | Code\n2: Tea & <cake> | 12.5 | 007\n3:  | -3 | 010-0000-0000\n4:  | 1234567890123456\n\n## Sheet \"Sheet2\"\n1: 가격");
+        assert_eq!(office::words(&zip, office::Office::Sheet).unwrap(), "## Sheet \"Costs 2026\"\n1: Item | Price | Code\n2: Tea & <cake> | 12.5 | 007\n3:  | -3 | 010-0000-0000\n4:  | 1234567890123456\n\n## Sheet \"Sheet2\"\n1: 価格");
         let sheet = zip.text("xl/worksheets/sheet1.xml").unwrap();
         assert!(sheet.contains("<c r=\"B2\"><v>12.50</v></c>") && sheet.contains("<c r=\"C2\" t=\"inlineStr\">"), "{sheet}");
         assert!(sheet.contains("<c r=\"B4\" t=\"inlineStr\">"), "a number of more digits than a sheet counts with loses the last of them: {sheet}");

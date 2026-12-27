@@ -219,7 +219,7 @@ fn names_the_chat_does_not_take_are_changed_or_told() {
     let lent = chat.lent();
     fs::write(lent.folder().join("9:30?.txt"), "t").unwrap();
     // As a disk may give it: the letters in the parts they are made of. That is the same name.
-    fs::write(lent.folder().join("\u{1112}\u{1161}\u{11AB}.txt"), "h").unwrap();
+    fs::write(lent.folder().join("\u{304B}\u{3099}.txt"), "h").unwrap();
     // Two names that come out as one are two files.
     fs::write(lent.folder().join("9|30|.txt"), "u").unwrap();
     fs::write(lent.folder().join(".state.json"), "{}").unwrap();
@@ -230,7 +230,7 @@ fn names_the_chat_does_not_take_are_changed_or_told() {
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", lent.folder().join("hosts")).unwrap();
     let left = lent.back(&chat.files);
-    assert_eq!(told(&left), [("9-30-.txt", "written as \"9:30?.txt\""), ("9-30- (2).txt", "written as \"9|30|.txt\""), ("한.txt", "")]);
+    assert_eq!(told(&left), [("9-30-.txt", "written as \"9:30?.txt\""), ("9-30- (2).txt", "written as \"9|30|.txt\""), ("が.txt", "")]);
     assert_eq!((chat.holds("9-30-.txt").as_deref(), chat.holds("9-30- (2).txt").as_deref()), (Some("t"), Some("u")));
     #[cfg(unix)]
     assert_eq!(left.notes, ["Not kept, being links or having names the chat does not take: .cache, .state.json, hosts."]);

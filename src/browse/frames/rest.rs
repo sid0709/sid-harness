@@ -14,7 +14,7 @@ impl Framed {
             "target" => number(&args[0]),
             "scroll" => number(&args[3]),
             "paste" => number(&args["target"]["id"]),
-            "input" => number(&args["id"]),
+            "input" | "form_field" => number(&args["id"]),
             "fill" => {
                 let entries = args["entries"].as_array().into_iter().flatten().filter_map(|entry| number(&entry["id"]));
                 let (mut any, mut inside) = (false, false);

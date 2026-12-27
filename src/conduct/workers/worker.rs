@@ -66,7 +66,7 @@ pub(super) struct Given {
     /// Which connected tools it may call without asking.
     pub(super) tools: BTreeMap<String, ToolGrant>,
     /// The details they gave privately, by their keys: only a browser reads them.
-    pub(super) private: Vec<(String, String)>,
+    pub(super) private: Vec<(String, crate::sealed::Sealed)>,
 }
 
 /// What a part says to whoever gave it out.
@@ -109,7 +109,7 @@ fn carried_out(task: Task, files: &Workspace, given: Given, beside: &Beside, com
     browser.tell_through(teller.clone());
     browser.work_with(files.clone());
     for (key, value) in &given.private {
-        browser.keep_secret(key, value);
+        browser.keep_secret(key, value.open());
     }
     if let Some(url) = &task.start_url
         && let Err(error) = browser.open(url)

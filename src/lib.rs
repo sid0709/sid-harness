@@ -42,10 +42,10 @@ pub use engine::{evidence, gate, milestones, progress, recover, run, session, st
 pub use history::{chat, compact, fold, memory, resume, summary, thread};
 pub use learned::{learn, plans, recipes};
 pub use llm::{decisions, model, openrouter, prompt, spoken};
-pub use person::{answers, diary, grants, handed, keys, memories, profile, secrets, skill, vault};
+pub use person::{answers, diary, grants, handed, keys, memories, profile, sealed, secrets, skill, vault};
 pub use record::{ending, meter, report, resource, trace};
-pub use see::{anchor, change, focus, map, mark, observe, page};
-pub use start::{intake, lookup, queries, replan, route, sites};
+pub use see::{anchor, change, focus, forms, map, mark, observe, page};
+pub use start::{clarify, intake, lookup, queries, replan, route, sites};
 
 /// The agent works a page by what the page is (its roles, names, states and structure, what the browser
 /// measured of it, what the model says it means) and by what it learned of a kind of control, kept as
@@ -260,9 +260,11 @@ mod scripts_see_every_document {
         ("page_events.js", include_str!("see/page_events.js")),
         ("page_fill.js", include_str!("see/page_fill.js")),
         ("page_find.js", include_str!("see/page_find.js")),
+        ("page_forms.js", include_str!("see/page_forms.js")),
         ("page_frames.js", include_str!("see/page_frames.js")),
         ("page_input.js", include_str!("see/page_input.js")),
         ("page_press.js", include_str!("see/page_press.js")),
+        ("page_private.js", include_str!("see/page_private.js")),
         ("page_rest.js", include_str!("see/page_rest.js")),
     ];
 

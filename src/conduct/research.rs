@@ -371,7 +371,7 @@ mod tests {
     fn a_reader_cannot_mix_sources_or_add_records() {
         assert!(!supported("Batch: S2023", "2023") && !supported("Lot 120234", "2023"));
         assert!(!supported("Opened 1998, lot W2024", "2024") && !supported("Opened 1998", ""));
-        assert!(supported("설립 연도 2024년", "2024") && supported("Rose Garden, 12 River Lane", "Rose Garden"));
+        assert!(supported("設立年 2024年", "2024") && supported("Rose Garden, 12 River Lane", "Rose Garden"));
         let fields = ["name", "year", "~category"].map(String::from);
         let pages = [json!({"id":1,"text":"Mars Corp founded 2021"})];
         let out = checked(

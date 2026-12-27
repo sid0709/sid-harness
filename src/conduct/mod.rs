@@ -27,20 +27,21 @@ mod steps;
 mod told_files;
 pub mod toolbox;
 mod unattended;
+mod unclear;
 mod verification;
 pub mod watch;
 mod workers;
 
 pub use browser_run::{DraftPage, Journey};
 pub use history::run_folder;
-pub use host::{Beside, Job, Lines, RunBrowser, RunHost, RunTools};
+pub use host::{Beside, Cards, Job, Lines, RunBrowser, RunHost, RunTools};
 pub use keyed::{KeyClients, KeyProvider};
 pub use unattended::{conduct_unattended, prepare_folder};
 
 use abilities::{Bench, with_files};
 use browser_run::{Drafting, Leg, browse};
 use history::{COMPACT_WAIT, Outcome, conversation_for_browser, summarize};
-use steps::{check, in_view, note, read, tell, wait_for};
+use steps::{check, note, read, tell, wait_for};
 
 use std::{
     path::Path,
@@ -111,10 +112,13 @@ fn conduct_in(
         job.options.profile.vault.keys = keys;
     }
     let chat = job.chat.clone();
-    let mut told = chat.render();
+    // What the person picked on a card belongs to the turn that asked, and its run is told the chat as it stood then.
+    let answering = chat.take_answering();
+    let so_far = || if answering { chat.as_it_asked() } else { chat.clone() };
+    let mut told = so_far().render();
     // The person asked to take the last task up again: what they say goes on with its run, which is told where it stood.
     let continuing = chat.take_continuing();
-    let handoff = resume::begin(&job.options, &job.runs, &chat);
+    let handoff = resume::begin(&job.options, &job.runs, &so_far());
     let compacting = chat
         .compaction()
         .map(|plan| summarize(&job.options, &chat, &run_id, plan));
@@ -129,8 +133,9 @@ fn conduct_in(
     let mut task = job
         .options
         .task(&asked, std::mem::take(&mut job.catalog));
-    // Many servers' tools: those of the servers the request names.
-    toolbox::servers::narrow(&mut task.tools, if continuing { &asked } else { &job.goal });
+    // Many servers' tools: those of the servers the request names, which an answer in a few words does not name again.
+    let names = if answering { resume::asked(&job.goal, &so_far().snapshot()) } else { String::new() };
+    toolbox::servers::narrow(&mut task.tools, if answering { &names } else if continuing { &asked } else { &job.goal });
     // The run's own tools work on the chat's files alone, so a run that only reads the web has them too.
     task.tools.extend(bench.catalog());
     let carries = lines.host.carries();
@@ -144,21 +149,23 @@ fn conduct_in(
     }
     // The page the person has open as they ask is where the sheet starts, as it is, when the request
     // is about it or its site. A scheduled run has no person at its tab.
+    let about = unclear::about(&*lines.host, &job.options, &chat, answering);
     let reading = intake::needed(&task).then(|| {
-        let page = job
-            .options
-            .unattended
-            .is_none()
-            .then(|| in_view(&*lines.host))
-            .flatten();
         read(
             &job.options,
             &task,
             &told.intake,
             told.carried.as_ref(),
-            page,
+            about.page.clone(),
         )
     });
+    // Whether it must be asked about is judged beside it, once: not for an answer, nor for a task taken up again. A message after a turn
+    // that asked something is one when the router says that it goes on with that turn, which is known in a moment.
+    let mut asking = unclear::Asking::of(&*lines.host, &job.options, &task, &asked, &told.intake, &about, answering, teller);
+    let asked_once = answering || continuing;
+    if !asked_once && told.waiting.is_none() {
+        asking.judge(&job.options);
+    }
 
     let router = job.options.router();
     let routing = match route::classify_asking(
@@ -176,6 +183,9 @@ fn conduct_in(
             if continuing {
                 resume::keep_to(&mut routing, told.prior.as_ref());
             }
+            if answering {
+                resume::answer_to(&mut routing, told.prior.as_ref());
+            }
             Some(routing)
         }
         Err(error) => {
@@ -188,6 +198,9 @@ fn conduct_in(
         }
     };
     check(cancelled)?;
+    if !asked_once && told.waiting.is_some() && routing.as_ref().is_some_and(|routing| !routing.follows_up()) {
+        asking.judge(&job.options);
+    }
     let looking = routing
         .as_ref()
         .and_then(|routing| Some((routing, search::words(routing, &job.goal, &attached)?)))
@@ -207,13 +220,16 @@ fn conduct_in(
     chat.said_with(&run_id, Via::Chat, &job.goal, &attached);
 
     let route = routing.as_ref().map(|routing| routing.route);
+    if matches!(route, Some(Route::Talk | Route::Image)) {
+        asking.never_mind();
+    }
     let pageless = matches!(route, Some(Route::Talk | Route::Apps | Route::Work));
     let told_the_conversation = pageless
         || !conversation_for_browser(routing.as_ref(), &told.browser).is_empty();
     if let Some(summary) = compacting.filter(|_| told_the_conversation)
         && let Some(Some(covered)) = wait_for(&summary, COMPACT_WAIT, cancelled)?
     {
-        told = chat.render();
+        told = so_far().render();
         let detail = if covered > 0 {
             phrase("{} earlier turns", &[&covered])
         } else {
@@ -253,6 +269,7 @@ fn conduct_in(
             // asks for. The run does not wait for it: a model that thinks reads it in 15 to 35 seconds, and the run has the tools to begin
             // with. It is told to the run when it is read (`Journey::apply_sheet`).
             let mut journey = Journey::default();
+            journey.asking = asking;
             if matches!(route, Some(Route::Apps | Route::Work)) {
                 journey.sheet = reading;
             }
@@ -336,13 +353,22 @@ fn conduct_in(
         let sheet = wait_for(&reading, Duration::MAX, cancelled)?
             .ok_or_else(|| t("The request could not be understood: the reading stopped").to_owned())
             .and_then(|sheet| sheet);
-        let sheet = match sheet {
+        let mut sheet = match sheet {
             Ok(sheet) => sheet,
             Err(error) => return outcome.broke(error),
         };
+        // One who handed the decisions over since they were asked gave all leave with that.
+        if answering && !job.options.decides {
+            resume::no_more_leave(&mut sheet, told.carried.as_ref());
+        }
         understood = sheet.summary.clone();
         stays = sheet.stays;
         intake::apply(&sheet, &mut task);
+        // An answer about the page the request was about, with another one in front now: the run goes back to it.
+        if stays && let Some(back) = about.back {
+            task.start_url = Some(back);
+            stays = false;
+        }
         tell(teller, &understood, &task);
     }
     let announced = task.start_url.clone();
@@ -401,6 +427,7 @@ fn conduct_in(
     };
     let mut journey = Journey::with_draft(drafting);
     journey.stays = stays;
+    journey.asking = asking;
     let leg = Leg {
         task,
         model: job.options.driving().to_owned(),

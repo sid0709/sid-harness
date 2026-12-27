@@ -132,6 +132,18 @@ fn a_draft_the_page_does_not_hold_is_a_lead_for_the_model() {
 }
 
 #[test]
+fn a_yes_picked_on_a_card_is_words_and_no_leave_for_something_else_that_is_asked() {
+    let agent = Agent::new(Config::default(), Box::new(Fixed(r#"{"status":"working","message":"","actions":[]}"#))).with_decider(crate::testing::Chooses::of("yes"));
+    let id = agent.start(Task::new("send the form"), Profile::default());
+    agent.session(&id).unwrap().lock().unwrap().questions.push(Question { id: "q1".into(), text: "May the run send?".into(), allows: Some(Irreversible::Send), ..Default::default() });
+    agent.say_beside(&id, " Yes ").unwrap();
+    let session = agent.session(&id).unwrap();
+    let s = session.lock().unwrap();
+    assert_eq!((s.task.allowance(Irreversible::Send), s.questions[0].answer.as_deref()), (Allowance::Ask, None));
+    assert_eq!(s.inbox, vec!["Yes"]);
+}
+
+#[test]
 fn a_plain_yes_or_no_typed_while_leave_is_asked_answers_it_as_the_decision_model_reads_it() {
     let agent = Agent::new(Config::default(), Box::new(Fixed(r#"{"status":"working","message":"","actions":[]}"#))).with_decider(crate::testing::Chooses::of("yes"));
     let id = agent.start(Task::new("send the form"), Profile::default());

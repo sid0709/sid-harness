@@ -1,7 +1,7 @@
 ---
 name: google-slides
 description: For a Google Slides presentation: read its text with no tab, and change it in one.
-keywords: google slides, slides, presentation, deck, docs.google.com/presentation, 구글 슬라이드, 프레젠테이션, 발표 자료
+keywords: google slides, slides, presentation, deck, docs.google.com/presentation
 ---
 Which account: keep the /u/N/ of the address, or pass `{presentationId, uid}` with the uid googleAccounts.list gives (google-accounts skill).
 

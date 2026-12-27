@@ -35,7 +35,7 @@ enum Found {
 /// twins when it has any (`Identity`).
 pub fn target_of(node: &PageNode, identity: &Identity) -> Target {
     let (section, nth) = identity.placed();
-    Target { id: node.id, role: node.role.clone(), name: node.name.clone(), frame: node.frame, section, nth }
+    Target { id: node.id, role: node.role.clone(), name: node.name.clone(), frame: node.frame, section, nth, href: node.href.clone() }
 }
 
 /// The centre of a node in the pixels of the screenshot, whatever the page is scrolled to.

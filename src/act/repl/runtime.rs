@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn ordered_session_reads_keep_large_results_and_individual_errors() {
         let rt = Runtime::start().unwrap();
-        let large = "안녕🙂".repeat(25_000);
+        let large = "やあ🙂".repeat(25_000);
         let mut send = |call: &FetchCall| {
             assert_eq!(call.method, "GET");
             if call.url.ends_with("/7") {
@@ -180,8 +180,8 @@ fn prepared_table_survives_approval_and_is_grouped_in_output_order() {
     let mut script = Script {
         skills: vec!["google-sheets".into()],
         source: r#"
-        const t = sid.prepare({"기업":"company","설명":"product","URL":"site","분류":"category"},
-            {count:2,groupBy:"분류",uniqueBy:"기업"});
+        const t = sid.prepare({"企業":"company","説明":"product","URL":"site","分類":"category"},
+            {count:2,groupBy:"分類",uniqueBy:"企業"});
         return googleSheets.create("Title",t)
     "#
         .into(),

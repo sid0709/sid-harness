@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::mission::RunCommand;
+use crate::{mission::RunCommand, sealed::Sealed};
 
 pub(super) struct Inbox<'a> {
     commands: &'a Receiver<RunCommand>,
@@ -17,7 +17,7 @@ pub(super) struct Inbox<'a> {
     /// The questions whose asker is gone, by their ids: what they asked.
     orphaned: RefCell<HashMap<String, String>>,
     /// The details the person gave privately, by their keys.
-    private: RefCell<Vec<(String, String)>>,
+    private: RefCell<Vec<(String, Sealed)>>,
 }
 
 impl<'a> Inbox<'a> {
@@ -70,9 +70,23 @@ impl<'a> Inbox<'a> {
         self.commands.try_recv()
     }
 
+    /// Whether the person said something that the run's loop has not taken up yet.
+    pub(super) fn brings_something(&self) -> bool {
+        let mut held = self.held.borrow_mut();
+        if held.is_empty() && let Ok(command) = self.commands.try_recv() {
+            held.push_back(command);
+        }
+        !held.is_empty()
+    }
+
     /// Keeps `command` for the run's loop.
     pub(super) fn hold(&self, command: RunCommand) {
         self.held.borrow_mut().push_back(command);
+    }
+
+    /// Gives back `command`, which was just taken up: it is the next that is heard.
+    pub(super) fn put_back(&self, command: RunCommand) {
+        self.held.borrow_mut().push_front(command);
     }
 
     /// Whoever asked the question `id` is gone, and the person may still answer it: the run hears the answer with what it is
@@ -82,8 +96,13 @@ impl<'a> Inbox<'a> {
     }
 
     /// The details the person gave the run privately, by their keys, for the browsers of what it gives out (`workers`).
-    pub(super) fn private(&self) -> Vec<(String, String)> {
+    pub(super) fn private(&self) -> Vec<(String, Sealed)> {
         self.private.borrow().clone()
+    }
+
+    /// Keeps a detail the person typed in the run's secure form with them.
+    pub(super) fn keep(&self, key: String, words: Sealed) {
+        self.private.borrow_mut().push((key, words));
     }
 
     /// The command as the run's loop is to hear it: none for one that tells it nothing.
@@ -102,6 +121,7 @@ impl<'a> Inbox<'a> {
                 None => RunCommand::Answer { id, text, allow },
             }),
             RunCommand::Skip { id } => (!orphaned.contains_key(&id)).then_some(RunCommand::Skip { id }),
+            RunCommand::Privately { id } => (!orphaned.contains_key(&id)).then_some(RunCommand::Privately { id }),
             // One given privately is kept for the browser to type, whoever asked for it.
             RunCommand::Private { id, key, label, value } => {
                 self.private.borrow_mut().push((key.clone(), value.clone()));
@@ -148,6 +168,32 @@ mod tests {
     }
 
     #[test]
+    fn what_is_waiting_to_be_heard_is_seen_and_stays_first() {
+        let (say, heard) = mpsc::channel();
+        let inbox = Inbox::new(&heard);
+        assert!(!inbox.brings_something());
+        say.send(message("one")).unwrap();
+        say.send(message("two")).unwrap();
+        assert!(inbox.brings_something() && inbox.brings_something());
+        assert_eq!((inbox.try_recv(), inbox.try_recv()), (Ok(message("one")), Ok(message("two"))));
+        assert!(!inbox.brings_something());
+    }
+
+    #[test]
+    fn what_is_put_back_is_heard_next() {
+        let (say, heard) = mpsc::channel();
+        let inbox = Inbox::new(&heard);
+        inbox.hold(message("one"));
+        inbox.hold(message("two"));
+        say.send(message("three")).unwrap();
+        let one = inbox.try_recv().unwrap();
+        inbox.put_back(one);
+        for text in ["one", "two", "three"] {
+            assert_eq!(inbox.try_recv(), Ok(message(text)));
+        }
+    }
+
+    #[test]
     fn a_wait_ends_with_what_is_said_meanwhile() {
         let (say, heard) = mpsc::channel();
         let speaker = thread::spawn(move || {
@@ -177,6 +223,6 @@ mod tests {
         assert_eq!(said(), message("no (my answer to: North shop: which size?)"));
         assert_eq!(said(), answer("q4", "Blue", None), "the run's own questions are answered as ever");
         assert_eq!(said(), private, "and no private word becomes a message");
-        assert_eq!(inbox.private(), [("card".to_owned(), "1".to_owned())]);
+        assert_eq!(inbox.private(), [("card".to_owned(), "1".into())]);
     }
 }

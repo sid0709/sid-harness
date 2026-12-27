@@ -16,7 +16,7 @@ fn view() -> String {
         table
     };
     format!(
-        "<html><head><title>Budget &amp; Plan - Google Sheets</title></head><body><ul id=\"sheet-menu\"><li id=\"sheet-button-0\"><a href=\"#\">Summary</a></li><li id=\"sheet-button-987654\" class=\"\"><a href=\"#\">Q1 &amp; Q2</a></li></ul><div id=\"0\">{}</div><div id=\"987654\">{}</div></body></html>",
+        "<html><head><title>Budget &amp; Plan - Google スプレッドシート</title></head><body><ul id=\"sheet-menu\"><li id=\"sheet-button-0\"><a href=\"#\">Summary</a></li><li id=\"sheet-button-987654\" class=\"\"><a href=\"#\">Q1 &amp; Q2</a></li></ul><div id=\"0\">{}</div><div id=\"987654\">{}</div></body></html>",
         headers("0", 3, 2),
         headers("987654", 2, 4)
     )
@@ -93,7 +93,7 @@ fn a_refusal_with_no_google_login_asks_for_the_sign_in() {
 #[test]
 fn table_changes_are_held_before_opening_an_editor_and_verified_against_an_export() {
     use crate::skillset::testing::call_with;
-    let args = [json!("회사 & 자료"),json!([["기업","태그"],["A, B","기업\n데이터"]]),json!(1)];
+    let args = [json!("会社 & 資料"),json!([["企業","タグ"],["A, B","企業\nデータ"]]),json!(1)];
     let mut site = FakeSite::new();
     assert!(call_with(&SKILL,"create",&args,&mut site,false,false).1);
     assert!(call_with(&SKILL,"create",&args,&mut site,true,true).0.is_err());
@@ -103,12 +103,12 @@ fn table_changes_are_held_before_opening_an_editor_and_verified_against_an_expor
         if call.argument["create"] == true {
             return Ok(json!({"url":format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=17")}));
         }
-        assert_eq!(call.argument["rows"][1][1],"기업\n데이터");
+        assert_eq!(call.argument["rows"][1][1],"企業\nデータ");
         assert_eq!(call.argument["gid"],"17");
         Ok(json!({"sent":true}))
     }).with(|call| {
         assert!(call.url.contains("/u/1/d/") && call.url.contains("gid=17"));
-        let text = if call.url.ends_with("=0") {""} else {"기업,태그\r\n\"A, B\",\"기업\n데이터\""};
+        let text = if call.url.ends_with("=0") {""} else {"企業,タグ\r\n\"A, B\",\"企業\nデータ\""};
         Some(crate::repl::FetchReply{status:200,text:text.into(),cut:false})
     });
     let result = call(&SKILL,"create",&args,&mut site).unwrap();

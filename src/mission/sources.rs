@@ -12,7 +12,8 @@ use super::{Source, Told};
 use crate::{
     action::Action,
     browse::web_address,
-    conduct::{RunBrowser, RunHost},
+    conduct::{Cards, RunBrowser, RunHost},
+    forms::{After, Filling, FormFill, PageForm},
     observe::{ActionResult, Observation},
     ports::{Browser, Error},
 };
@@ -77,6 +78,10 @@ impl RunHost for Noting {
     fn on_sites(&self, sites: &[String], address: &str) -> bool {
         self.host.on_sites(sites, address)
     }
+
+    fn cards(&self) -> Cards {
+        self.host.cards()
+    }
 }
 
 /// The platform's browser, as it was, noting the page of each look.
@@ -140,6 +145,26 @@ impl RunBrowser for NotingBrowser {
 
     fn keep_secret(&self, key: &str, value: &str) {
         self.browser.keep_secret(key, value);
+    }
+
+    fn forget_secret(&self, key: &str) {
+        self.browser.forget_secret(key);
+    }
+
+    fn mind_passwords(&self) {
+        self.browser.mind_passwords();
+    }
+
+    fn forms(&mut self) -> Result<Vec<PageForm>, String> {
+        self.browser.forms()
+    }
+
+    fn fill_form(&mut self, fill: &FormFill) -> Result<Filling, String> {
+        self.browser.fill_form(fill)
+    }
+
+    fn after_form(&mut self, sent: &PageForm, limit: Duration) -> Result<After, String> {
+        self.browser.after_form(sent, limit)
     }
 
     fn focus_survey(&mut self, focus: Vec<f64>) {

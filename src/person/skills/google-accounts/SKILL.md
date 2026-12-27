@@ -1,7 +1,7 @@
 ---
 name: google-accounts
 description: Before any Google app, when more than one Google account may be signed in: which uid is whose.
-keywords: google, account, accounts, gmail, docs, sheets, drive, work, personal, switch account, authuser, uid, 구글
+keywords: google, account, accounts, gmail, docs, sheets, drive, work, personal, switch account, authuser, uid
 ---
 List the Google accounts signed in to Sid with an eval that calls this skill. It needs no origin and opens no tab: Sid asks Google with the browser's own login, and you see names and addresses, never a cookie.
 

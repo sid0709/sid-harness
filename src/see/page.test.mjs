@@ -291,6 +291,7 @@ test('the focused field is measured where it is on the screen, for a private val
         type: 'text',
         readOnly: false,
         disabled: false,
+        getAttribute: () => null,
         getBoundingClientRect: () => ({x: 30, y: 40, width: 200, height: 24}),
     };
     document.activeElement = field;

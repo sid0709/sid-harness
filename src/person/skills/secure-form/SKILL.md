@@ -1,7 +1,7 @@
 ---
 name: secure-form
 description: When a login, a card, an address or an API key is needed that the person has not saved.
-keywords: password, login, sign in, api key, card, upload, private, secret, 비밀번호, 로그인, 카드, 업로드
+keywords: password, login, sign in, api key, card, upload, private, secret
 ---
 Never ask for a password, an API key, a card number, an identity number or a file in chat, and never type one the person did not give through Sid's vault.
 

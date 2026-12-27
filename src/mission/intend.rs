@@ -3,8 +3,17 @@
 //! words typed in the composer never answer a private question that has no name in the vault, since the run would
 //! read them. The person enters such a value on the page and continues.
 
+mod round;
+
 use super::protocol::{
     Ask, AskAnswer, AskId, AskKind, AskState, Change, Intent, Line, MissionSnapshot, OfferId, OfferState, RunCommand,
+};
+use super::suggested;
+use super::rounds::unpicked;
+use crate::{
+    answers::{NOT_PRIVATE, NOT_PRIVATE_SECRET},
+    memories::suggested::NotKept,
+    sealed::Sealed,
 };
 
 /// The person's vault, as a mission needs it. The host keeps the values; a host with no vault keeps nothing and
@@ -22,6 +31,15 @@ pub trait MissionVault {
     /// docs/diary-memory-keys.md §5.5): an open answer then only goes to the run, and a yes or no is not kept here.
     fn keeps_memories(&self) -> bool {
         false
+    }
+    /// The person's word on a suggestion of the Memory Vault's, with their own words in its place if they changed it
+    /// (`Keeper::answer_suggestion`). A platform that never suggests has none waiting.
+    fn answer_suggestion(&mut self, _suggestion: &str, _keep: bool, _text: Option<&str>) -> Result<(), NotKept> {
+        Err(NotKept::Gone)
+    }
+    /// The person wants no more suggestions, and none of those `_shown` (`Keeper::stop_suggesting`).
+    fn stop_suggesting(&mut self, _shown: &[String]) -> Result<(), NotKept> {
+        Err(NotKept::Gone)
     }
 }
 
@@ -42,7 +60,7 @@ pub struct KeptDetail {
 pub enum DetailReply {
     Text { text: String },
     /// Given privately: the run's browser types `value` by `key`, and the model never reads it.
-    Private { key: String, label: String, value: String },
+    Private { key: String, label: String, value: Sealed },
 }
 
 /// What the vault made of a Yes or No: what it kept (empty when nothing), and what the run is told.
@@ -75,6 +93,9 @@ pub struct Effects {
     /// A platform keeps it in the person's diary (`person::diary`). An answer, a skip, a button and the words a vault
     /// makes are no order.
     pub order: Option<String>,
+    /// `begin` answers a card of the mission (`Round`): the platform says so to the chat before the run (`Chat::answer_next`), and
+    /// takes it back when no run could begin.
+    pub answers: bool,
 }
 
 /// Why an intent was not carried out. Each view says it in its own words.
@@ -98,6 +119,7 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
         Intent::Type { text } => typed(mission, text),
         Intent::Answer { ask, answer } => give_answer(mission, &ask, answer, vault),
         Intent::Skip { ask } => skip(mission, &ask),
+        Intent::Privately { ask } => privately(mission, &ask),
         Intent::Fact { question, yes } => fact(mission, question, yes, vault),
         Intent::Keep { offer, keep } => keep_offer(mission, offer, keep, vault),
         Intent::Continue if mission.run.is_running() => Effects {
@@ -117,7 +139,10 @@ pub fn intend(mission: &MissionSnapshot, intent: Intent, vault: &mut dyn Mission
             ..Effects::default()
         },
         Intent::TakeOver | Intent::GiveBack => Effects::default(),
+        Intent::Round { round, act } => round::act(mission, &round, act),
         Intent::Forget { memory } => forget(mission, memory),
+        Intent::Remember { suggestion, keep, text } => suggested::remember(mission, suggestion, keep, text.as_deref(), vault),
+        Intent::StopSuggesting => suggested::stop_suggesting(mission, vault),
     }
 }
 
@@ -141,13 +166,15 @@ fn refuse(why: Refusal) -> Effects {
 }
 
 /// Words typed in the composer. With no run going on they begin one. Otherwise they answer the first open
-/// question of the run that is not for a detail (a detail has a field of its own), or the run goes on with them.
+/// question of the run that is not for a detail (a detail has a field of its own) and not in its secure form, or the run goes on with them. A card
+/// of several questions closes with them: they go out as they are, as the answer or as something new.
 fn typed(mission: &MissionSnapshot, text: String) -> Effects {
     if !mission.run.is_running() {
-        return Effects { begin: Some(text.clone()), order: Some(text), ..Effects::default() };
+        return Effects { changes: unpicked(mission).into_iter().collect(), begin: Some(text.clone()), order: Some(text), ..Effects::default() };
     }
     let first = mission.asks.iter().find(|ask| {
-        ask.id.leg == mission.leg && ask.state == AskState::Open && !ask.kind.is_detail()
+        let elsewhere = ask.kind.is_detail() || mission.is_in_form(&ask.id) || mission.round_of(&ask.id).is_some();
+        ask.id.leg == mission.leg && ask.state == AskState::Open && !elsewhere
     });
     match first {
         Some(ask) if ask.kind.is_decision() => refuse(Refusal::UseDecision),
@@ -176,10 +203,14 @@ fn give_answer(mission: &MissionSnapshot, id: &AskId, answer: AskAnswer, vault: 
         return refuse(Refusal::NotOpen);
     };
     match (answer, &ask.kind) {
+        (AskAnswer::Text { text }, AskKind::Reply) if let Some(round) = mission.round_of(id) => round::answer_one(mission, round, ask, &text),
         (AskAnswer::Decision { allow, said }, kind) if kind.is_decision() => told_answer(ask, said, Some(allow)),
-        (AskAnswer::Text { text }, AskKind::Reply | AskKind::Private) => told_answer(ask, text, None),
+        (AskAnswer::Text { text }, AskKind::Reply) => told_answer(ask, text, None),
+        // Words on its card would be read as those of the composer are, also when a program outside sends them.
+        (AskAnswer::Text { .. }, AskKind::Private) => refuse(Refusal::EnterOnPage),
+        // One that asks for a secret is answered privately, whatever a view says of its answer.
         (AskAnswer::Detail { text, private }, AskKind::Detail { about, .. }) => {
-            detail(mission, ask, about, &text, private, vault)
+            detail(mission, ask, about, &text, private || ask.question.secret, vault)
         }
         _ => refuse(Refusal::NotOpen),
     }
@@ -206,6 +237,7 @@ fn detail(
     let kept = match kept {
         Ok(Some(kept)) => kept,
         Ok(None) => return Effects::default(),
+        Err(note) if ask.question.secret && note == NOT_PRIVATE => return refuse(Refusal::Vault { note: NOT_PRIVATE_SECRET.into() }),
         Err(note) => return refuse(Refusal::Vault { note }),
     };
     let KeptDetail { card, said, reply, follow_up } = kept;
@@ -236,6 +268,15 @@ fn skip(mission: &MissionSnapshot, id: &AskId) -> Effects {
         effects.commands.push(RunCommand::Skip { id: ask.id.id.clone() });
     }
     effects
+}
+
+/// A question for a detail that the run that asked it puts into its secure form. The question stays open until the form is filled in, and
+/// its card still takes the answer when the run has no form for it.
+fn privately(mission: &MissionSnapshot, id: &AskId) -> Effects {
+    if !mission.can_go_into_form(id) {
+        return refuse(Refusal::NotOpen);
+    }
+    Effects { commands: vec![RunCommand::Privately { id: id.id.clone() }], ..Effects::default() }
 }
 
 /// The Yes or No of a question the run stopped on. The vault keeps it, and the task goes on with what it says.

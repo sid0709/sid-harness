@@ -6,6 +6,7 @@ use crate::{
     mission::{RunCommand, Told},
     observe::Observation,
     run::{Agent, Step},
+    session::Awaiting,
     skill::verification::{Check, Verification, detect},
     task::{Autonomy, StopReason},
 };
@@ -17,11 +18,26 @@ use std::{
 
 /// How often the page is looked at while the person's hand is at work on it (`watch_hand`).
 #[cfg(not(test))]
-const HAND_LOOK_EVERY: Duration = Duration::from_secs(2);
+pub(super) const HAND_LOOK_EVERY: Duration = Duration::from_secs(2);
 #[cfg(test)]
-const HAND_LOOK_EVERY: Duration = Duration::from_millis(20);
+pub(super) const HAND_LOOK_EVERY: Duration = Duration::from_millis(20);
 /// How long a page the person's hand is awaited on is watched before their own word is waited for instead.
 const HAND_WATCH: Duration = Duration::from_secs(600);
+
+/// The person's next word, however long it takes, or none within `limit`. Nobody looks at the page meanwhile, on which they may be typing; it
+/// only keeps in mind which of its boxes are password boxes, for the look that comes after (`RunBrowser::mind_passwords`).
+pub(super) fn their_word(browser: &dyn RunBrowser, commands: &Inbox<'_>, limit: Option<Duration>) -> Result<Option<RunCommand>, String> {
+    let start = Instant::now();
+    loop {
+        let left = limit.map(|limit| limit.saturating_sub(start.elapsed()));
+        match commands.recv_timeout(left.map_or(HAND_LOOK_EVERY, |left| left.min(HAND_LOOK_EVERY))) {
+            Ok(command) => return Ok(Some(command)),
+            Err(RecvTimeoutError::Disconnected) => return Err("Stopped.".into()),
+            Err(RecvTimeoutError::Timeout) if left == Some(Duration::ZERO) => return Ok(None),
+            Err(RecvTimeoutError::Timeout) => browser.mind_passwords(),
+        }
+    }
+}
 
 pub(super) struct Watch {
     tab: Option<u32>,
@@ -107,16 +123,17 @@ impl Watch {
             return Err("Session ended.".into());
         };
         let _waiting = crate::ending::waiting(message);
-        let (autonomy, disabled) = {
+        let (autonomy, disabled, by_hand) = {
             let s = handle.lock().unwrap();
             // A model can request a handoff even when the provider skill was
             // omitted from the run. Do not turn that into an automatic watcher.
             let captcha = s.awaiting.as_ref().is_some_and(|a| a.stop.reason == StopReason::Captcha);
-            (s.task.autonomy, self.disabled(&s.task, captcha))
+            (s.task.autonomy, self.disabled(&s.task, captcha), s.awaiting.as_ref().is_some_and(Awaiting::by_hand))
         };
         let auto = autonomy == Autonomy::Auto;
-        let watch = auto && !disabled;
-        if watch && self.initial.is_none() {
+        // A sign-in or a code the person types is theirs whatever check stands beside it on the page, and code alone tells when it is done.
+        let watch = auto && (by_hand || !disabled);
+        if watch && (by_hand || self.initial.is_none()) {
             return watch_hand(agent, id, browser, commands, message, journey);
         }
         let told = journey.hand_told.take().is_some_and(|told| told == message);
@@ -178,9 +195,9 @@ impl Watch {
                         "observations": attempts, "elapsedMs": start.elapsed().as_millis(),
                     }),
                 );
-                let command = commands.recv().map_err(|_| "Stopped.".to_string())?;
+                let command = their_word(browser, commands, None)?;
                 browser.tell(Told::Resumed);
-                return Ok(Some(command));
+                return Ok(command);
             }
             match commands.recv_timeout(Duration::from_millis(800)) {
                 Ok(command) => {
@@ -233,7 +250,8 @@ impl Watch {
 /// sign-in), in auto mode: the page is looked at quietly every `HAND_LOOK_EVERY`, and the run goes on by itself once a
 /// look is one it must answer (`Agent::waiting_unchanged`: the page left, or moved on and settled and the checker may be
 /// asked whether the person is done, which `hand_done` decides with no driving model), or once a word comes from the
-/// person. The pause is told once for the whole wait (`Journey::hand_told`), and its end when a step no longer waits
+/// person. While they type a sign-in or a code no model is asked at all: `run/by_hand.rs` tells by code when they are
+/// done. The pause is told once for the whole wait (`Journey::hand_told`), and its end when a step no longer waits
 /// (`resumed`). After `HAND_WATCH`, or three looks that failed, the person's word is waited for, as before. A run of
 /// 2026-12-21 waited for the person's word after they had passed an image challenge that was a field of a form: the
 /// challenge was no provider's, and the run only went on when they told it to.
@@ -280,10 +298,10 @@ fn watch_hand(
                 json!({"phase":"verification.manual","provider":"unknown","autonomy":Autonomy::Auto,"reasonCode":reason,
                     "elapsedMs":start.elapsed().as_millis()}),
             );
-            let command = commands.recv().map_err(|_| "Stopped.".to_string())?;
+            let command = their_word(browser, commands, None)?;
             journey.hand_told = None;
             browser.tell(Told::Resumed);
-            return Ok(Some(command));
+            return Ok(command);
         }
         let Ok(obs) = browser.observe(false) else {
             failures += 1;

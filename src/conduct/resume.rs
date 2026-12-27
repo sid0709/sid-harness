@@ -14,10 +14,12 @@ use std::{
 };
 
 use crate::{
+    intake::{self, Sheet},
     resume,
     route::{Route, Routing},
     state::RunState,
-    thread::{Item, Line, Prior, Via},
+    task::Allowance,
+    thread::{Carried, Item, Line, Prior, Via},
 };
 
 use super::{Chat, RunOptions, steps::wait_for};
@@ -30,6 +32,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const FILE: &str = "handoff.md";
 /// How many runs back a chat is looked through for one that saved its state.
 const LOOKED: usize = 4;
+/// Why a run stopped that ended asking the person what they meant.
+pub(super) const UNCLEAR: &str = "unclear";
 
 /// A handoff on its way.
 pub(super) struct Pending {
@@ -96,6 +100,10 @@ fn states<'a>(runs: &'a Path, lines: &'a [Line]) -> impl Iterator<Item = (PathBu
         })
         .take(LOOKED)
         .filter_map(move |line| {
+            // A run that asked what the person meant did nothing: what it kept is a step it never took.
+            if lines.iter().any(|of| of.run == line.run && asked_first(&of.item)) {
+                return None;
+            }
             // A run is a folder's name; nothing else is looked into.
             if line.run.is_empty() || !line.run.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
                 return None;
@@ -103,6 +111,11 @@ fn states<'a>(runs: &'a Path, lines: &'a [Line]) -> impl Iterator<Item = (PathBu
             let folder = runs.join(&line.run);
             state_in(&folder).map(|state| (folder, state))
         })
+}
+
+/// Whether a run ended asking the person what they meant.
+fn asked_first(item: &Item) -> bool {
+    matches!(item, Item::Agent { stop: Some(stop), .. } if stop["reason"] == UNCLEAR)
 }
 
 /// The state a run's folder holds: the furthest of those in it and in the folders under it.
@@ -147,6 +160,25 @@ pub(super) fn keep_to(routing: &mut Routing, prior: Option<&Prior>) {
             Some("apps") => Route::Apps,
             _ => Route::Personal,
         };
+    }
+}
+
+/// What the person picked on a card is about the turn that asked. When its few words alone look like talk or a search, it goes the way that
+/// turn went.
+pub(super) fn answer_to(routing: &mut Routing, asked: Option<&Prior>) {
+    routing.refers_back = Some(1.0);
+    if matches!(routing.route, Route::Talk | Route::Image | Route::Fact | Route::Gather) {
+        routing.route = asked.and_then(|asked| Route::of(&asked.route)).unwrap_or(Route::Personal);
+    }
+}
+
+/// Nor is what they picked ever leave: their next run may do without asking what the request itself allowed, and nothing more.
+pub(super) fn no_more_leave(sheet: &mut Sheet, asked: Option<&Carried>) {
+    let allowed = asked.map(intake::in_force).unwrap_or_default();
+    for (kind, allowance) in &mut sheet.allowances {
+        if *allowance == Allowance::Auto && allowed.get(kind) != Some(&Allowance::Auto) {
+            *allowance = Allowance::Ask;
+        }
     }
 }
 

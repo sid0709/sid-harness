@@ -8,7 +8,21 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::{Crew, MadeFile, Piece, PieceId};
-use crate::{learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
+use crate::{clarify::Unclear, learn::Proposal, milestones::Milestones, resource::ResourceEvent, run::Question};
+
+mod ask;
+mod form;
+mod memory;
+mod round;
+mod sent;
+mod suggested;
+
+pub use ask::*;
+pub use form::*;
+pub use memory::*;
+pub use round::*;
+pub use sent::*;
+pub use suggested::*;
 
 /// One change of a mission, numbered by its host from 1 in the order the changes happened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,6 +63,16 @@ pub enum Change {
     Answered { ask: AskId, said: String, card: String },
     /// The person will not answer a question for a detail of theirs.
     Skipped { ask: AskId },
+    /// The run asks the person this on one card: it ends with it, or `waits` for the answer.
+    Unclear { unclear: Unclear, waits: bool },
+    /// The person picked these answers on the card `round`, one for each of its questions in their order.
+    Picked { round: AskId, picks: Vec<Pick> },
+    /// The card is open once more.
+    Reopened { round: AskId, why: Again },
+    /// How far the run has come.
+    Reached { reached: Reached },
+    /// The run's secure form as it stands now; none when there is none any more.
+    Form { form: Option<SecureForm> },
     /// The run stopped for the person to act on the page, saying why.
     Handoff { message: String },
     /// The wait for the person is over, and the run goes on.
@@ -83,43 +107,11 @@ pub enum Change {
     Remembered { memories: Vec<MemoryLine> },
     /// The person took back a memory the writer had just kept (`Intent::Forget`).
     Forgotten { memory: String },
-}
-
-/// A change the Memory Vault's writer made, as a mission shows it: how, which memory, its kind and its words.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MemoryLine {
-    pub how: crate::memories::writer::How,
-    pub id: String,
-    pub kind: crate::memories::Kind,
-    pub text: String,
-    /// The person took it back.
-    #[serde(default)]
-    pub undone: bool,
-}
-
-impl MemoryLine {
-    /// The changes of a run in the Memory Vault, as its mission shows them.
-    pub fn of(outcome: &crate::memories::writer::Outcome) -> Vec<MemoryLine> {
-        outcome
-            .changes
-            .iter()
-            .map(|change| MemoryLine { how: change.how, id: change.id.clone(), kind: change.kind, text: change.text.clone(), undone: false })
-            .collect()
-    }
-
-    /// Whether the person may take it back: a memory the writer added, not taken back yet.
-    pub fn can_undo(&self) -> bool {
-        self.how == crate::memories::writer::How::Added && !self.undone
-    }
-}
-
-/// A question of a mission: question ids are given anew by each run, so the run (`leg`) is part of it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AskId {
-    pub leg: u32,
-    pub id: String,
+    /// What the writer found and the person is asked about first, or told of. A mission's log leaves it out: what they then
+    /// turn down is kept nowhere.
+    Suggested { suggested: Suggested },
+    /// The person said yes (`kept`) or no to a suggestion, or it waits no more.
+    SuggestionClosed { suggestion: String, kept: bool },
 }
 
 /// An answer a run offered to keep: offers are numbered anew by each run, like questions.
@@ -164,6 +156,15 @@ pub struct MissionSnapshot {
     pub asks: Vec<Ask>,
     pub offers: Vec<Offer>,
     pub facts: Vec<Fact>,
+    /// The cards of several questions, in the order they were asked; their questions are in `asks`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<Round>,
+    /// How far the run going on has come, when it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<Reached>,
+    /// The secure form of the run going on, when it asks for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<SecureForm>,
     /// How the last run ended; none while one goes on, or before the first.
     pub ended: Option<Ending>,
     /// When the run going on began, for the line that says how long it took.
@@ -173,6 +174,9 @@ pub struct MissionSnapshot {
     /// The person holds the run's tab (they took it over), and the run waits until they give it back.
     #[serde(default)]
     pub taken: bool,
+    /// What the last run left for the person to say yes to, until they answer or ask for something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<Suggested>,
 }
 
 /// Whether a run goes on, and what it waits for.
@@ -240,73 +244,6 @@ pub enum Line {
     Took { millis: u64, how: How },
     /// What the Memory Vault's writer changed after a run.
     Remembered { memories: Vec<MemoryLine> },
-}
-
-/// A question the run asked, and what became of it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Ask {
-    pub id: AskId,
-    pub question: Question,
-    pub kind: AskKind,
-    pub state: AskState,
-    /// The run waited for this answer, with nothing else left to do.
-    pub waited: bool,
-    /// When it was asked, in milliseconds since 1970; zero in a mission kept before it was told.
-    #[serde(default)]
-    pub asked_ms: u64,
-}
-
-/// What a question asks for, which says how it is answered in every view.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AskKind {
-    /// Words, or one of the page's options.
-    Reply,
-    /// Leave for an action that cannot be taken back, a vault detail or a grant: allowed or not.
-    Permission,
-    /// Leave for a call of a connected tool: allowed or not.
-    ToolPermission,
-    /// Something private with no name in the vault: the person enters it on the page.
-    Private,
-    /// A detail of the person's the vault keeps, by what it calls it.
-    Detail { about: String, private: bool },
-}
-
-impl AskKind {
-    /// The kind of a run's question.
-    pub fn of(question: &Question) -> Self {
-        if question.tool {
-            Self::ToolPermission
-        } else if question.needs_decision() {
-            Self::Permission
-        } else if !question.about.is_empty() {
-            Self::Detail { about: question.about.clone(), private: question.private }
-        } else if question.private {
-            Self::Private
-        } else {
-            Self::Reply
-        }
-    }
-
-    pub fn is_decision(&self) -> bool {
-        matches!(self, Self::Permission | Self::ToolPermission)
-    }
-
-    pub fn is_detail(&self) -> bool {
-        matches!(self, Self::Detail { .. })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AskState {
-    Open,
-    /// Answered; `card` is what the question's card says of the answer.
-    Answered { card: String },
-    Skipped,
-    /// Closed with no answer: its run ended, or a yes-or-no card took its place.
-    Closed,
 }
 
 /// An answer the run typed that the vault does not have.
@@ -393,56 +330,4 @@ pub enum How {
     Done,
     Failed,
     Stopped,
-}
-
-/// What a view sends a mission when the person does something. A view never decides what an answer means:
-/// it says where the person's words came from, and `intend` decides the rest the same way for every view.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Intent {
-    /// What the person typed in the composer, not in a question's own field.
-    Type { text: String },
-    /// An answer given on a question's own card or field.
-    Answer { ask: AskId, answer: AskAnswer },
-    /// The person will not answer this question for a detail.
-    Skip { ask: AskId },
-    /// The Yes or No of a question the run stopped on.
-    Fact { question: String, yes: bool },
-    /// Keep an offered answer in the vault, or not.
-    Keep { offer: OfferId, keep: bool },
-    /// The person is done on the page: the run goes on.
-    Continue,
-    Stop,
-    /// The person takes the run's tab over while the run works: the run waits until it is given back.
-    TakeOver,
-    /// The person gives the tab back.
-    GiveBack,
-    /// The person takes back a memory the writer just kept.
-    Forget { memory: String },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AskAnswer {
-    /// One of the question's options, or words for a plain question.
-    Text { text: String },
-    /// Allowed or not, for a question that needs a decision; `said` is the words of the button.
-    Decision { allow: bool, said: String },
-    /// A detail of the person's, which the vault keeps (privately or not) and the run is told.
-    Detail { text: String, private: bool },
-}
-
-/// What the run is told.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RunCommand {
-    /// Words from the person, which the run goes on with.
-    Message { text: String },
-    Answer { id: String, text: String, allow: Option<bool> },
-    /// The person will not answer a question for a detail.
-    Skip { id: String },
-    /// A detail given privately: the vault keeps it as `key`, named `label`, and only the browser types `value`.
-    Private { id: String, key: String, label: String, value: String },
-    /// The person is done on the page.
-    Continue,
 }

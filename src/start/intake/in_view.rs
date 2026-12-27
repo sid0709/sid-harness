@@ -10,7 +10,7 @@ pub(super) fn shown(address: &str) -> &str {
 }
 
 /// What the sheet is told of the page: its title, when it has one, and its address.
-pub(super) fn text(address: &str, title: &str) -> String {
+pub(in crate::start) fn text(address: &str, title: &str) -> String {
     match title.trim() {
         "" => format!("Address: {}", shown(address)),
         title => format!("Title: {title}\nAddress: {}", shown(address)),

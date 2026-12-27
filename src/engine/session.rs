@@ -1,8 +1,10 @@
 //! One run of one task: the task, the profile it acts as, the model's memory, and the run's state.
 
+mod awaiting;
 mod failing;
 mod runtime;
 
+pub use awaiting::Awaiting;
 pub use failing::Failing;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -27,27 +29,6 @@ use crate::run::{Question, Status, StopInfo};
 use crate::task::{Allowance, Irreversible, Task};
 use crate::todo::FieldState;
 use crate::trace::{CheckTrace, ModelCall};
-
-/// A run that waits for the person: to answer a question for a detail of theirs, or, with `hand`, to do on the
-/// page what only their own hand can (a check that they are a person, a code sent to them, a sign-in only they can
-/// complete: `gate::hold_for_hand`). What the run ends with when nothing comes in time (the stop the model asked
-/// for, its message, and what it found so far); for a hand, the page it waits on, its screen when the wait began
-/// (`base`, taken at the first look of the wait) and at the look before (`last`), and how often the checker was
-/// asked whether the hand is still needed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Awaiting {
-    /// The question waited for; empty for a hand.
-    pub question: String,
-    pub stop: StopInfo,
-    pub message: String,
-    pub answer: Option<String>,
-    pub hand: bool,
-    pub url: String,
-    pub base: Option<Signature>,
-    pub last: Option<Signature>,
-    pub asked: u32,
-    pub asked_at: Option<Instant>,
-}
 
 /// The most pages read out of sight a run keeps for looking an answer's lines up in.
 const MAX_READ_KEPT: usize = 80;

@@ -1,7 +1,7 @@
 ---
 name: google-sheets
 description: For a Google Sheet: make one, write and check a table, or read cells, with no tab.
-keywords: google sheets, spreadsheet, sheet, cells, docs.google.com/spreadsheets, 스프레드시트, 구글 시트, 구글시트
+keywords: google sheets, spreadsheet, sheet, cells, docs.google.com/spreadsheets
 ---
 Which account: keep the /u/N/ of the address, or pass `{spreadsheetId, uid}` with the uid googleAccounts.list gives (google-accounts skill).
 

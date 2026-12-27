@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn names_are_read_in_the_way_their_letters_were_written() {
         // Archives made on a Korean or a Japanese computer keep them in its own way of writing.
-        for (way, names) in [(encoding_rs::EUC_KR, ["이력서/자기소개서.txt", "이력서/경력기술서.txt"]), (encoding_rs::SHIFT_JIS, ["書類/りれきしょ.txt", "書類/おくりじょう.txt"])] {
+        for (way, names) in [(encoding_rs::EUC_KR, ["\u{C774}\u{B825}\u{C11C}/\u{C790}\u{AE30}\u{C18C}\u{AC1C}\u{C11C}.txt", "\u{C774}\u{B825}\u{C11C}/\u{ACBD}\u{B825}\u{AE30}\u{C220}\u{C11C}.txt"]), (encoding_rs::SHIFT_JIS, ["書類/りれきしょ.txt", "書類/おくりじょう.txt"])] {
             let mut bytes = pack(&[("A".repeat(24).as_str(), b"one"), ("B".repeat(24).as_str(), b"two")]);
             for (plain, name) in [b'A', b'B'].into_iter().zip(names) {
                 let mut name = way.encode(name).0.into_owned();

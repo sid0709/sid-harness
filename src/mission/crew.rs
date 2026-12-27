@@ -101,3 +101,17 @@ pub struct PieceId {
     pub crew: u32,
     pub piece: u32,
 }
+
+impl PieceId {
+    /// What the run names the question by that this piece calls `id`.
+    pub(crate) fn names(self, id: &str) -> String {
+        format!("{}.{}.{id}", self.crew, self.piece)
+    }
+
+    /// The piece that asks the question which the run names `id`; none for a question of the run's own.
+    pub fn asking(id: &str) -> Option<Self> {
+        let mut parts = id.splitn(3, '.');
+        let piece = Self { crew: parts.next()?.parse().ok()?, piece: parts.next()?.parse().ok()? };
+        parts.next().map(|_| piece)
+    }
+}

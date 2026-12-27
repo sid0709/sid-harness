@@ -3,10 +3,13 @@
 
 mod agenda;
 mod board;
+mod form;
 mod host;
 mod intend;
 mod reduce;
+mod round;
 mod store;
+mod suggested;
 mod told;
 
 use super::{Change, DetailReply, KeptDetail, KeptFact, MissionEvent, MissionSnapshot, MissionVault};
@@ -60,6 +63,11 @@ fn plain(id: &str, text: &str) -> Question {
 
 fn detail(id: &str, about: &str, private: bool) -> Question {
     Question { id: id.into(), text: format!("What is your {about}?"), about: about.into(), private, ..Question::default() }
+}
+
+/// A question whose answer is private whatever the person ticks.
+fn secret(id: &str, about: &str) -> Question {
+    Question { secret: true, ..detail(id, about, true) }
 }
 
 /// A choice the run goes on without, with its answers and the one it recommends.
@@ -117,9 +125,9 @@ impl MissionVault for FakeVault {
         };
         Ok(Some(KeptDetail {
             card: format!("{about}: kept"),
-            said: format!("{about}: {text}"),
+            said: format!("{about}: {}", if private { "given privately" } else { text }),
             reply,
-            follow_up: format!("My {about} is {text}."),
+            follow_up: if private { format!("My {about} was given privately.") } else { format!("My {about} is {text}.") },
         }))
     }
 

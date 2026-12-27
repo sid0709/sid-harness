@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::form::fill_in;
 use super::intend::{Effects, MissionVault, intend};
-use super::protocol::{Change, Intent, MissionEvent, MissionSnapshot};
+use super::protocol::{Change, FormId, FormReply, Intent, MissionEvent, MissionSnapshot};
 use super::store::MissionStore;
 
 /// Told every change a host records.
@@ -93,8 +94,10 @@ impl MissionHost {
         mission.apply(&event);
         if let Some(store) = &self.store {
             // Every change goes into the log at once; the snapshot is written again when it holds something a resume
-            // needs. Reading the mission back applies the log after the snapshot, so nothing is lost between them.
-            let kept = store.append(id, &event).and_then(|()| {
+            // needs. Reading the mission back applies the log after the snapshot, so nothing is lost between them. Only a
+            // suggestion stands in the snapshot alone, which loses it once it is answered.
+            let logged = if matches!(event.change, Change::Suggested { .. }) { Ok(()) } else { store.append(id, &event) };
+            let kept = logged.and_then(|()| {
                 if rewrites_snapshot(&event.change) { store.save(id, mission) } else { Ok(()) }
             });
             if let Err(error) = kept {
@@ -111,6 +114,15 @@ impl MissionHost {
     /// the effects is the platform's to carry out. None for a mission this host does not hold.
     pub fn intend(&mut self, id: &str, intent: Intent, vault: &mut dyn MissionVault) -> Option<Effects> {
         let effects = intend(self.missions.get(id)?, intent, vault);
+        for change in effects.changes.iter().cloned() {
+            self.record(id, change);
+        }
+        Some(effects)
+    }
+
+    /// What the person did with the run's secure form comes to for mission `id` (`fill_in`), recorded and carried out as an intent is.
+    pub fn fill_in(&mut self, id: &str, form: FormId, reply: FormReply) -> Option<Effects> {
+        let effects = fill_in(self.missions.get(id)?, form, reply);
         for change in effects.changes.iter().cloned() {
             self.record(id, change);
         }
@@ -137,6 +149,8 @@ fn rewrites_snapshot(change: &Change) -> bool {
             | Change::File { .. }
             | Change::Piece { .. }
             | Change::Draft { .. }
+            | Change::Form { .. }
+            | Change::Reached { .. }
     )
 }
 

@@ -1,3 +1,5 @@
+mod suggest;
+
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,
@@ -30,7 +32,7 @@ impl Model for Answers {
         self.asked.lock().unwrap().push(format!("{} {}", self.name, request.schema_name));
         let content = match request.schema_name.as_str() {
             "diary_day" => r#"{"summary":"- Asked for a flight"}"#,
-            _ => r#"{"changes":[{"op":"add","id":null,"kind":"instruction","text":"Answer in Korean.","site":null}]}"#,
+            _ => r#"{"changes":[{"op":"add","id":null,"kind":"instruction","text":"Answer in French.","site":null}]}"#,
         };
         Ok(ModelResponse { content: content.into(), ..Default::default() })
     }
@@ -88,7 +90,7 @@ fn an_intent_s_order_goes_to_the_diary_and_a_memory_taken_back_leaves_the_vault(
     let id = memories::change(folder.path(), |kept| kept.add(Kind::Fact, "Window seats.", "", Source::default(), 1))
         .unwrap()
         .unwrap();
-    let keeper = Keeper::new(folder.path(), "Korean");
+    let keeper = Keeper::new(folder.path(), "French");
     let effects = Effects { order: Some("Find a flight to Busan".into()), forget: Some(id.clone()), ..Effects::default() };
     keeper.keep_intent(&effects, "m-7", View::FullAgent, at(17, 9)).unwrap();
     let day = diary::load(folder.path()).days.remove(0);
@@ -104,10 +106,10 @@ fn the_writer_asks_the_summary_model_else_the_driving_one_and_its_changes_are_a_
     let folder = tempfile::tempdir().unwrap();
     let clients = Writes::default();
     let keeper = Keeper::new(folder.path(), "").with_models(Arc::new(clients.clone()), models(Some("summary")));
-    let change = keeper.remember(&said("Always answer me in Korean")).unwrap();
-    assert!(matches!(&change, Some(Change::Remembered { memories }) if memories[0].text == "Answer in Korean."), "{change:?}");
+    let change = keeper.remember(&said("Always answer me in French")).unwrap();
+    assert!(matches!(&change, Some(Change::Remembered { memories }) if memories[0].text == "Answer in French."), "{change:?}");
     let driving = Keeper::new(folder.path(), "").with_models(Arc::new(clients.clone()), models(None));
-    driving.remember(&said("Use Korean")).unwrap();
+    driving.remember(&said("Use French")).unwrap();
     assert_eq!(*clients.asked.lock().unwrap(), ["summary memory_changes", "driving memory_changes"]);
     memories::change(folder.path(), |kept| kept.automatic = false).unwrap();
     assert_eq!(keeper.remember(&said("Remember tea")).unwrap(), None, "a vault kept by hand asks no model");
@@ -121,7 +123,7 @@ fn a_run_s_end_hands_the_change_back_from_a_thread_of_its_own() {
     let folder = tempfile::tempdir().unwrap();
     let keeper = Keeper::new(folder.path(), "").with_models(Arc::new(Writes::default()), models(None));
     let snapshot = MissionSnapshot {
-        lines: vec![super::super::Line::Person { text: "Always answer me in Korean".into() }],
+        lines: vec![super::super::Line::Person { text: "Always answer me in French".into() }],
         ..MissionSnapshot::default()
     };
     let (sender, received) = mpsc::channel();
@@ -154,7 +156,7 @@ fn the_diary_is_summarized_one_profile_at_a_time_once_a_day_and_today_when_asked
 fn the_days_due_are_summarized_with_the_keeping_model_and_none_is_asked_when_none_is_due() {
     let folder = tempfile::tempdir().unwrap();
     let clients = Writes::default();
-    let keeper = Keeper::new(folder.path(), "Korean").with_models(Arc::new(clients.clone()), models(Some("summary")));
+    let keeper = Keeper::new(folder.path(), "French").with_models(Arc::new(clients.clone()), models(Some("summary")));
     assert_eq!(keeper.summarize_now("2026-12-18", false, at(18, 9)).unwrap(), Vec::<String>::new());
     assert!(clients.asked.lock().unwrap().is_empty(), "nothing due, no model asked");
     keeper.keep_intent(&Effects { order: Some("Find a flight".into()), ..Effects::default() }, "m-1", View::Panel, at(17, 9)).unwrap();

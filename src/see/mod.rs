@@ -4,6 +4,7 @@
 pub mod anchor;
 pub mod change;
 pub mod focus;
+pub mod forms;
 pub mod map;
 pub mod mark;
 pub mod observe;

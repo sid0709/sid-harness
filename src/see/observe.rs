@@ -331,6 +331,9 @@ pub struct Focus {
     /// The page's own validation message for the control, when it shows one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub invalid: String,
+    /// It shows something private in letters (`PageNode::veiled`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub veiled: bool,
     /// The control's box in page coordinates, as the page map gives them: what ties the focused
     /// control to its node when the map's own `focused` state lags or is missing (a code in eight
     /// boxes, a control a framework draws). Not given for a control inside an embedded frame.

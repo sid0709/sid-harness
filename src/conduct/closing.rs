@@ -107,8 +107,8 @@ mod tests {
 
     #[test]
     fn a_request_nobody_took_apart_is_not_quoted_whole() {
-        let step = done(Some("Sent."), Report { not_confirmed: vec!["가".repeat(500)], ..Default::default() });
-        assert_eq!(message(&step), format!("Sent.\n\nSid could not confirm this: {}…", "가".repeat(MAX_REQUIREMENT_CHARS)));
+        let step = done(Some("Sent."), Report { not_confirmed: vec!["か".repeat(500)], ..Default::default() });
+        assert_eq!(message(&step), format!("Sent.\n\nSid could not confirm this: {}…", "か".repeat(MAX_REQUIREMENT_CHARS)));
     }
 
     #[test]

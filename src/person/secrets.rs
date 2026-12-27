@@ -8,6 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+mod fields;
 mod paint;
 #[cfg(test)]
 mod painted;
@@ -49,6 +50,11 @@ impl Secrets {
     /// Takes the values sent, for the keys sent; values from before stay for the other keys.
     pub fn set(&self, values: BTreeMap<String, String>) {
         self.held().extend(values.into_iter().map(|(key, value)| (key, Zeroizing::new(value))));
+    }
+
+    /// Lets go of the value of `key`, and wipes it: nothing can be typed by it any more, and nothing is taken out for it.
+    pub fn forget(&self, key: &str) {
+        self.held().remove(key);
     }
 
     /// The value of `key`: one held, or a part of the Key Vault (`key:<name>.<part>`) read now from the platform's
@@ -103,6 +109,18 @@ impl Secrets {
         }
     }
 
+    /// A field of the page at `url` a value was typed into holds other words now.
+    fn typed_over(&self, url: &str, place: PageBox) {
+        let url = without_fragment(url);
+        let mut typed = self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        typed.retain(|(page, known)| page != url || !fields::near(known, &place));
+    }
+
+    /// Whether a value was typed anywhere.
+    pub fn any_typed(&self) -> bool {
+        !self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_empty()
+    }
+
     /// Where a value was typed on the page at `url`.
     pub fn typed_on(&self, url: &str) -> Vec<PageBox> {
         let url = without_fragment(url);
@@ -114,14 +132,17 @@ impl Secrets {
     /// results of the actions. Pictures (data URLs) are left as they are; the boxes that show a value are given back,
     /// for `paint` to fill once the person's own view of the tab has the picture as it is.
     pub fn scrub(&self, observation: &mut Observation) -> Vec<PageBox> {
-        if self
-            .held()
-            .values()
-            .all(|value| value.chars().count() < MIN_SCRUBBED)
-        {
-            return Vec::new();
+        let shown = self.boxes(observation);
+        let mut boxes = self.hide_fields(observation);
+        boxes.extend(self.typed_on(&observation.url));
+        for place in shown {
+            if !boxes.contains(&place) {
+                boxes.push(place);
+            }
         }
-        let boxes = self.boxes(observation);
+        if self.held().values().all(|value| value.chars().count() < MIN_SCRUBBED) {
+            return boxes;
+        }
         let Ok(mut value) = serde_json::to_value(&*observation) else {
             return boxes;
         };
@@ -138,8 +159,8 @@ impl Secrets {
         paint::paint(observation, boxes);
     }
 
-    /// The boxes of the page that show a value: the nodes of the map whose words or value hold one, the focused
-    /// field that holds one, and the fields a value was typed into on this page.
+    /// The boxes of the page that show a value: the nodes of the map whose words or value hold one, and the focused
+    /// field that holds one.
     fn boxes(&self, observation: &Observation) -> Vec<PageBox> {
         let mut boxes: Vec<PageBox> = Vec::new();
         if let Some(page) = &observation.page {
@@ -155,7 +176,6 @@ impl Secrets {
         {
             boxes.push(PageBox { x, y, w, h });
         }
-        boxes.extend(self.typed_on(&observation.url));
         boxes
     }
 
@@ -267,5 +287,7 @@ mod tests {
         secrets.scrub_results(&mut results);
         assert_eq!(results[0].detail, "typed 11 characters: [private]");
         assert_eq!(format!("{secrets:?}"), "Secrets(2 held)");
+        secrets.forget("national_id");
+        assert_eq!((secrets.get("national_id"), secrets.scrub_text("123-45-6789")), (None, "123-45-6789".to_owned()), "let go, it is a word like any other");
     }
 }

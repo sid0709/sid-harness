@@ -1,9 +1,9 @@
-//! The model that keeps the Memory Vault by itself (the app's docs/diary-memory-keys.md §5.2): after a run of a
+//! The model that finds what the Memory Vault should hold (the app's docs/diary-memory-keys.md §5.2): after a run of a
 //! mission, it reads what the person said in that run and the memories as they stand, and answers with the changes
 //! to make, most often none. It reads the person's own words only, never a page, a tool's answer or the agent's words
 //! (the agent's questions are shown beside the answers they asked for, and only so): a page cannot write a memory. What
 //! it answers is applied under guards in code: a few changes a run, no pinned memory touched, nothing that looks like a
-//! secret, nothing kept twice.
+//! secret, nothing kept twice. It is kept at once here (`remember`), or suggested to the person (`suggested`).
 
 #[cfg(test)]
 mod tests;
@@ -73,6 +73,8 @@ pub struct Outcome {
     pub changes: Vec<Remembered>,
     /// A change was left out because it held what looks like a secret: that belongs in the Key Vault.
     pub secret_left_out: bool,
+    /// A memory was left out because the Memory Vault holds as many as it can.
+    pub full: bool,
 }
 
 /// What was said in the mission's last run, in order: the person's words (redacted), and the questions of the
@@ -126,13 +128,23 @@ pub fn material(memories: &[Memory], said: &[Said], today: &str) -> String {
         out.push_str(&format!("- {} · {}{pinned}{site} · {text}\n", memory.id, memory.kind.name()));
     }
     out.push_str("\nWhat was said during the task, in order:\n");
+    out.push_str(&spoken(said));
+    out
+}
+
+/// What was said in a run, a line for each time, as a model reads it.
+pub(super) fn spoken(said: &[Said]) -> String {
     let mut words = String::new();
     for said in said {
         let who = if said.person { "The person" } else { "The agent asked" };
         words.push_str(&format!("- {who}: {}\n", said.text.lines().collect::<Vec<_>>().join(" / ")));
     }
-    out.push_str(&clip_text(&words, WORDS_CHARS));
-    out
+    clip_text(&words, WORDS_CHARS)
+}
+
+/// The person's own words of a run, which a memory keeps as its source.
+pub(super) fn own_words(said: &[Said]) -> String {
+    said.iter().filter(|said| said.person).map(|said| said.text.as_str()).collect::<Vec<_>>().join(" / ")
 }
 
 fn schema() -> serde_json::Value {
@@ -201,6 +213,7 @@ pub fn apply(memories: &mut Memories, proposed: Vec<Proposed>, words: &str, toda
         match made {
             Ok(remembered) => outcome.changes.push(remembered),
             Err(Refusal::Secret) => outcome.secret_left_out = true,
+            Err(Refusal::Full) => outcome.full = true,
             Err(_) => {}
         }
     }
@@ -208,7 +221,7 @@ pub fn apply(memories: &mut Memories, proposed: Vec<Proposed>, words: &str, toda
 }
 
 /// A memory as it was just kept, for a view to say.
-fn as_kept(memories: &Memories, how: How, id: String) -> Remembered {
+pub(super) fn as_kept(memories: &Memories, how: How, id: String) -> Remembered {
     let (kind, text) = memories.get(&id).map(|memory| (memory.kind, memory.text.clone())).unwrap_or_default();
     Remembered { how, id, kind, text }
 }
@@ -225,6 +238,5 @@ pub fn remember(folder: &Path, model: &dyn Model, said: &[Said], today: &str, no
     if proposed.is_empty() {
         return Ok(Outcome::default());
     }
-    let words = said.iter().filter(|said| said.person).map(|said| said.text.as_str()).collect::<Vec<_>>().join(" / ");
-    change(folder, |memories| apply(memories, proposed, &words, today, now_ms))
+    change(folder, |memories| apply(memories, proposed, &own_words(said), today, now_ms))
 }

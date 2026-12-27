@@ -34,6 +34,9 @@ pub struct Question {
     /// them the one it recommends and goes on with meanwhile (`Choice::recommended`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Choice>,
+    /// More than one of the answers may be picked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub several: bool,
     /// Why the run asks, or why it recommends the answer it does, in one short sentence.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,
@@ -41,6 +44,9 @@ pub struct Question {
     /// as a private detail, and the model types it by its key and never reads it (`Agent::answer_private`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private: bool,
+    /// It asks for something no AI company should be given (`ask/secret.rs`): private whatever the person ticks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// This question approves a pending connected-tool call.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tool: bool,

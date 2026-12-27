@@ -1,17 +1,21 @@
 //! The person's Memory Vault (the app's docs/diary-memory-keys.md §5): what lasts between their orders, kept as
 //! memories of three kinds: how the agent is to work for them (`instruction`), what they like or choose
 //! (`preference`), and what holds of them that a later task needs (`fact`). Each is one sentence that stands alone. A
-//! model writes and updates them by itself after each run, from the person's own words only (`writer`); the person
-//! sees, edits, pins and deletes them in Settings, and what they wrote or edited is pinned, which the model never
-//! changes. A memory is never a secret: a text that looks like one is refused here, whoever writes it.
+//! model finds them after each run, in the person's own words only (`writer`), and they are suggested to the person or
+//! kept at once, as the person chose (`keeping`); the person sees, edits, pins and deletes them in Settings, and what
+//! they wrote or edited is pinned, which the model never changes. A memory is never a secret: a text that looks like one
+//! is refused here, whoever writes it.
 //!
 //! The Memory Vault is one file in the profile's folder (`memories.json`), changed under the lock beside it (`kept`).
 
+mod keeping;
 mod prompt;
+pub mod suggested;
 #[cfg(test)]
 mod tests;
 pub mod writer;
 
+pub use keeping::Keeping;
 pub use prompt::{PROMPT_CHARS, block, reference};
 
 use std::path::{Path, PathBuf};
@@ -115,20 +119,44 @@ pub struct Memory {
 /// The Memory Vault as its file holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memories {
-    /// Whether the model keeps memories by itself after each run (Settings > Memory Vault); on unless turned off.
+    /// Whether the model keeps memories by itself after each run: all that a platform which cannot suggest knows, and an
+    /// older Sid. On in a file nobody chose in (`keeping`).
     #[serde(default = "on")]
     pub automatic: bool,
+    /// What the person chose in Settings > Memory Vault; none in a file from before there was a choice.
+    #[serde(default, deserialize_with = "keeping::known", skip_serializing_if = "Option::is_none")]
+    keeping: Option<Keeping>,
     #[serde(default)]
     pub memories: Vec<Memory>,
+    /// What waits for the person's yes.
+    #[serde(default, deserialize_with = "suggested::readable", skip_serializing_if = "Vec::is_empty")]
+    suggested: Vec<suggested::Suggestion>,
+    /// The hash of each sentence they turned down (`suggested::declined`), the last one last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    declined: Vec<String>,
+    /// How many times in a row the person turned down what was suggested.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    turned_down: u32,
 }
 
 fn on() -> bool {
     true
 }
 
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 impl Default for Memories {
     fn default() -> Self {
-        Memories { automatic: true, memories: Vec::new() }
+        Memories {
+            automatic: true,
+            keeping: None,
+            memories: Vec::new(),
+            suggested: Vec::new(),
+            declined: Vec::new(),
+            turned_down: 0,
+        }
     }
 }
 
@@ -163,7 +191,7 @@ impl Memories {
         if self.memories.len() >= MAX_MEMORIES {
             return Err(Refusal::Full);
         }
-        let id = self.new_id();
+        let id = new_id("m-", |id| self.get(id).is_some());
         let pinned = source.by != By::Ai;
         let source = Source { words: clip_text(source.words.trim(), SOURCE_CHARS), ..source };
         self.memories.push(Memory {
@@ -235,20 +263,21 @@ impl Memories {
             .find(|memory| normalized(&memory.text) == wanted)
             .map(|memory| memory.id.clone())
     }
+}
 
-    /// An id no memory has.
-    fn new_id(&self) -> String {
-        loop {
-            let mut bytes = [0u8; 4];
-            if getrandom::fill(&mut bytes).is_err() {
-                bytes = (self.memories.len() as u32 + 1).to_be_bytes();
-            }
-            let id = format!("m-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-            if self.get(&id).is_none() {
-                return id;
-            }
+/// An id that is not `taken`: `kind` and eight hex digits.
+fn new_id(kind: &str, taken: impl Fn(&str) -> bool) -> String {
+    for next in 1u32.. {
+        let mut bytes = [0u8; 4];
+        if getrandom::fill(&mut bytes).is_err() {
+            bytes = next.to_be_bytes();
+        }
+        let id = format!("{kind}{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        if !taken(&id) {
+            return id;
         }
     }
+    unreachable!("there are more ids than memories")
 }
 
 /// The words of a memory as kept, or why they are not: trimmed, clipped to what its writer may write, and never what

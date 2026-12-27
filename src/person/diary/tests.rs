@@ -107,13 +107,13 @@ fn a_summary_is_written_from_that_day_s_orders_alone_in_the_person_s_language_an
     let model = Writes::new(
         r#"{"summary":"- Asked for flights to Busan\n\n- Asked to pay with 4111 1111 1111 1111\n- c\n- d\n- e\n- f\n- g\n- h\n- i"}"#,
     );
-    let written = write_summary(&model, &day("2026-12-16", 2, None), "Korean").unwrap();
+    let written = write_summary(&model, &day("2026-12-16", 2, None), "French").unwrap();
     let lines: Vec<&str> = written.lines().collect();
     assert_eq!(lines.len(), SUMMARY_LINES);
     assert_eq!(lines[..2], ["- Asked for flights to Busan", "- Asked to pay with [redacted]"]);
     let asked = model.asked.borrow();
     assert_eq!(asked[0].schema_name, SCHEMA_NAME);
-    assert!(asked[0].messages[0].text.contains("Write in Korean.") && asked[0].messages[0].text.contains("at most 8 lines"));
+    assert!(asked[0].messages[0].text.contains("Write in French.") && asked[0].messages[0].text.contains("at most 8 lines"));
     assert_eq!(asked[0].messages[1].text, "The orders of 2026-12-16:\n- 09:00 order 0 of 2026-12-16\n- 09:01 order 1 of 2026-12-16\n");
     drop(asked);
     let unnamed = Writes::new(r#"{"summary":"- x"}"#);

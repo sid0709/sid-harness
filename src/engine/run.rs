@@ -1,6 +1,7 @@
 //! The loop: one step from an observation to the next batch of actions, with the stall checks,
 //! the gate slot, and the end of the run.
 
+mod by_hand;
 mod config;
 mod control;
 mod drafts;
@@ -15,6 +16,7 @@ mod misfiled;
 mod model_step;
 mod observation;
 mod planners;
+pub(crate) mod private_form;
 mod question;
 mod reply;
 mod sign_in;
@@ -22,10 +24,12 @@ mod standing;
 mod unread;
 mod verification;
 
+pub use by_hand::Typing;
 pub use config::Config;
 pub(crate) use standing::Instruction;
 pub(crate) use unread::Unread;
 use observation::*;
+pub(crate) use observation::MAX_ABOUT_CHARS;
 pub use question::{Choice, MAX_CHOICE_DETAIL, MAX_CHOICE_LABEL, MAX_CHOICES, MAX_WHY, Question, is_yes_no, offered};
 
 use std::collections::{BTreeMap, HashMap};

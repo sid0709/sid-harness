@@ -3,7 +3,7 @@ use std::fs;
 use crate::resource::ResourceKind;
 use crate::route::Routing;
 
-use super::{history::{history_budget, history_read_back}, *};
+use super::{history::{history_budget, history_read_back}, steps::in_view, *};
 
 #[test]
 fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {

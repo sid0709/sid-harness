@@ -68,10 +68,10 @@ fn a_page_read_again_replaces_the_one_kept_and_the_oldest_go_past_the_budget() {
 
 #[test]
 fn a_long_document_is_kept_cut_at_the_end_of_a_character() {
-    let document = ReadPage { url: "https://docs.example/a.pdf".into(), title: "Report".into(), text: "가".repeat(MAX_PAGE_BYTES / 3 + 2), ..Default::default() };
+    let document = ReadPage { url: "https://docs.example/a.pdf".into(), title: "Report".into(), text: "か".repeat(MAX_PAGE_BYTES / 3 + 2), ..Default::default() };
     let kept = of(&[document]);
     assert!(kept[0].text.len() <= MAX_PAGE_BYTES + 100, "{}", kept[0].text.len());
-    assert!(kept[0].text.starts_with("Report\n가") && kept[0].text.ends_with("(the rest of the document did not fit)"));
+    assert!(kept[0].text.starts_with("Report\nか") && kept[0].text.ends_with("(the rest of the document did not fit)"));
     // A page that was not read is not kept.
     assert!(of(&[ReadPage { url: "https://x.example/".into(), note: "timed out".into(), ..Default::default() }]).is_empty());
 }

@@ -103,7 +103,7 @@ impl Agent {
             } else if !text.is_empty() && !self.asked_before(s, &text, &about) {
                 // A detail's answers are the page's list, which may be long; a choice's are the run's own few.
                 let most = if about.is_empty() { super::MAX_CHOICES } else { MAX_QUESTION_OPTIONS };
-                questions.push(Question {
+                let mut question = Question {
                     id: format!("q{}", s.questions.len() + 1),
                     text: model::clip_text(&text, MAX_MESSAGE_CHARS),
                     options: super::offered(asking.options.unwrap_or_default(), most, !about.is_empty()),
@@ -112,7 +112,9 @@ impl Agent {
                     page: if about.is_empty() { String::new() } else { observe::without_fragment(&obs.url).to_string() },
                     about,
                     ..Default::default()
-                });
+                };
+                self.judge_secret(s, &mut question, obs);
+                questions.push(question);
             }
         }
         s.questions.extend(questions.iter().cloned());

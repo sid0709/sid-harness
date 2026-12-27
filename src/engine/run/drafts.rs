@@ -15,6 +15,10 @@ impl Agent {
         if s.finished {
             return Err(StepError::SessionOver);
         }
+        // Nobody reads the page while the person types their sign-in or a code there.
+        if s.awaiting.as_ref().is_some_and(Awaiting::by_hand) {
+            return Ok(None);
+        }
         // The map is read in every mode: the app builds it at each look and sends it, and a run whose model sees only
         // pictures still looks the draft up in it (the model is never shown the map). A look that came with none has
         // nothing to check a draft in.

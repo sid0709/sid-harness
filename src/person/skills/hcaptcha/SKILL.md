@@ -1,7 +1,7 @@
 ---
 name: hcaptcha
 description: Read this when an hCaptcha checkbox or image challenge blocks the current page. In Auto mode read the picture with the captcha action, then solve the check yourself.
-keywords: hCaptcha, I am human, 사람입니다, 사람 인증
+keywords: hCaptcha, I am human
 ---
 
 An hCaptcha badge, privacy notice or completed check does not block the task. A verification code delivered to the person has its own stop reason.

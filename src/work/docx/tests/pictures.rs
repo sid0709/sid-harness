@@ -48,7 +48,7 @@ fn what_word_does_not_take_is_drawn_first_and_what_is_not_there_is_told_once() {
 
 #[test]
 fn a_name_is_read_with_its_signs_as_they_are() {
-    assert_eq!(["my%20photo.png", "100%.png", "%ED%95%9C.png", "%ff.png", "plain.png"].map(|name| named(name).into_owned()), ["my photo.png", "100%.png", "한.png", "%ff.png", "plain.png"]);
+    assert_eq!(["my%20photo.png", "100%.png", "%E3%81%8C.png", "%ff.png", "plain.png"].map(|name| named(name).into_owned()), ["my photo.png", "100%.png", "が.png", "%ff.png", "plain.png"]);
 }
 
 #[test]

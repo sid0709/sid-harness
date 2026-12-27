@@ -43,7 +43,7 @@ const SYSTEM_DOM_TEMPLATE: &str = concat!(
 pub const ANSWER_STYLE: &str = "Write it for the person who asked, in the language they wrote the request in. The first sentence is the answer itself, with what it depends on (a day, a size, a plan) when it does. When part of the request could not be met as written, that sentence says so: what you used in its place, and how it differs. Give everything the request asks for: what was found, by the name the page gives it, and what was asked of it. Several cases get one short line each, starting with \"- \": the case in plain words, then its figures. Eight lines at most, with the page's own figures and units, those that answer the question in **bold**. Leave out what the question does not ask about, and write no citation marks, no table, no preamble, and nothing the page does not say.";
 
 /// How the answer is written (`ANSWER_STYLE`), in the language the person chose (`Task::language`, a name such as
-/// "Korean"), or, with none, in the language they wrote the request in: the words as they always were.
+/// "French"), or, with none, in the language they wrote the request in: the words as they always were.
 pub fn answer_style(language: &str) -> String {
     let language = language.trim();
     if language.is_empty() {

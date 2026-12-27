@@ -34,6 +34,7 @@ use super::{
     options::RunOptions,
     search::{self, DRAFT_WAIT},
     told_files::ToldFiles,
+    unclear::Asking,
     watch::{Watch, Watched},
     workers::{Crews, WithCrews},
 };
@@ -72,12 +73,17 @@ pub struct Journey {
     keeping: Option<(PathBuf, String)>,
     /// The person's Memory Vault keeps what lasts by itself after the run: no answer the run typed is offered to keep.
     pub(super) keeps_memories: bool,
+    /// How long the person is waited for with a form of the view's own, for what only they can type (`execution/secure_form.rs`). None when no
+    /// form is to be shown.
+    pub(super) form_wait: Option<Duration>,
     /// The request being read into what it asks for, on a thread of its own, for a run that did not wait for it (the run on the connected
     /// apps: a model that thinks takes 15 to 35 seconds, and the run has work to begin on): it is told to the run when it is read
     /// (`apply_sheet`).
     pub sheet: Option<Receiver<Result<Sheet, String>>>,
     /// The files the run makes, told to the person as they come.
     pub(super) files: Option<ToldFiles>,
+    /// What the run may ask the person of what they meant.
+    pub(super) asking: Asking,
 }
 
 impl Journey {
@@ -241,6 +247,13 @@ pub(super) fn browse(
         carried,
     } = leg;
     let cancelled = &*lines.cancelled;
+    // What the person says is heard by the run, and by the parts of its task while it has them worked on side by side.
+    let inbox = Inbox::new(&lines.commands);
+    // A request that can be read in two ways is asked about before a page is opened for it, when that is known by now.
+    if journey.asking.asks_first(&inbox) {
+        check(cancelled)?;
+        return ends_asking(by, journey, carried, outcome, lines);
+    }
     let mut browser = lines.host.browser(task.tabs, job.options.read_only);
     browser.work_with(bench.files.clone());
     // A run that goes on with the chat works on the page as it is when it already shows where the
@@ -258,6 +271,9 @@ pub(super) fn browse(
     journey.start_url = task.start_url.clone();
     journey.keeping = job.grants.clone().map(|path| (path, job.goal.clone()));
     journey.keeps_memories = job.options.keeping.is_some();
+    // Nobody is there to fill one in for a scheduled run, and one that only reads types nothing.
+    let in_form = lines.host.cards().secure_form && job.options.unattended.is_none() && !job.options.read_only;
+    journey.form_wait = in_form.then_some(super::execution::ANSWER_WAIT);
     journey.files = Some(ToldFiles::new(bench.files.clone()));
     if !task.milestones.is_empty() {
         lines.teller.tell(Told::Plan(Milestones::with_tools(
@@ -288,8 +304,6 @@ pub(super) fn browse(
         crate::keys::request::https(),
     );
     let tools = Abilities::new(&tools, bench);
-    // What the person says is heard by the run, and by the parts of its task while it has them worked on side by side.
-    let inbox = Inbox::new(&lines.commands);
     let tools = WithCrews { tools: &tools, crews: Crews::new(&agent, &id, &model, &job.options, bench, folder, lines, &inbox) };
     let result = run_heard(&agent, &id, browser.as_mut(), &inbox, &tools, &mut journey);
     journey.tell_files(|told| lines.teller.tell(told));
@@ -303,6 +317,9 @@ pub(super) fn browse(
             }));
     }
     let stopped = cancelled.load(Ordering::Acquire);
+    if !stopped && journey.asking.asks() {
+        return ends_asking(by, journey, carried, outcome, lines);
+    }
     match (&journey.last, &result) {
         (Some(last), _) => outcome.ran(by, last, &journey, &result, carried),
         // A run stopped while it waited for the person is theirs to go on with.
@@ -315,6 +332,16 @@ pub(super) fn browse(
         _ => {}
     }
     result
+}
+
+/// The run ends with what it asks the person: the chat keeps it as what the agent waits for, and the card stands under the run.
+fn ends_asking(by: &'static str, mut journey: Journey, carried: Option<Carried>, outcome: &Outcome<'_>, lines: &Lines) -> Result<String, String> {
+    let (unclear, sent_from) = journey.asking.take_asked().unwrap_or_default();
+    let page = if journey.page.0.is_empty() { sent_from } else { journey.page };
+    outcome.asks(by, &unclear, page, carried);
+    let words = unclear.words();
+    lines.teller.tell(Told::Unclear { unclear, waits: false });
+    Ok(words)
 }
 
 /// The keys of the Key Vault a run typed are counted as used.

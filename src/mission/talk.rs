@@ -28,7 +28,7 @@ const KEPT_PICKED_CHARS: usize = crate::TEXT_CHARS;
 const TELL_LESS: [(usize, usize); 2] = [(100_000, 40_000), (12_000, 12_000)];
 
 /// An instruction to answer in the language the person writes in, saying instead to answer in the
-/// one they chose (`language`, a name such as "Korean"); as it is when they chose none.
+/// one they chose (`language`, a name such as "French"); as it is when they chose none.
 fn in_language(text: &str, language: &str) -> String {
     match language.trim() {
         "" => text.into(),

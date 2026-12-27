@@ -18,15 +18,15 @@
 /// `(SCRIPT)("snapshot", null)`, that every platform runs in an isolated world of the page (CDP `Runtime.evaluate` on
 /// Sid's desktop, a content world of WebKit's on the iPhone). Its operations read the page (`snapshot`, `measure`,
 /// `read`), find or work its controls (`target`, `cursor`, `scroll`, `choose`, `paste`, `file_control`, `fill`), wait until it
-/// is at rest (`rest`), and give it the events of a person's input where the platform has no real input (`input`, H4.4). It is
-/// the function of `page.js`
+/// is at rest (`rest`), find its forms for the person's private details (`forms`, `form_field`), and give it the events of a
+/// person's input where the platform has no real input (`input`, H4.4). It is the function of `page.js`
 /// with the script-event input of `page_input.js`, the frames of other sites of `page_frames.js`, the script page API of
 /// `page_eval.js`, the search for words of `page_find.js`, the events of `page_events.js`, the filling in of a form of
-/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js` and where a control is pressed of
-/// `page_press.js` it calls, put together here as
-/// `page_script.mjs` puts them together for their tests (`node --test`).
+/// `page_fill.js`, the choosing in a list of `page_choose.js`, the page's rest of `page_rest.js`, where a control is pressed of
+/// `page_press.js`, what no model reads of a page of `page_private.js` and the forms of a page of `page_forms.js` it calls, put
+/// together here as `page_script.mjs` puts them together for their tests (`node --test`).
 pub const SCRIPT: &str = concat!(
-    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press) => ",
+    "((input, frames, evalPage, findWords, events, fillIn, chooseIn, resting, press, privacy, formsOf) => ",
     include_str!("page.js"),
     ")(",
     include_str!("page_input.js"),
@@ -46,6 +46,10 @@ pub const SCRIPT: &str = concat!(
     include_str!("page_rest.js"),
     ", ",
     include_str!("page_press.js"),
+    ", ",
+    include_str!("page_private.js"),
+    ", ",
+    include_str!("page_forms.js"),
     ")"
 );
 
@@ -103,6 +107,11 @@ const CONTROL_ROLES: &[&str] = &[
     "link", "button", "textbox", "searchbox", "combobox", "checkbox", "radio", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "switch", "slider", "spinbutton", "listbox", "treeitem", "menubutton",
     "disclosure", "clickable", "frame", SEEN,
 ];
+
+/// The input types one types no words into.
+pub const NOT_TYPED: &[&str] = &["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color", "hidden"];
+/// The roles of what one types words into, for a field that is no input.
+const WORD_ROLES: &[&str] = &["textbox", "searchbox", "spinbutton"];
 
 /// The role of a line of words the browser read off the picture of the screen where the map has no node for them:
 /// the rows of a list the page draws over itself, words drawn in an image. It is numbered like a control and a click
@@ -180,6 +189,15 @@ pub struct PageNode {
     /// `scrolls 600-1300 of 3400`, so that a scroll is aimed at it, by its number, and not at the page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scroll: Option<Scrolls>,
+    /// A field one signs in with, as the page itself marks it: a password box, or one for a code that is sent once. What a wait for the
+    /// person's own hand goes by (`run/by_hand.rs`). Never shown to the model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+    /// Whether a field shows something private in letters: a password box the page shows open, or one the run typed a detail of the
+    /// person's into. What it holds is told to no model, and it is painted over in the pictures (`person/secrets/fields.rs`). False for one
+    /// that held such a detail and does not any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub veiled: Option<bool>,
 }
 
 /// Where a part of the page that scrolls on its own stands, in CSS pixels: the top of what shows, how much shows, and
@@ -262,6 +280,11 @@ impl PageNode {
 
     pub fn is_text(&self) -> bool {
         self.role == "text"
+    }
+
+    /// Whether one types words into it.
+    pub fn takes_words(&self) -> bool {
+        if self.kind.is_empty() { WORD_ROLES.contains(&self.role.as_str()) } else { !NOT_TYPED.contains(&self.kind.as_str()) }
     }
 
     /// Whether the node is a line of words read off the screen, which the map has no node for (`SEEN`).

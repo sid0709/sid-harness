@@ -298,10 +298,10 @@ fn optional_browser_operations_match_the_hosts_capabilities() {
 fn a_paste_that_finds_words_needs_no_target_and_takes_only_text() {
     let viewport = Viewport { width: 800, height: 600, ..Default::default() };
     let ok = |json: &str| check_actions(1, vec![raw(json)], &viewport, 5, &[], None, &NoResolver);
-    let (actions, _) = ok(r#"{"kind":"paste","find":" 부분 완료 ","text":"완료"}"#);
-    assert_eq!(actions[0].kind, Kind::Paste { text: "완료".into(), table: vec![], replace: false, find: "부분 완료".into() });
-    let (actions, _) = ok(r#"{"kind":"paste","find":"(작성 중)","text":""}"#);
-    assert!(matches!(&actions[0].kind, Kind::Paste { text, find, .. } if text.is_empty() && find == "(작성 중)"));
+    let (actions, _) = ok(r#"{"kind":"paste","find":" 一部 完了 ","text":"完了"}"#);
+    assert_eq!(actions[0].kind, Kind::Paste { text: "完了".into(), table: vec![], replace: false, find: "一部 完了".into() });
+    let (actions, _) = ok(r#"{"kind":"paste","find":"(作成 中)","text":""}"#);
+    assert!(matches!(&actions[0].kind, Kind::Paste { text, find, .. } if text.is_empty() && find == "(作成 中)"));
     let (actions, dropped) = ok(r#"{"kind":"paste","find":"old","text":"new","table":[["A"],["1"]]}"#);
     assert!(actions.is_empty() && dropped[0].contains("finds words"), "{dropped:?}");
 }
@@ -329,15 +329,15 @@ fn reads_out_of_sight_go_out_together_and_what_acts_on_the_page_waits() {
 
 #[test]
 fn long_unicode_typing_and_a_full_batch_of_research_are_not_truncated() {
-    let text = "한🙂".repeat(40_000);
+    let text = "が🙂".repeat(40_000);
     let input = raw(&serde_json::json!({"kind":"type","text":text}).to_string());
     let actions = check_actions(1,vec![input],&Viewport::default(),64,&[],None,&NoResolver);
     assert!(matches!(&actions.0[0].kind, Kind::Type {text: value,..} if value == &text));
     let urls: Vec<_> = (0..40).map(|i|format!("https://{i}.example/")).collect();
-    let input = raw(&serde_json::json!({"kind":"read_pages","urls":urls,"extract":["회사","~산업"]}).to_string());
+    let input = raw(&serde_json::json!({"kind":"read_pages","urls":urls,"extract":["会社","~業種"]}).to_string());
     let (valid,dropped) = check_actions(1,vec![input],&Viewport::default(),64,&[],None,&NoResolver);
     assert!(dropped.is_empty(),"{dropped:?}");
-    assert!(matches!(&valid[0].kind, Kind::ReadPages{urls, extract} if urls.len()==40 && extract==&["회사","~산업"]));
+    assert!(matches!(&valid[0].kind, Kind::ReadPages{urls, extract} if urls.len()==40 && extract==&["会社","~業種"]));
 }
 
 #[test]

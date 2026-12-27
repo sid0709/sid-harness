@@ -267,12 +267,12 @@ mod tests {
 
     #[test]
     fn a_page_has_its_body_title_sheets_and_drawings_however_it_is_written() {
-        let text = "<!DOCTYPE html><html lang=ko><head><title> A &amp;\n B </title><style media=print>p > b{color:red}</style>\
+        let text = "<!DOCTYPE html><html lang=ja><head><title> A &amp;\n B </title><style media=print>p > b{color:red}</style>\
             <link rel=\"stylesheet\" href=\"look.css\"><script>var x = '<p>';</script></head><body class='a b' id=top>\
             <p>x&nbsp;y &lt;z&gt;</p><svg viewBox='0 0 1 1'><path d='M0 0'/></svg></body></html>";
         let tree = Tree::of(text);
         assert_eq!(tree.title, "A & B");
-        assert_eq!(tree.element(PAGE).unwrap().attribute("lang").unwrap(), "ko");
+        assert_eq!(tree.element(PAGE).unwrap().attribute("lang").unwrap(), "ja");
         assert_eq!((tree.element(BODY).unwrap().classes.join(" "), tree.element(BODY).unwrap().id.as_deref()), ("a b".into(), Some("top")));
         assert_eq!(drawn(&tree, BODY), "body(p(x\u{A0}y <z>) drawing)");
         assert_eq!(tree.sheets, [Sheet::Written { words: "p > b{color:red}", media: "print".into() }, Sheet::Named { name: "look.css".into(), media: String::new() }]);

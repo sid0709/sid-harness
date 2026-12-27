@@ -94,7 +94,7 @@ impl Route {
         }
     }
 
-    fn of(key: &str) -> Option<Route> {
+    pub(crate) fn of(key: &str) -> Option<Route> {
         [Route::Fact, Route::Gather, Route::Act, Route::Personal, Route::Talk, Route::Apps, Route::Image, Route::Work].into_iter().find(|route| route.key() == key)
     }
 }
