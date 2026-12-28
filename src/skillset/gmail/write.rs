@@ -9,10 +9,15 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::super::Ctx;
+use super::super::files::ChatFile;
 use super::super::text::{addresses, encode};
 use super::{ORIGIN, list, mailbox, uid};
 
-const COMPOSE: &str = include_str!("../gmail_compose.js");
+pub(super) const COMPOSE: &str = include_str!("../gmail_compose.js");
+/// The most the files of one message may hold in all. Gmail takes 25 MB, counted as they travel, and more only by way of Drive.
+pub(super) const MOST_FILES: u64 = 18_000_000;
+/// How long Gmail may take to have the files, and how long after the first try they are handed over again when none is on its way.
+const UP: Duration = Duration::from_secs(150);
 /// How long Gmail's list is asked for the new message. Gmail holds a message back for up to thirty seconds, so that the person
 /// can undo it, and its page may bring what was written to the server only at its next round, a minute later.
 const PROVE: Duration = Duration::from_secs(75);
@@ -23,17 +28,17 @@ const DAYS: u32 = 90;
 /// How often the list is asked for before anything is written: its first look sometimes comes before Gmail drew it.
 const TRIES: u32 = 3;
 
-/// `gmail.saveDraft(uid, {to, cc, bcc, subject, body})`.
+/// `gmail.saveDraft(uid, {to, cc, bcc, subject, body, files})`.
 pub(super) fn save_draft(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     write(ctx, args, "draft")
 }
 
-/// `gmail.send(uid, {to, cc, bcc, subject, body})`.
+/// `gmail.send(uid, {to, cc, bcc, subject, body, files})`.
 pub(super) fn send(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     write(ctx, args, "send")
 }
 
-fn squeeze(words: &str) -> String {
+pub(super) fn squeeze(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -44,6 +49,37 @@ fn listed(ctx: &mut Ctx<'_>, uid: u64, kind: &str, subject: &str, days: u32) -> 
     let query = format!("in:{place} subject:\"{}\" newer_than:{days}d", subject.replace(['"', '\\'], " "));
     let found = list(ctx, uid, &query, 0)?;
     Ok(found["results"].as_array().into_iter().flatten().filter(|row| squeeze(row["subject"].as_str().unwrap_or_default()) == subject).cloned().collect())
+}
+
+/// Hands the message on Gmail's page its files, and waits until Gmail has every one: a message sent before would go without.
+/// `argument` keeps their names, for the page to look for them once more before it sends.
+pub(super) fn attach(ctx: &mut Ctx<'_>, path: &str, argument: &mut Value, files: &[ChatFile], not: &str) -> Result<(), String> {
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    argument["names"] = json!(names);
+    if files.is_empty() {
+        return Ok(());
+    }
+    let from = Instant::now();
+    let mut there: Vec<String> = Vec::new();
+    while from.elapsed() < UP {
+        // Those that are neither up nor on their way: all of them at first, and later one that Gmail lost.
+        let left: Vec<Value> = files.iter().filter(|file| !there.contains(&squeeze(&file.name))).map(ChatFile::for_page).collect();
+        if !left.is_empty() {
+            let mut hand = argument.clone();
+            hand["op"] = json!("attach");
+            hand["files"] = json!(left);
+            hand["singleDispatch"] = json!(true);
+            ctx.in_page(ORIGIN, path, COMPOSE, hand)?;
+        }
+        let mut look = argument.clone();
+        look["op"] = json!("attached");
+        let found = ctx.in_page(ORIGIN, path, COMPOSE, look)?;
+        if found["all"] == true {
+            return Ok(());
+        }
+        there = found["there"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    }
+    Err(format!("{not}: Gmail did not have {} after {} seconds.", names.join(", "), UP.as_secs()))
 }
 
 fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String> {
@@ -60,6 +96,7 @@ fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String>
     }
     ctx.change()?;
     let not = if kind == "send" { "Nothing was sent" } else { "No draft was made" };
+    let files = ctx.files(opts.get("files"), MOST_FILES).map_err(|why| format!("{not}: {why}"))?;
 
     // What Gmail lists already, so that the new message is told from an old one with the same subject.
     let mut before = listed(ctx, uid, kind, &subject, DAYS);
@@ -78,6 +115,10 @@ fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String>
     // The text goes in on the page, not in its address. The mark gives each message a page of its own.
     let mark = body.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     let mut path = format!("{}?view=cm&fs=1&su={}&sidm={mark:x}", mailbox(uid), encode(&subject));
+    // One message with other files is another message.
+    for file in &files {
+        path.push_str(&format!("-{:x}", file.bytes));
+    }
     for (name, people) in [("to", &to), ("cc", &cc), ("bcc", &bcc)] {
         if !people.is_empty() {
             path.push_str(&format!("&{name}={}", encode(&people.join(","))));
@@ -85,8 +126,11 @@ fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String>
     }
     let mut argument = json!({"op": "ready", "kind": kind, "uid": uid, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body});
     ctx.in_page(ORIGIN, &path, COMPOSE, argument.clone())?;
+    attach(ctx, &path, &mut argument, &files, not)?;
 
     // From here the platform runs it once, whatever becomes of the page: a message may have gone out.
+    let mut again = argument.clone();
+    again["op"] = json!("again");
     argument["op"] = json!(kind);
     argument["singleDispatch"] = json!(true);
     let unsure = "Do not send it again before gmail.search(uid, \"in:sent\") shows that it is not there";
@@ -107,7 +151,7 @@ fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String>
         thread::sleep(Duration::from_secs(WAITS[(look as usize).min(WAITS.len() - 1)]));
         // A draft that is not there after some looks is saved once more, which brings it to the server at once.
         if kind == "draft" && look % 5 == 4 {
-            let mut again = json!({"op": "again", "kind": kind, "uid": uid, "to": to, "cc": cc, "bcc": bcc, "subject": subject, "body": body});
+            let mut again = again.clone();
             again["singleDispatch"] = json!(true);
             let _ = ctx.in_page(ORIGIN, &path, COMPOSE, again);
         }

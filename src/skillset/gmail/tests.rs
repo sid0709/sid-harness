@@ -95,3 +95,46 @@ fn writing_is_an_address_for_the_persons_tab_and_sends_nothing() {
     assert_eq!(thread["url"], "https://mail.google.com/mail/u/0/#all/ff");
     assert!(site.sent().is_empty() && site.pages_run().is_empty());
 }
+
+/// A file that hangs on a mail is named under it, and one asked for is kept among the files of the chat.
+#[test]
+fn the_files_of_a_mail_are_named_and_kept() {
+    let att = r#"<div style="width:50%"></div><table class="att"><tr><td colspan=2><b>2 attachments</b><tr><td><a href="?ui=2&amp;ik=0123abcdef&amp;view=att&amp;th=18ca&amp;attid=0.1&amp;disp=inline&amp;safe=1"><img></a></td><td><b>menu &amp; map.pdf</b><br/>120K </td></tr><tr><td><a href="?ui=2&amp;ik=0123abcdef&amp;view=att&amp;th=18ca&amp;attid=0.2&amp;disp=attd"><img></a></td><td><b>list.csv</b><br/>1K </td></tr></table>"#;
+    let printed = PRINTED.replacen("Noon works.<br>Bo</font></div>", &format!("Noon works.<br>Bo</font></div>{att}"), 1);
+    let mut site = FakeSite::new().get(&format!("{ORIGIN}/mail/u/0/?ik="), 200, &printed).get(&format!("{ORIGIN}/mail/u/0/"), 200, r#"["/mail/u/0",2,"0123abcdef"]"#).page(ORIGIN, |call| {
+        assert_eq!((call.path.as_str(), call.argument["path"].as_str()), ("/robots.txt", Some("/mail/u/0/?view=att&th=18ca&attid=0.2&disp=attd&safe=1&zw")), "the account's key is not in it");
+        Ok(json!({"data": "YWJj", "bytes": 3}))
+    });
+    let read = call(&SKILL, "getThread", &[json!(0), json!("thread-f:1")], &mut site).unwrap();
+    assert!(read.as_str().unwrap().contains("Noon works.\nBo\n[attached: menu & map.pdf (120K), list.csv (1K)]\n-- message 1"), "{read}");
+    let kept = call(&SKILL, "saveFile", &[json!(0), json!("thread-f:1"), json!("List.csv")], &mut site).unwrap();
+    assert_eq!(kept, json!({"verified": true, "files": [{"file": "list.csv", "bytes": 3}], "from": "Lunch plans"}));
+    assert_eq!(site.kept(), [("list.csv".to_owned(), b"abc".to_vec())]);
+    let error = call(&SKILL, "saveFile", &[json!(0), json!("thread-f:1"), json!("gone.pdf")], &mut site).unwrap_err();
+    assert!(error.contains("menu & map.pdf, list.csv") && !error.contains("0123abcdef"), "{error}");
+}
+
+/// A new message goes with its files: they are handed over once, looked for until Gmail has them, and named to the step that sends.
+#[test]
+fn a_new_message_goes_with_its_files() {
+    use std::sync::{Arc, Mutex};
+    let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let heard = asked.clone();
+    let mut site = FakeSite::new().file("notes.txt", "text/plain", b"abc").page(ORIGIN, move |call| {
+        let mut asked = heard.lock().unwrap();
+        asked.push(call.argument.clone());
+        let ops = |op: &str| asked.iter().filter(|step| step["op"] == op).count();
+        Ok(match call.argument["op"].as_str().unwrap() {
+            "search" => json!({"results": if ops("send") > 0 { json!([row("thread-f:9", "Notes")]) } else { json!([]) }, "hasMore": false}),
+            "attached" => json!({"all": ops("attached") > 1, "there": ["notes.txt"]}),
+            "send" => json!({"left": true, "page": "", "holds": {"files": ["notes.txt"]}}),
+            _ => json!({"ready": true}),
+        })
+    });
+    let sent = call(&SKILL, "send", &[json!(0), json!({"to": "bo@example.com", "subject": "Notes", "body": "Here they are.", "files": ["notes.txt"]})], &mut site).unwrap();
+    assert_eq!((sent["verified"].as_bool(), sent["message"]["files"][0].as_str()), (Some(true), Some("notes.txt")));
+    let steps: Vec<String> = asked.lock().unwrap().iter().map(|step| step["op"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(steps, ["search", "ready", "attach", "attached", "attached", "send", "search"]);
+    let error = call(&SKILL, "send", &[json!(0), json!({"to": "bo@example.com", "subject": "Notes", "body": "Here.", "files": ["gone.txt"]})], &mut site).unwrap_err();
+    assert!(error.starts_with("Nothing was sent: There is no one file"), "{error}");
+}

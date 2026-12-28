@@ -1,18 +1,16 @@
 //! `gmail.read`: whole mails, as text a person would read. The threads are the ones Gmail lists for a search, or those named; each comes
-//! from Gmail's print view of it, a plain page that holds every message whole, fetched with the person's login and no page. The
-//! skill's text gave this as a script to copy until 2026-12-28, when a run copied one sign of it wrong and read the mail in a tab.
+//! from Gmail's print view of it (`view.rs`). The skill's text gave this as a script to copy until 2026-12-28, when a run copied one
+//! sign of it wrong and read the mail in a tab. `gmail.saveFile` keeps a file that hangs on a mail among those of the chat.
 
 use serde_json::{Value, json};
 
-use super::{ORIGIN, asked, list, mailbox, thread_id, uid};
-use crate::skillset::text::{encode, number_arg};
-use crate::skillset::{Ctx, google_accounts};
-use crate::work::words_of_html;
+use super::view::Views;
+use super::{ORIGIN, asked, given_thread, list, mailbox, uid};
+use crate::skillset::Ctx;
+use crate::skillset::text::{number_arg, text_arg};
 
-/// What Gmail's print view begins each message's table with.
-const MESSAGE: &str = "class=\"message\"";
-/// An address longer than this in a message is told as one, not written out: a mail made by a program is half of them.
-const LONG_ADDRESS: usize = 60;
+/// The most a file of a mail may hold to be brought through a page.
+const MOST_FILE: u64 = 20_000_000;
 
 /// `gmail.read(uid, {query, count, ids, each, last})`: the newest `last` messages of each thread, `each` characters of every one.
 pub(super) fn read(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
@@ -22,41 +20,38 @@ pub(super) fn read(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let (count, each, last) = (number("count", 10)?, number("each", 1200)?, number("last", 3)?);
     let query = query.and_then(Value::as_str).map(str::trim).filter(|query| !query.is_empty()).unwrap_or("in:inbox");
     let threads = match opts.get("ids").and_then(Value::as_array).filter(|ids| !ids.is_empty()) {
-        Some(ids) => ids.iter().map(|id| Ok(json!({"threadId": thread_id(id.as_str().unwrap_or(""))?}))).collect::<Result<Vec<_>, String>>()?,
+        Some(ids) => ids.iter().map(|id| Ok(json!({"threadId": given_thread(Some(id))?.id}))).collect::<Result<Vec<_>, String>>()?,
         None => found(ctx, uid, query, count)?,
     };
     if threads.is_empty() {
         return Ok(json!(format!("No mail found for {query}")));
     }
-    let home = format!("{ORIGIN}{}", mailbox(uid));
-    let page = ctx.get(&home)?.expect_ok("Gmail")?;
-    let Some(key) = key(&page.text) else {
-        return Err(match google_accounts::signed_out(ctx, Some(uid)) {
-            Some(signed_out) => ctx.signed_out(&format!("Gmail did not open: {signed_out}")),
-            None => format!("Gmail's page for uid {uid} did not hold what its print view asks for ({} characters came)", page.text.len()),
-        });
-    };
+    let views = Views::of(ctx, uid)?;
     let id = |thread: &Value| thread["threadId"].as_str().unwrap_or("").to_string();
-    let addresses: Vec<String> = threads.iter().map(|thread| format!("{home}?ik={key}&view=pt&search=all&permthid={}", encode(&id(thread)))).collect();
+    let ids: Vec<String> = threads.iter().map(id).collect();
     let mut read = 0;
     let mut out = String::new();
-    for (at, (thread, printed)) in threads.iter().zip(ctx.get_all(&addresses)?).enumerate() {
-        let (html, why) = match printed {
-            Ok(reply) => (reply.text, format!("Gmail answered HTTP {}", reply.status)),
-            // The address holds the key, which is the account's and no word of a mail.
-            Err(why) => (String::new(), why.replace(key, "…")),
+    for (at, (thread, printed)) in threads.iter().zip(views.threads(ctx, &ids)?).enumerate() {
+        // The id that every call takes: a thread the person began has one of another kind beside it.
+        let known = thread["legacyId"].as_str().map_or_else(|| id(thread), str::to_string);
+        let unread = if thread["isUnread"] == true { ", unread" } else { "" };
+        let subject = |printed: &str| thread["subject"].as_str().map_or_else(|| printed.to_string(), str::to_string);
+        let printed = match printed {
+            Ok(printed) => printed,
+            Err(why) => {
+                out.push_str(&format!("\n\n== {}. {} ({known}{unread})\nNOT READ: {why}. Gmail's list shows of it: {}", at + 1, subject(""), thread["snippet"].as_str().unwrap_or("nothing")));
+                continue;
+            }
         };
-        let messages = messages(&html);
-        let subject = thread["subject"].as_str().map(str::to_string).unwrap_or_else(|| subject(&html));
-        out.push_str(&format!("\n\n== {}. {subject} ({}{}", at + 1, id(thread), if thread["isUnread"] == true { ", unread" } else { "" }));
-        if messages.is_empty() {
-            out.push_str(&format!(")\nNOT READ: {why}. Gmail's list shows of it: {}", thread["snippet"].as_str().unwrap_or("nothing")));
-            continue;
-        }
         read += 1;
-        out.push_str(&format!(", messages: {})", messages.len()));
+        let messages = &printed.messages;
+        out.push_str(&format!("\n\n== {}. {} ({known}{unread}, messages: {})", at + 1, subject(&printed.subject), messages.len()));
         for (at, message) in messages.iter().enumerate().rev().take(last.max(1)) {
-            out.push_str(&format!("\n-- message {}\n{}", at + 1, cut(message, each)));
+            out.push_str(&format!("\n-- message {}\n{}", at + 1, cut(&message.text, each)));
+            if !message.files.is_empty() {
+                let files: Vec<String> = message.files.iter().map(|file| format!("{} ({})", file.name, file.size)).collect();
+                out.push_str(&format!("\n[attached: {}]", files.join(", ")));
+            }
         }
         if messages.len() > last.max(1) {
             out.push_str(&format!("\n[{} earlier messages: last says how many are given]", messages.len() - last.max(1)));
@@ -81,66 +76,55 @@ fn found(ctx: &mut Ctx<'_>, uid: u64, query: &str, count: usize) -> Result<Vec<V
     Ok(threads)
 }
 
-/// The account's key as Gmail's page holds it, which the print view asks for: beside the account's path in what the page sets
-/// (`"/mail/u/0",2,"0a1b2c"`), else in one of its links.
-fn key(page: &str) -> Option<&str> {
-    fn hex(text: &str) -> Option<&str> {
-        let end = text.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(text.len());
-        (6..=16).contains(&end).then(|| &text[..end])
-    }
-    let set = page.match_indices("\"/mail/u/").find_map(|(at, mark)| {
-        let rest = page[at + mark.len()..].trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix("\",")?;
-        hex(rest.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(",\"")?)
-    });
-    set.or_else(|| ["?ik=", "&ik="].iter().find_map(|mark| page.match_indices(mark).find_map(|(at, _)| hex(&page[at + mark.len()..]))))
-}
-
-/// The subject a print view has in its title, after the mail's name (`Gmail - Lunch plans`, `Acme Mail - Lunch plans`).
-fn subject(html: &str) -> String {
-    let title = html.split_once("<title").and_then(|(_, rest)| rest.split_once('>')).and_then(|(_, rest)| rest.split_once('<')).map_or("", |(title, _)| title);
-    let title = words_of_html(title);
-    title.split_once(" - ").map_or(title.as_str(), |(_, subject)| subject).trim().to_string()
-}
-
-/// The messages of a print view, the oldest first: who sent each and when, to whom, and what it says.
-fn messages(html: &str) -> Vec<String> {
-    let starts: Vec<usize> = html.match_indices(MESSAGE).map(|(at, _)| at).collect();
-    (0..starts.len())
-        .map(|n| {
-            // Up to the tag the next message begins with, and from the end of its own.
-            let end = starts.get(n + 1).and_then(|next| html[..*next].rfind('<')).unwrap_or(html.len());
-            let own = html[starts[n]..end.max(starts[n])].split_once('>').map_or("", |(_, rest)| rest);
-            readable(&words_of_html(own))
-        })
-        .collect()
-}
-
-/// A message's words as lines to read: without the signs nobody sees, the cells that only lay a page out, and long addresses.
-fn readable(words: &str) -> String {
-    let unseen = |c: char| matches!(c, '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}');
-    let mut lines: Vec<String> = Vec::new();
-    for line in words.lines() {
-        let seen: String = line.chars().filter(|c| !unseen(*c)).collect();
-        let cells: Vec<String> = seen.split('|').map(|cell| cell.split_whitespace().map(short).collect::<Vec<_>>().join(" ")).filter(|cell| !cell.is_empty()).collect();
-        if !cells.is_empty() {
-            lines.push(cells.join(" | "));
-        }
-    }
-    lines.join("\n")
-}
-
-/// A word, with a long web address in it told as one.
-fn short(word: &str) -> String {
-    match ["https://", "http://"].iter().filter_map(|start| word.find(start)).min() {
-        Some(at) if word[at..].chars().count() > LONG_ADDRESS => format!("{}[link]", &word[..at]),
-        _ => word.to_string(),
-    }
-}
-
 /// The first `each` characters of a message, saying what is left when there is more.
 fn cut(message: &str, each: usize) -> String {
     match message.char_indices().nth(each) {
         Some((at, _)) => format!("{}\n[cut here, {} more characters: each says how many are given]", message[..at].trim_end(), message[at..].chars().count()),
         None => message.to_string(),
     }
+}
+
+/// Reads a file where Gmail gives it, and hands it back in base64.
+const FETCH: &str = r#"async (argument) => {
+  if (location.hostname !== 'mail.google.com') return { signedOut: `Gmail sent its page to ${location.hostname}, as it does with no Google login` };
+  const response = await fetch(argument.path, { credentials: 'include', cache: 'no-store' }).catch(() => ({ status: 'no answer', headers: new Headers() }));
+  if (!response.ok || !(response.headers.get('content-disposition') || '').startsWith('attachment')) return { failed: `Gmail did not give the file (${response.status})` };
+  const file = await response.blob();
+  if (file.size > argument.most) return { failed: `the file is too large to be brought this way: ${Math.ceil(file.size / 1e6)} MB` };
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return { data, bytes: file.size };
+}"#;
+
+/// `gmail.saveFile(uid, thread, name)`: a file that hangs on a mail of the thread, kept among the files of the chat. Without a name,
+/// every file of its newest message that has any.
+pub(super) fn save_file(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
+    let uid = uid(args)?;
+    let thread = given_thread(args.get(1))?;
+    let name = args.get(2).filter(|name| !name.is_null()).map(|name| text_arg(Some(name), "the file's name")).transpose()?;
+    let printed = Views::of(ctx, uid)?.thread(ctx, &thread.id)?;
+    let all: Vec<_> = printed.messages.iter().rev().flat_map(|message| &message.files).collect();
+    let chosen = match name {
+        Some(name) => all.iter().find(|file| file.name.eq_ignore_ascii_case(name.trim())).map(|file| vec![(*file).clone()]).unwrap_or_default(),
+        None => printed.messages.iter().rev().map(|message| message.files.clone()).find(|files| !files.is_empty()).unwrap_or_default(),
+    };
+    if chosen.is_empty() {
+        let names: Vec<&str> = all.iter().map(|file| file.name.as_str()).collect();
+        return Err(match names.is_empty() {
+            true => "no file hangs on this conversation".into(),
+            false => format!("no file of this conversation has that name. Its files: {}", names.join(", ")),
+        });
+    }
+    let mut kept = Vec::new();
+    for file in chosen {
+        let argument = json!({"path": format!("{}{}", mailbox(uid), file.path), "most": MOST_FILE});
+        let got = ctx.in_page(ORIGIN, "/robots.txt", FETCH, argument).map_err(|why| format!("{}: {why}", file.name))?;
+        let name = ctx.keep_file(&file.name, got["data"].as_str().unwrap_or_default(), &format!("from the mail \"{}\"", printed.subject))?;
+        kept.push(json!({"file": name, "bytes": got["bytes"]}));
+    }
+    Ok(json!({"verified": true, "files": kept, "from": printed.subject}))
 }

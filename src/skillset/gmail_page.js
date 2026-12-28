@@ -81,6 +81,8 @@ async (argument) => {
         timestamp: when(date ? date.getAttribute('title') || text(date) : ''),
         participants,
         isUnread: row.classList.contains('zE') || bold(subjectNode),
+        // The newest message of the thread that is no draft, for a look that asks: how an answer that went out is told.
+        ...(argument.marks ? { newest: (legacy && legacy.getAttribute('data-legacy-last-non-draft-message-id')) || '' } : {}),
       };
     });
     // No row, and not Gmail's word that nothing matched: the list was not read, which is no empty inbox. What the page
