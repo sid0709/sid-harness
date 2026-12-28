@@ -3,7 +3,7 @@
 //! was asked for, so that the same call made twice, or one whose answer was lost, never makes a second event.
 
 use serde_json::{Map, Value, json};
-use time::{Duration, PrimitiveDateTime};
+use time::{Date, Duration, PrimitiveDateTime};
 
 use super::super::Ctx;
 use super::super::text::{addresses, text_arg};
@@ -51,6 +51,7 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
         Some(end) => moment(end)?,
         None => after(&start, None),
     };
+    still_to_come(&start, &options)?;
     let mut event = fields(&options)?;
     set_times(&mut event, &start, &end, &place.zone)?;
     let guests = addresses(options.get("guests"), "guests")?;
@@ -127,6 +128,10 @@ pub(super) fn update(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
         let (was, until) = times(&old)?;
         let moved = at(start, &was).unwrap_or_else(|| was.clone());
         let ends = at(end, &until).unwrap_or_else(|| after(&moved, Some((&was, &until))));
+        // An event that has passed may be put right where it is; one to come is not moved into the past by a wrong year.
+        if still_to_come(&was, &Map::new()).is_ok() {
+            still_to_come(&moved, &options)?;
+        }
         (from, to) = match (series.is_some(), &from, &was, &moved, &ends) {
             (false, ..) => (moved, ends),
             // The whole series moves by as much as this event of it does.
@@ -235,6 +240,22 @@ fn rules(repeat: &Value) -> Result<Vec<String>, String> {
         return Err(format!("{repeat} is no way to repeat: say daily, weekly, weekdays, monthly or yearly, or a rule such as RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"));
     }
     Ok(rules)
+}
+
+/// An event is for a day to come unless the call says that a past one is meant: "January 15", asked for in December, was saved for the
+/// January before (2026-12-28).
+fn still_to_come(start: &Moment, options: &Map<String, Value>) -> Result<(), String> {
+    let today = crate::tools::clock::local_now().date();
+    let day = match start {
+        Moment::Day(day) => *day,
+        Moment::At(at) => at.date(),
+    };
+    if day >= today || options.get("past") == Some(&json!(true)) {
+        return Ok(());
+    }
+    let next = (today.year()..=today.year() + 1).filter_map(|year| Date::from_calendar_date(year, day.month(), day.day()).ok()).find(|day| *day >= today);
+    let next = next.map(|day| format!(" A day said with no year is the next one to come, {}.", iso(day))).unwrap_or_default();
+    Err(format!("{} has passed: today is {}. Nothing was saved.{next} Only when the person means a day that has passed, give past: true.", iso(day), iso(today)))
 }
 
 /// The end of an event that names none: as long after `start` as the event was, or an hour, or the day.

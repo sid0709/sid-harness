@@ -20,6 +20,7 @@ return await googleCalendar.createEvent({ title: "Lunch with Ana", start: "2026-
 return await googleCalendar.updateEvent(event.url, { start: "2026-12-25T15:00" });   // an event that events() gave: what you name is changed, the rest stays
 return await googleCalendar.deleteEvent(event.url);
 ```
+- A day said with no year is the next one to come: count it from today. An event for a day that has passed is refused, unless the person means the past: `past: true`.
 - `start` and `end` are a day and a time, or two days for whole days (the last one included). With no end it is an hour, or the day. An event that moves keeps its length.
 - Also: `guests: ["ana@example.com"]` (Google writes to them: only people the person named), `repeat: "weekly"`, `"weekdays"` or `"RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"`, `remind: 10` (minutes before, a list for several), `meet: true` (a Google Meet link).
 - Of a series, one event is changed or deleted alone; `all: true` takes the whole series.

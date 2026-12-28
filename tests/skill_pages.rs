@@ -151,11 +151,11 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     // An event saved with Google's own service: sent once, with the authorization made in the page, the kind of what is sent, and
     // the name of the computer's time zone in place of the word that stands for it; then read again.
     let service = "https://clients6.google.com/calendar/v3/calendars/primary/events";
-    let kept = r#"{"id":"x","status":"confirmed","summary":"Lunch","start":{"dateTime":"2026-12-24T12:30:00Z"},"end":{"dateTime":"2026-12-24T13:30:00Z"}}"#;
+    let kept = r#"{"id":"x","status":"confirmed","summary":"Lunch","start":{"dateTime":"2096-12-24T12:30:00Z"},"end":{"dateTime":"2096-12-24T13:30:00Z"}}"#;
     chromium.fixture("GET", "https://calendar.google.com/robots.txt", 200, "<script>document.cookie = 'SAPISID=sapi-556; domain=.google.com; path=/; secure';</script>", "text/html").unwrap();
     chromium.fixture("POST", service, 200, kept, "application/json").unwrap();
     chromium.fixture("GET", service, 200, kept, "application/json").unwrap();
-    let made = run(&chromium, "return await googleCalendar.createEvent({ title: 'Lunch', start: '2026-12-24T12:30', uid: 2 });", &["google-calendar"]).expect("the event is saved");
+    let made = run(&chromium, "return await googleCalendar.createEvent({ title: 'Lunch', start: '2096-12-24T12:30', uid: 2 });", &["google-calendar"]).expect("the event is saved");
     assert_eq!((made["verified"].clone(), made["event"]["time"].clone()), (json!(true), json!("12:30pm")), "{made}");
     let asked: Vec<Value> = chromium.served().into_iter().filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).collect();
     let saves: Vec<&Value> = asked.iter().filter(|request| request["method"] == "POST").collect();
@@ -164,7 +164,7 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     assert!(body.contains("\"timeZone\":\"") && !body.contains("{zone}") && saves[0]["headers"]["authorization"].as_str().unwrap().starts_with("SAPISIDHASH "), "{body}");
     assert!(asked.iter().any(|request| request["method"] == "GET" && !request["url"].as_str().unwrap().contains("zone}")), "{asked:?}");
     // A zone that is not the computer's is refused in the page, before anything is sent, unless it is said to be meant.
-    let guessed = "{ title: 'Lunch', start: '2026-12-24T12:30', timeZone: 'Pacific/Kiritimati' }";
+    let guessed = "{ title: 'Lunch', start: '2096-12-24T12:30', timeZone: 'Pacific/Kiritimati' }";
     let sent = chromium.served().len();
     let error = run(&chromium, &format!("return await googleCalendar.createEvent({guessed});"), &["google-calendar"]).expect_err("a guessed zone is no place to save for");
     assert!(error.contains("Pacific/Kiritimati is another time") && error.contains("Nothing was done"), "{error}");
