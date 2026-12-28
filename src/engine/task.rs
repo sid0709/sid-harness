@@ -106,6 +106,9 @@ pub struct Task {
     /// it, and its text comes with a look only when the model asks for it with a `skill` action. Fixed for the whole run, like the
     /// rest of what the standing instruction holds, so that the prompt the provider caches is the same at every step.
     pub skills: Vec<crate::skill::Skill>,
+    /// Those of them that are the run's way in to what the request is about, by name (set by `intake`): their texts come with the
+    /// first look, with no step spent asking for them.
+    pub skills_first: Vec<String>,
     /// Connected tools made available by the host for this run.
     pub tools: Vec<crate::tools::Tool>,
     /// The IDs of the connected tools the request is to write with, when it asks to write something where they reach (set by `intake`,
@@ -237,6 +240,7 @@ impl Task {
             tabs: false,
             browser: BrowserActions::default(),
             skills: Vec::new(),
+            skills_first: Vec::new(),
             tools: Vec::new(),
             writes_with: Vec::new(),
             whole: None,

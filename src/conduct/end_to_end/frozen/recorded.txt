@@ -5907,7 +5907,7 @@ person/skills/youtube/SKILL.md: 2107 characters, d2aa249da73f3e90
 start/prompts/candidates.md: 1012 characters, a907055f83ea3381
 start/prompts/clarify.md: 4136 characters, 7dbcda7a0cf1057c
 start/prompts/draft-online.md: 1366 characters, 5be4b6da15505b1d
-start/prompts/intake.md: 9376 characters, 7f9d4c750a305c81
+start/prompts/intake.md: 10033 characters, 615402f6f9ac1c4c
 start/prompts/queries.md: 1793 characters, 6b40b7b42fd168c4
 start/prompts/replan.md: 2454 characters, 8729ca5cf035f196
 start/prompts/search-query.md: 408 characters, ff11495003a4ae00

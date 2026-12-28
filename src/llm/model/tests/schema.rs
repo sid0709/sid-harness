@@ -210,7 +210,7 @@ fn every_form_that_is_sent_keeps_its_sense_in_the_alphabets_order() {
         }
     }
     assert!(own_names_lose, "the check finds what the harness's own names lose");
-    for (name, form) in [("summary", crate::history::summary::schema()), ("sheet", crate::intake::schema(true)), ("plan", crate::replan::schema())] {
+    for (name, form) in [("summary", crate::history::summary::schema()), ("sheet", crate::intake::schema(true, &["one-skill"])), ("plan", crate::replan::schema())] {
         let mut lost = Vec::new();
         lost_when_sorted(&form, name, &mut lost);
         assert!(lost.is_empty(), "{lost:#?}");

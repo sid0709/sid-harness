@@ -278,9 +278,15 @@ impl Agent {
         }
         let mut session = Session::new(task, profile);
         session.files = self.files.clone();
-        // The skills the request names come with the first look, with no step spent asking for them (`skill::named`).
-        let named: Vec<String> = crate::skill::named(&session.task.goal, &session.task.skills).into_iter().map(|skill| skill.name.clone()).collect();
-        for name in named.iter().take(crate::skill::MAX_READ) {
+        // The skills the run is to begin with (`Task::skills_first`), then those the request names (`skill::named`), come with the
+        // first look, with no step spent asking for them.
+        let mut first = session.task.skills_first.clone();
+        for skill in crate::skill::named(&session.task.goal, &session.task.skills) {
+            if !first.contains(&skill.name) {
+                first.push(skill.name.clone());
+            }
+        }
+        for name in first.iter().take(crate::skill::MAX_READ) {
             session.read_skill(name);
         }
         let id = session.id.clone();

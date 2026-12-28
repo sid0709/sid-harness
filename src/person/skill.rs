@@ -71,7 +71,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn { name: "notification-activation", title: "Notification Activation", icon: "bell.badge", group: Group::System, text: include_str!("skills/notification-activation/SKILL.md") },
     BuiltIn { name: "skill-creator", title: "Skill Creator", icon: "hammer", group: Group::System, text: include_str!("skills/skill-creator/SKILL.md") },
     BuiltIn { name: "visualize", title: "Visualize", icon: "chart.bar", group: Group::System, text: include_str!("skills/visualize/SKILL.md") },
-    BuiltIn { name: "sid-settings", title: "Sid", icon: "gearshape", group: Group::System, text: include_str!("skills/sid-settings/SKILL.md") },
+    BuiltIn { name: "sid-settings", title: "Sid Settings", icon: "gearshape", group: Group::System, text: include_str!("skills/sid-settings/SKILL.md") },
     BuiltIn { name: "secure-form", title: "Secure Form", icon: "lock.shield", group: Group::System, text: include_str!("skills/secure-form/SKILL.md") },
     BuiltIn { name: "onboarding", title: "Onboarding", icon: "hand.wave", group: Group::System, text: include_str!("skills/onboarding/SKILL.md") },
     BuiltIn { name: "browser-tabs", title: "Browser Tabs", icon: "square.on.square", group: Group::BuiltIn, text: include_str!("skills/browser-tabs/SKILL.md") },

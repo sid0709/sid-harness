@@ -24,7 +24,9 @@ opens no tab for it.
   `*.slack.com`). A run whose request is about one of them, with that skill on, does not begin on it: the intake leaves the
   start empty and tells the run first to use the skill's functions (`start/intake/skills.rs`), as it does for a site a
   connected tool reaches (`Tool::reaches`); a scheduled run starts on the first of its own sites that no such skill reads
-  (`conduct/unattended.rs`). A run of 2026-12-14 asked for the "most recent gmails" and began on Gmail
+  (`conduct/unattended.rs`). The sheet a request is read into is told of the skills that are on and names those it needs
+  (`Sheet::skills`), so that "send a mail to Bo" finds its skill with no word of the service, and their texts come with the
+  first look (`Task::skills_first`). A run of 2026-12-14 asked for the "most recent gmails" and began on Gmail
   before its first step. The rule names no site: the pages are each skill's own to declare, and a test fails when a skill's
   host is named in the agent's logic (`no_skill_site_in_the_agents_logic`). A request names a skill in the plural too
   ("gmails", "docs"), so the skill's text comes with the first look.

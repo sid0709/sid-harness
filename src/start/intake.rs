@@ -27,6 +27,7 @@ use crate::model::parse_json;
 use crate::ports::{Error, ErrorKind, Message, Model, ModelRequest, Role, Usage};
 use crate::profile::Profile;
 use crate::prompt::render;
+use crate::skill::Skill;
 use crate::task::{Allowance, Autonomy, By, Irreversible, Milestone, Persistence, Task};
 use crate::thread::Carried;
 use crate::tools::Tool;
@@ -43,6 +44,8 @@ pub struct Sheet {
     /// How to go about the task, in a few conditional lines, and what to watch out for.
     pub approach: Vec<String>,
     pub watch_out: Vec<String>,
+    /// The skills that do what the request needs on a service with no page of it, by name (`skills.rs`).
+    pub skills: Vec<String>,
     /// The stages of the task when what one finds decides the next (`docs/milestones-plan.md`); empty for most tasks.
     pub milestones: Vec<Milestone>,
     pub allowances: BTreeMap<Irreversible, Allowance>,
@@ -72,6 +75,8 @@ struct RawSheet {
     approach: Vec<String>,
     #[serde(default)]
     watch_out: Vec<String>,
+    #[serde(default)]
+    skills: Vec<String>,
     #[serde(default)]
     milestones: Vec<RawMilestone>,
     #[serde(default)]
@@ -143,7 +148,7 @@ pub fn understand_in_language(
 /// names a way to go that the tool does not follow (a menu, a sidebar, a row to open).
 #[allow(clippy::too_many_arguments)]
 pub fn understand_with_tools(model: &dyn Model, request: &str, profile: &Profile, site_notes: &[String], conversation: &str, in_force: &BTreeMap<Irreversible, Allowance>, autonomy: Autonomy, language: &str, tools: &[Tool]) -> Result<Sheet, Error> {
-    understand_in_view(model, request, profile, site_notes, conversation, in_force, autonomy, language, tools, None)
+    understand_in_view(model, request, profile, site_notes, conversation, in_force, autonomy, language, tools, &[], None)
 }
 
 /// The same, told the page the person has open as they ask (`page`: its address and title). When the request is about that page
@@ -159,9 +164,12 @@ pub fn understand_in_view(
     autonomy: Autonomy,
     language: &str,
     tools: &[Tool],
+    skills: &[Skill],
     page: Option<(&str, &str)>,
 ) -> Result<Sheet, Error> {
     let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    let offered = skills::on_services(skills);
+    values.insert("skills", offered.iter().map(|skill| skill.line()).collect::<Vec<_>>().join("\n"));
     let (own, connected): (Vec<Tool>, Vec<Tool>) = tools.iter().cloned().partition(crate::work::own);
     values.insert("tools", tools_text(&connected));
     values.insert("abilities", crate::work::abilities(&own));
@@ -185,7 +193,7 @@ pub fn understand_in_view(
     let request = ModelRequest {
         messages: vec![Message { role: Role::User, text, ..Default::default() }],
         schema_name: "task_sheet".to_string(),
-        schema: schema(!conversation.trim().is_empty()),
+        schema: schema(!conversation.trim().is_empty(), &offered.iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>()),
     };
     let response = model.complete(request.clone())?;
     let mut usage = response.usage;
@@ -211,6 +219,7 @@ pub fn understand_in_view(
         requirements: lines(raw.requirements, MAX_REQUIREMENTS),
         approach: lines(raw.approach, MAX_APPROACH_LINES),
         watch_out: lines(raw.watch_out, MAX_WATCH_OUT_LINES),
+        skills: skills::chosen(raw.skills, &offered),
         milestones: milestones(raw.milestones),
         allowances: raw.allow.iter().filter_map(|(kind, allowance)| Some((kind_of(kind)?, allowance_of(allowance, kind_of(kind)?, in_force)?))).collect(),
         relentless: raw.relentless,
@@ -284,9 +293,12 @@ fn notes_text(site_notes: &[String]) -> String {
 pub fn apply(sheet: &Sheet, task: &mut Task) {
     // The tools that reach the site the request is about: the run's way in to it, so that it does not begin on the site.
     let way_in = tools_first(&tools_reaching(task, sheet.start_url.as_deref()));
-    let skills_way_in = skills::skills_first(task, sheet.start_url.as_deref());
-    // Such a site is read through the skill: the sheet's steps and stages are its pages', so the run gets the way in alone, as on the tool route (`apply_checks`).
-    let by_skill = skills_way_in.is_some();
+    let skills_way_in = skills::way_in(task, sheet.start_url.as_deref(), &sheet.skills);
+    // A site a skill stands in for is worked on through the skill: the sheet's steps and stages are its pages', so the run gets the way in alone, as on the tool route (`apply_checks`).
+    let by_skill = skills_way_in.as_ref().is_some_and(|way| way.whole);
+    if let Some(way) = &skills_way_in {
+        task.skills_first.clone_from(&way.names);
+    }
     if task.start_url.is_none() {
         // A site a connected tool reaches is not where a run begins: the tool finds, reads and writes what its pages hold, and
         // opening a page first is the slow way to the same end (`Tool::reaches`). The run may still go there for what no tool does.
@@ -302,7 +314,7 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     if task.approach.is_empty() {
         task.approach = if by_skill { Vec::new() } else { sheet.approach.clone() };
         // The way in is told first, whatever the sheet's own lines lay out: a line the model reads first is the one it follows.
-        for line in [way_in, skills_way_in].into_iter().flatten() {
+        for line in [way_in, skills_way_in.map(|way| way.line)].into_iter().flatten() {
             task.approach.insert(0, line);
         }
     }
@@ -453,10 +465,10 @@ fn allowance_of(name: &str, kind: Irreversible, in_force: &BTreeMap<Irreversible
 }
 
 /// The strict schema of the sheet. A request that has a conversation behind it may say "keep" of
-/// what the person allowed before.
-pub(crate) fn schema(conversation: bool) -> Value {
+/// what the person allowed before; one with `skills` to choose from names those it needs.
+pub(crate) fn schema(conversation: bool, skills: &[&str]) -> Value {
     let allowance = if conversation { json!({"type": "string", "enum": ["auto", "ask", "never", "keep"]}) } else { json!({"type": "string", "enum": ["auto", "ask", "never"]}) };
-    json!({
+    let mut sheet = json!({
         "type": "object",
         "additionalProperties": false,
         "required": ["start_url", "done_when", "requirements", "approach", "watch_out", "allow", "relentless", "show_screen", "writes_with_tools", "milestones", "summary"],
@@ -488,7 +500,14 @@ pub(crate) fn schema(conversation: bool) -> Value {
             "writes_with_tools": {"type": "boolean"},
             "summary": {"type": "string"}
         }
-    })
+    });
+    if !skills.is_empty() {
+        sheet["properties"]["skills"] = json!({"type": "array", "items": {"type": "string", "enum": skills}});
+        if let Some(required) = sheet["required"].as_array_mut() {
+            required.push(json!("skills"));
+        }
+    }
+    sheet
 }
 
 pub(super) mod in_view;

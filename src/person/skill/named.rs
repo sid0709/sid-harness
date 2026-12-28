@@ -22,9 +22,21 @@ pub fn named<'a>(request: &str, skills: &'a [Skill]) -> Vec<&'a Skill> {
     found.into_iter().map(|(_, skill)| skill).collect()
 }
 
-/// The words of a text, lowercase, split at anything that is not a letter or a digit.
+/// The words of a text, lowercase, split at anything that is not a letter or a digit, and where the script changes: languages
+/// that write their particles right after a name ("Notionで", "Gmail에서") would hide the name in a longer word.
 fn words_of(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
+    let mut words: Vec<String> = Vec::new();
+    let mut before: Option<bool> = None;
+    for c in text.to_lowercase().chars() {
+        let latin = c.is_alphanumeric().then_some(c <= '\u{24f}');
+        match (latin, words.last_mut()) {
+            (None, _) => {}
+            (Some(_), Some(word)) if latin == before => word.push(c),
+            (Some(_), _) => words.push(c.to_string()),
+        }
+        before = latin;
+    }
+    words
 }
 
 /// Where `phrase` first stands in `words`, as whole words; none for an empty phrase.
@@ -55,6 +67,9 @@ mod tests {
     fn a_skill_is_named_by_its_name_or_title_as_whole_words_in_the_order_the_request_names_them() {
         assert_eq!(names("Can you read Aside skill set page in notion workspace without opening notion tab?"), ["notion"]);
         assert_eq!(names("Copy the draft in my Google Docs into Notion's wiki"), ["google-docs", "notion"]);
+        // The name with the letters of another script right after it.
+        assert_eq!(names("Gmailからノートを Notionに移して"), ["gmail", "notion"]);
+        assert_eq!(names("Gmail로 메일을 보내줘"), ["gmail"]);
         // A word that only holds a name, and a request in words of its own, name nothing.
         assert!(names("Write down the notional total and the skills needed").is_empty());
         // The plural names a skill as the word does.

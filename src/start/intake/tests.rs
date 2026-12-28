@@ -72,7 +72,10 @@ fn what_the_person_allowed_before_is_kept_when_the_answer_says_nothing_new() {
     assert_eq!(sheet.allowances.get(&Irreversible::Post), Some(&Allowance::Ask));
     assert_eq!(sheet.allowances.get(&Irreversible::Delete), Some(&Allowance::Never));
     // The word is offered only to a request that has a conversation behind it.
-    assert!(schema(true).to_string().contains("keep") && !schema(false).to_string().contains("keep"));
+    assert!(schema(true, &[]).to_string().contains("keep") && !schema(false, &[]).to_string().contains("keep"));
+    let told = schema(false, &["gmail"]);
+    assert_eq!(told["properties"]["skills"]["items"]["enum"], json!(["gmail"]));
+    assert!(told["required"].to_string().contains("skills") && !schema(false, &[]).to_string().contains("skills"));
 }
 
 #[test]
@@ -410,7 +413,7 @@ fn the_sheet_says_whether_the_request_writes_with_the_tools() {
     assert!(sheet(reply(r#","writes_with_tools":true"#)).writes);
     assert!(!sheet(reply(r#","writes_with_tools":false"#)).writes);
     assert!(!sheet(reply("")).writes, "a sheet that says nothing of it does not write");
-    assert!(schema(false).to_string().contains("writes_with_tools"));
+    assert!(schema(false, &[]).to_string().contains("writes_with_tools"));
 }
 
 /// Writes a sheet that starts at the address it holds, and keeps the prompt it was given.
@@ -431,7 +434,7 @@ fn the_sheet_is_told_the_page_in_view_without_its_query_and_stays_on_it_when_it_
     let page = Some(("https://app.example/p/Notes-12ab?token=secret#top", "Notes | Example"));
     let read = |start: &'static str| {
         let model = Starting(start, Default::default());
-        let sheet = understand_in_view(&model, "read my notes page", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &[], page).unwrap();
+        let sheet = understand_in_view(&model, "read my notes page", &Profile::new(""), &[], "", &BTreeMap::new(), Autonomy::Ask, "", &[], &[], page).unwrap();
         let prompt = model.1.lock().unwrap().clone();
         (sheet, prompt)
     };

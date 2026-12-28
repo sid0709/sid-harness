@@ -33,6 +33,7 @@ pub(super) fn read(
         .filter(|tool| tool.id != crate::tools::clock::TOOL_ID)
         .cloned()
         .collect();
+    let skills = task.skills.clone();
     let conversation = conversation.to_owned();
     let in_force = carried.map(intake::in_force).unwrap_or_default();
     thread::spawn(move || {
@@ -46,6 +47,7 @@ pub(super) fn read(
             autonomy,
             &language,
             &tools,
+            &skills,
             page.as_ref()
                 .map(|(address, title)| (address.as_str(), title.as_str())),
         )
