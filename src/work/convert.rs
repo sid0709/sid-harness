@@ -39,6 +39,11 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
     if TABLES.contains(&end.as_str()) || end == "xlsx" {
         let tables = tables(&from, shape.shape, shape.extension)?;
         if end == "xlsx" {
+            let note = match sheets::formulas(&tables) {
+                (0, words) if words.is_empty() => note,
+                (count, words) if words.is_empty() => format!("{note}, with {count} formula{}", if count == 1 { "" } else { "s" }),
+                (count, words) => format!("{note}, with {count} formulas; kept as words, for it is no formula that is taken here: {}", words.join(", ")),
+            };
             return files.write(&to, &sheets::workbook(&tables), Origin::Made, &note);
         }
         let mark = if end == "tsv" { '\t' } else { ',' };
@@ -224,6 +229,12 @@ fn tables(from: &Path, shape: Shape, end: &str) -> Result<Vec<sheets::Table>, St
         Shape::Office(Office::Sheet) => office::tables(&Zip::open(&bytes)?),
         Shape::Words => {
             let words = text::decode(&bytes);
+            if end == "md" {
+                let tables = sheets::under_headings(&words);
+                if !tables.is_empty() {
+                    return Ok(tables);
+                }
+            }
             let mark = if end == "tsv" { '\t' } else { sheets::mark(&words) };
             Ok(vec![sheets::Table { name: "Sheet1".into(), rows: sheets::rows(&words, mark) }])
         }

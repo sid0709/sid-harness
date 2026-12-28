@@ -5938,7 +5938,7 @@ person/skills/slack/SKILL.md: 2995 characters, ff26743aa5e7cc0f
 person/skills/visual-browse/SKILL.md: 1829 characters, d1b156d831a70218
 person/skills/visualize/SKILL.md: 1279 characters, 7324f0ebe5eca962
 person/skills/x-twitter/SKILL.md: 3425 characters, ba0d6a7cc071eb3b
-person/skills/xlsx/SKILL.md: 1351 characters, ec845c340f6b6c8f
+person/skills/xlsx/SKILL.md: 1988 characters, 9b2a9fd5175519ea
 person/skills/youtube/SKILL.md: 2226 characters, 8812c902496ca715
 start/prompts/candidates.md: 1056 characters, 4adc51c5d42ff992
 start/prompts/clarify.md: 4140 characters, 93dc05966a23440a

@@ -199,7 +199,7 @@ fn is_separator(line: &str) -> bool {
 }
 
 /// The cells of a row, a pipe written `\|` kept in its cell.
-fn cells(line: &str) -> Vec<String> {
+pub(crate) fn cells(line: &str) -> Vec<String> {
     let inner = line.strip_prefix('|').unwrap_or(line);
     let inner = inner
         .strip_suffix('|')

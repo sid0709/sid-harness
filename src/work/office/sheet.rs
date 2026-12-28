@@ -61,7 +61,7 @@ fn rows(text: &str, shared: &[String], dated: &[bool], from_1904: bool) -> Vec<(
     let mut rows: Vec<(u32, Vec<String>)> = Vec::new();
     let (mut number, mut cells): (u32, Vec<String>) = (0, Vec::new());
     let (mut column, mut kind, mut style) = (0usize, String::new(), None::<usize>);
-    let (mut value, mut inline, mut reading) = (String::new(), String::new(), "");
+    let (mut value, mut inline, mut formula, mut reading) = (String::new(), String::new(), String::new(), "");
     for piece in xml(text) {
         match piece {
             Piece::Open { name: "row", attributes, .. } => {
@@ -74,17 +74,22 @@ fn rows(text: &str, shared: &[String], dated: &[bool], from_1904: bool) -> Vec<(
                 style = attribute(attributes, "s").and_then(|style| style.parse().ok());
                 value.clear();
                 inline.clear();
+                formula.clear();
             }
             Piece::Open { name: "v", closed: false, .. } => reading = "v",
             Piece::Open { name: "t", closed: false, .. } => reading = "t",
-            Piece::Close("v" | "t") => reading = "",
+            Piece::Open { name: "f", closed: false, .. } => reading = "f",
+            Piece::Close("v" | "t" | "f") => reading = "",
             Piece::Words(words) => match reading {
                 "v" => value.push_str(&words),
                 "t" => inline.push_str(&words),
+                "f" => formula.push_str(&words),
                 _ => {}
             },
             Piece::Close("c") => {
                 let shown = match kind.as_str() {
+                    // Its program has not reckoned it yet: the formula is what there is to show.
+                    _ if value.is_empty() && !formula.is_empty() => format!("={formula}"),
                     "s" => value.trim().parse::<usize>().ok().and_then(|at| shared.get(at).cloned()).unwrap_or_default(),
                     "inlineStr" => inline.clone(),
                     "b" => if value.trim() == "1" { "TRUE".into() } else { "FALSE".into() },
