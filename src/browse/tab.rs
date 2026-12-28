@@ -75,6 +75,8 @@ pub struct Tab {
     vault: RunVault,
     /// The files of the chat, which it may upload too, and where what a page gives is kept.
     files: Option<crate::work::Workspace>,
+    /// What the platform does with files, for a script that has one made into another.
+    shop: std::sync::Arc<dyn crate::work::Workshop>,
     /// The downloads that are told, or that the page had before the run (`downloads.rs`).
     downloads: std::sync::Mutex<downloads::Known>,
     /// The words of the private notes the run was handed, typed by key.
@@ -116,6 +118,7 @@ impl Tab {
             view: "unspecified",
             vault: RunVault::default(),
             files: None,
+            shop: std::sync::Arc::new(crate::work::Nothing),
             downloads: std::sync::Mutex::default(),
             secrets: Secrets::default(),
             shown_private: Vec::new(),
@@ -272,6 +275,10 @@ impl RunBrowser for Tab {
     fn work_with(&mut self, files: crate::work::Workspace) {
         self.files = Some(files);
         self.know_downloads();
+    }
+
+    fn work_in(&mut self, shop: std::sync::Arc<dyn crate::work::Workshop>) {
+        self.shop = shop;
     }
 
     fn tell(&self, told: Told) {

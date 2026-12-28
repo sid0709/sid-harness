@@ -218,3 +218,18 @@ fn a_skill_has_a_file_downloaded_into_the_chat() {
     assert!(files.find("plan.pdf").is_some() && asked.lock().unwrap().iter().any(|call| call.contains("plan.pdf")));
     assert!(told(&mut tab).is_empty(), "it is known already");
 }
+
+/// A script makes a file, has it made into another and hands it on, all in one go, with the calls of the files tool written any way.
+#[test]
+fn a_script_makes_a_file_of_the_chat_and_has_it_made_into_another() {
+    use crate::repl::{Script, run_script};
+    let folder = Folder::new("made");
+    let (tab, files, _) = with_downloads(&folder, vec![], vec![]);
+    let run = |source: &str| run_script(&Script { source: source.into(), ..Script::default() }, &mut super::super::session::Signed(&tab));
+    let said = run("await files.write({ file: 'costs.csv', text: 'Item,Price\\nTea,4.5\\nTotal,=SUM(B2:B2)', note: 'the costs' }); const made = await files.convert('costs.csv', 'costs.xlsx'); return [made, await files.read('costs.xlsx'), await files.list()];").unwrap();
+    assert!(said.contains("with 1 formula") && said.contains("3: Total | 4.5") && said.contains("costs.csv"), "{said}");
+    assert_eq!((files.find("costs.csv").unwrap().note.as_str(), files.find("costs.xlsx").is_some()), ("the costs", true));
+    let error = run("return await files.convert({ file: 'costs.xlsx', to: 'costs.pdf' });").unwrap_err();
+    assert!(error.contains("files.convert: This device cannot do that"), "{error}");
+    assert!(run("return await files.read('gone.txt');").unwrap_err().contains("The files: "));
+}

@@ -40,6 +40,8 @@ await googleDrive.unshare(file, { email: "ana@example.com" });
 Files between this chat and Drive
 ```js
 await googleDrive.upload("report.pdf", { folder, uid: 0 });      // files of this chat by the names the files tool gives, one or a list, 25 MB at most in all; convert: true makes a Google document, sheet or presentation of an office file, a CSV or a Markdown text
+await files.write({ file: "costs.csv", text: "Item,Price\nTea,4.5\nTotal,=SUM(B2:B2)" });          // a file you make first: the files tool's calls work in a script too
+await files.convert({ file: "costs.csv", to: "costs.xlsx" });  await googleDrive.upload("costs.xlsx", { uid: 0 });
 await googleDrive.download(files, { as: "pdf" });                // → {files: [{file: "report.pdf", bytes, of}]}, among the files of this chat; without `as` a Google document comes as docx, xlsx or pptx, any other file as it is
 ```
 - A file that is in the folder already, of the same name and size, is not uploaded twice; again: true does it all the same.

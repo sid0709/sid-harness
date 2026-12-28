@@ -26,6 +26,8 @@ pub enum SkillRequest {
     File { name: String, most: u64 },
     /// What a site gave, to be kept among the files of the chat: `{name, line}`, with the name it got.
     Keep { name: String, bytes: Vec<u8>, note: String },
+    /// A call of the files tool (`work::tool`), by its arguments, for a script that makes a file and hands it on: what the tool says.
+    Files(Value),
     /// A file the browser itself downloads, with its login and no tab, and keeps among the files of the chat: `{name, line, bytes}`; for
     /// a site that gives its files to no page.
     Download { url: String },

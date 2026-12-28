@@ -256,6 +256,7 @@ pub(super) fn browse(
     }
     let mut browser = lines.host.browser(task.tabs, job.options.read_only);
     browser.work_with(bench.files.clone());
+    browser.work_in(bench.shop.clone());
     // A run that goes on with the chat works on the page as it is when it already shows where the
     // run starts: opening it again would lose what was typed on it. So does a run that starts on the
     // page the person has open.

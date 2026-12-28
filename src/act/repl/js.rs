@@ -352,6 +352,17 @@ pub(crate) fn skill_call(skill: &str) -> JsResult<(Port, bool, bool)> {
     })
 }
 
+/// The port of the script that runs, for a call of the files tool: the chat's own files are the run's to work with.
+pub(crate) fn files_call() -> JsResult<Port> {
+    with_active(|active| {
+        if Instant::now() > active.deadline {
+            active.late = true;
+            return Err(error("the script ran out of time"));
+        }
+        Ok(active.port)
+    })
+}
+
 /// A skill's function was held before a change: the script ends with [`skill_held`] whatever it makes of the error.
 pub(crate) fn hold_skill(skill: &str) {
     let _ = with_active(|active| {

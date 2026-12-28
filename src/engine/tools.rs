@@ -133,13 +133,15 @@ impl Session {
         let arguments = (choice.arguments_json.len() <= MAX_ARGUMENT_BYTES)
             .then(|| arguments::object(&choice.arguments_json))
             .flatten();
-        let (Some(tool), Some(arguments)) = (tool, arguments) else {
-            self.notes.push(
-                "Tool request rejected. Pick a catalog ID and supply a JSON object of arguments."
-                    .into(),
-            );
+        let (Some(tool), Some(arguments)) = (&tool, &arguments) else {
+            let why = match tool {
+                None => format!("There is no tool {:?} in the catalog", choice.id),
+                Some(_) => "Its argumentsJson is not one whole JSON object, from its { to its }, with quotes and line breaks escaped".into(),
+            };
+            self.notes.push(format!("Tool request rejected. Pick a catalog ID and supply a JSON object of arguments. {why}."));
             return None;
         };
+        let (tool, arguments) = (tool.clone(), arguments.clone());
         // A tool withdrawn after it failed is not called again, and the person is not asked about it: the note says what to do instead,
         // and a run that goes on asking is ended (`run::look`).
         if self.tool_health.withdrawn_words(&tool.id).is_some() {

@@ -108,6 +108,7 @@ fn carried_out(task: Task, files: &Workspace, given: Given, beside: &Beside, com
     let mut browser = beside.host.browser(task.tabs, options.read_only);
     browser.tell_through(teller.clone());
     browser.work_with(files.clone());
+    browser.work_in(shared.bench.shop.clone());
     for (key, value) in &given.private {
         browser.keep_secret(key, value.open());
     }

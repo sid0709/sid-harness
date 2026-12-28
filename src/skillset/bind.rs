@@ -42,12 +42,45 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
         let object = object.build();
         context.register_global_property(JsString::from(skill.global), object, Attribute::all()).map_err(shown)?;
     }
+    files(context).map_err(shown)?;
     for skill in SKILLS.iter().filter(|skill| given.iter().any(|name| name == skill.name)) {
         if !skill.prelude.is_empty() {
             context.eval(Source::from_bytes(skill.prelude.as_bytes())).map_err(|error| format!("the {} skill did not start: {error}", skill.name))?;
         }
     }
     Ok(())
+}
+
+/// What the files tool does, by the names a script calls it by, and the arguments each takes in a row.
+const FILES: [(&str, &[&str]); 7] = [("read", &["file"]), ("find", &["words", "file"]), ("write", &["file", "text"]), ("change", &["file", "old", "new"]), ("convert", &["file", "to"]), ("unpack", &["file"]), ("list", &[])];
+
+/// Binds `files`: the files tool's calls (`work::tool`) in a script, so that a file is made and handed on in one go. A script wrote
+/// `files.write(…)` before it gave the file to a skill, as readily as it calls one, and was told that there is no such thing
+/// (2026-12-28). Each gives what the tool says.
+fn files(context: &mut Context) -> JsResult<()> {
+    let realm = context.realm().clone();
+    let mut object = ObjectInitializer::new(context);
+    for (index, (name, _)) in FILES.iter().enumerate() {
+        let native = NativeFunction::from_copy_closure(move |_this, args, context| {
+            let (name, row) = FILES[index];
+            let mut given = serde_json::Map::new();
+            let mut row = row.iter();
+            for arg in args {
+                match to_json(arg, context)? {
+                    Value::Object(fields) => given.extend(fields),
+                    value => given.extend(row.next().map(|field| ((*field).to_string(), value))),
+                }
+            }
+            given.insert("do".into(), name.into());
+            let port = js::files_call()?;
+            let said = port.native(&crate::browse::SkillRequest::Files(Value::Object(given))).map_err(|why| js::error(format!("files.{name}: {why}")))?;
+            from_json(&said, context)
+        });
+        let name = JsString::from(*name);
+        object.property(name.clone(), FunctionObjectBuilder::new(&realm, native).name(name).constructor(false).build(), Attribute::all());
+    }
+    let object = object.build();
+    context.register_global_property(js_string!("files"), object, Attribute::all())
 }
 
 /// What a function of a skill the person turned off answers.

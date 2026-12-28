@@ -47,6 +47,10 @@ impl SessionPort for Signed<'_> {
                 self.0.diagnostic(data.clone());
                 Ok(Value::Null)
             }
+            SkillRequest::Files(arguments) => {
+                let workspace = self.0.files.as_ref().ok_or(NO_FILES)?;
+                crate::work::tool::Files { workspace, shop: &*self.0.shop, eyes: None }.done(arguments).map(Value::String)
+            }
             SkillRequest::File { name, most } => self.0.lend_file(name, *most),
             SkillRequest::Keep { name, bytes, note } => {
                 let files = self.0.files.as_ref().ok_or(NO_FILES)?;
