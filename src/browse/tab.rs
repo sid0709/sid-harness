@@ -76,7 +76,7 @@ pub struct Tab {
     /// The files of the chat, which it may upload too, and where what a page gives is kept.
     files: Option<crate::work::Workspace>,
     /// The downloads that are told, or that the page had before the run (`downloads.rs`).
-    downloads: downloads::Known,
+    downloads: std::sync::Mutex<downloads::Known>,
     /// The words of the private notes the run was handed, typed by key.
     secrets: Secrets,
     /// Where the page showed one of them at the last look.
@@ -116,7 +116,7 @@ impl Tab {
             view: "unspecified",
             vault: RunVault::default(),
             files: None,
-            downloads: downloads::Known::default(),
+            downloads: std::sync::Mutex::default(),
             secrets: Secrets::default(),
             shown_private: Vec::new(),
             holding: false,

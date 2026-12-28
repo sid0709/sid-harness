@@ -172,7 +172,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn check_site(&self, url: &str) -> Result<(), String> {
+    pub(super) fn check_site(&self, url: &str) -> Result<(), String> {
         let origin = origin_of(url).ok_or_else(|| format!("{url} is not an https address"))?;
         if reaches(self.skill, &origin) {
             Ok(())

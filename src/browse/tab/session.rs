@@ -5,7 +5,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-use super::Tab;
+use super::{Tab, downloads::Came};
 use crate::{
     browse::{SessionFetch, SitePage},
     repl::{FetchCall, FetchReply, SessionPort},
@@ -53,6 +53,10 @@ impl SessionPort for Signed<'_> {
                 let kept = files.add(name, bytes, crate::work::Origin::Saved, note)?;
                 Ok(json!({"name": kept.name, "line": kept.line()}))
             }
+            SkillRequest::Download { url } => match self.0.fetch_file(url)? {
+                Came::Kept(kept) => Ok(json!({"name": kept.name, "line": kept.line(), "bytes": kept.bytes})),
+                Came::Coming(still) => Err(still),
+            },
         }
     }
 

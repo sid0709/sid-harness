@@ -204,3 +204,17 @@ fn a_skill_is_lent_a_file_of_the_chat_and_keeps_what_its_site_gave() {
     let kept = files.find("answer.txt").unwrap();
     assert_eq!((kept.origin, kept.note.as_str()), (Origin::Saved, "from a mail"));
 }
+
+/// A skill has the browser download a file that its site gives to no page, and the look after it does not tell of it again.
+#[test]
+fn a_skill_has_a_file_downloaded_into_the_chat() {
+    use crate::{browse::SkillRequest, repl::SessionPort};
+    let folder = Folder::new("skill");
+    let file = folder.came("7", "plan.pdf", "%PDF-1.7 the plan");
+    let (mut tab, files, asked) = with_downloads(&folder, Vec::new(), vec![vec![], vec![], vec![file.clone()], vec![file]]);
+    tab.observe(false).unwrap();
+    let kept = super::super::session::Signed(&tab).native(&SkillRequest::Download { url: "https://files.example/plan.pdf".into() }).unwrap();
+    assert_eq!((kept["name"].as_str(), kept["bytes"].as_u64()), (Some("plan.pdf"), Some(17)));
+    assert!(files.find("plan.pdf").is_some() && asked.lock().unwrap().iter().any(|call| call.contains("plan.pdf")));
+    assert!(told(&mut tab).is_empty(), "it is known already");
+}

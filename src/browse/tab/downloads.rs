@@ -4,6 +4,7 @@
 
 use std::{
     collections::HashSet,
+    sync::{MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -29,10 +30,21 @@ pub(super) struct Known {
     waited: HashSet<String>,
 }
 
+/// A file that was asked for: kept among the files of the chat, or still on its way, with the words for that.
+pub(super) enum Came {
+    Kept(WorkFile),
+    Coming(String),
+}
+
 impl Tab {
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.downloads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// What the page downloaded before the run is none of the run's.
     pub(super) fn know_downloads(&mut self) {
-        self.downloads.told = self.listed().into_iter().map(|download| download.id).collect();
+        let told = self.listed().into_iter().map(|download| download.id).collect();
+        self.known().told = told;
     }
 
     fn listed(&self) -> Vec<Download> {
@@ -51,17 +63,17 @@ impl Tab {
             let mut coming = Vec::new();
             let mut wait = false;
             for download in self.listed() {
-                if self.downloads.told.contains(&download.id) {
+                if self.known().told.contains(&download.id) {
                     continue;
                 }
                 match &download.state {
                     Fetched::Coming(part) => {
-                        wait |= !self.downloads.waited.contains(&download.id);
+                        wait |= !self.known().waited.contains(&download.id);
                         coming.push((download.id, still(&download.name, *part)));
                     }
                     // Said once: the person may keep it at any time, and then it comes as any other.
                     Fetched::Held(why) => {
-                        if self.downloads.waited.insert(download.id) {
+                        if self.known().waited.insert(download.id) {
                             notes.push(held(&download.name, why));
                         }
                     }
@@ -72,7 +84,7 @@ impl Tab {
                 }
             }
             if !wait || Instant::now() >= until {
-                self.downloads.waited.extend(coming.iter().map(|(id, _)| id.clone()));
+                self.known().waited.extend(coming.iter().map(|(id, _)| id.clone()));
                 notes.extend(coming.into_iter().map(|(_, line)| line));
                 return Ok(notes);
             }
@@ -81,7 +93,15 @@ impl Tab {
     }
 
     /// Downloads the file at `url`, and says what it is called among the files.
-    pub(super) fn download(&mut self, url: &str) -> Result<String, String> {
+    pub(super) fn download(&self, url: &str) -> Result<String, String> {
+        Ok(match self.fetch_file(url)? {
+            Came::Kept(kept) => format!("kept among FILES: {}", kept.line()),
+            Came::Coming(still) => still,
+        })
+    }
+
+    /// Downloads the file at `url` with the browser's own login, and waits for it.
+    pub(super) fn fetch_file(&self, url: &str) -> Result<Came, String> {
         if self.files.is_none() {
             return Err(NO_FILES.into());
         }
@@ -95,15 +115,15 @@ impl Tab {
             match mine {
                 Some(download) => match download.state {
                     Fetched::Coming(part) if started.elapsed() >= WHOLE => {
-                        self.downloads.waited.insert(download.id);
-                        return Ok(still(&download.name, part));
+                        self.known().waited.insert(download.id);
+                        return Ok(Came::Coming(still(&download.name, part)));
                     }
                     Fetched::Coming(_) => {}
                     Fetched::Held(why) => {
-                        self.downloads.waited.insert(download.id);
+                        self.known().waited.insert(download.id);
                         return Err(held(&download.name, &why));
                     }
-                    _ => return self.settle(&download).map(|kept| format!("kept among FILES: {}", kept.line())),
+                    _ => return self.settle(&download).map(Came::Kept),
                 },
                 None if started.elapsed() >= BEGINS => return Err(format!("the browser began no download of {url}: the address may show a page, or ask for a sign-in, instead of giving a file")),
                 None => {}
@@ -112,8 +132,8 @@ impl Tab {
     }
 
     /// Keeps a download that ended, or says why there is no file of it; it is not told again.
-    fn settle(&mut self, download: &Download) -> Result<WorkFile, String> {
-        self.downloads.told.insert(download.id.clone());
+    fn settle(&self, download: &Download) -> Result<WorkFile, String> {
+        self.known().told.insert(download.id.clone());
         match &download.state {
             Fetched::Kept(path) => {
                 let from = download.url.split(['?', '#']).next().unwrap_or_default();

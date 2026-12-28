@@ -106,6 +106,12 @@ impl SessionPort for FakeSite {
                 self.kept.push((name.clone(), bytes.clone()));
                 Ok(json!({"name": name, "line": name}))
             }
+            // The browser gives the file whose name the address holds.
+            SkillRequest::Download { url } => {
+                let (name, _, bytes) = self.files.iter().find(|(name, ..)| url.contains(name.as_str())).ok_or("the browser began no download")?;
+                self.kept.push((name.clone(), bytes.clone()));
+                Ok(json!({"name": name, "line": name, "bytes": bytes.len()}))
+            }
             _ => Ok(Value::Null),
         }
     }

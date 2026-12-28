@@ -41,6 +41,15 @@ impl Ctx<'_> {
         kept["name"].as_str().map(str::to_owned).ok_or_else(|| "The files of the chat are not at hand here: nothing was kept.".into())
     }
 
+    /// The file at an address of the skill's sites, downloaded by the browser into the files of the chat: the name it got there, and its
+    /// size.
+    pub(super) fn download(&mut self, url: &str) -> Result<(String, u64), String> {
+        self.check_site(url)?;
+        let kept = self.native(SkillRequest::Download { url: url.to_owned() })?;
+        let name = kept["name"].as_str().ok_or("The files of the chat are not at hand here: give the address to a download action.")?;
+        Ok((name.to_owned(), kept["bytes"].as_u64().unwrap_or_default()))
+    }
+
     /// The files an option of a call names, one or a list, with no more than `most` bytes in all.
     pub(super) fn files(&mut self, given: Option<&Value>, most: u64) -> Result<Vec<ChatFile>, String> {
         let names: Vec<&str> = match given {
@@ -79,6 +88,9 @@ mod tests {
         assert!(ctx.files(Some(&json!(7)), 7).unwrap_err().contains("report.pdf"));
         assert_eq!(ctx.keep_file("answer.txt", "YWJj", "from a mail").unwrap(), "answer.txt");
         assert_eq!(site.kept(), [("answer.txt".to_owned(), b"abc".to_vec())]);
+        let mut ctx = Ctx::new(&mut site, &SKILL, true, false);
+        assert_eq!(ctx.download("https://mail.google.com/mail/x/plan.pdf").unwrap(), ("plan.pdf".to_owned(), 5));
+        assert!(ctx.download("https://files.example/plan.pdf").unwrap_err().contains("not one of the gmail skill's sites"));
     }
 
     /// A platform that has no files to give says nothing: the call says how else a file is attached.
