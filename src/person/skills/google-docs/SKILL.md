@@ -27,7 +27,7 @@ return await googleDocs.edit(url, [
 - insert and append take Markdown (headings, lists, tables, bold, links, quotes, code), and a line is a paragraph. replace takes plain words.
 - Read the document once, as text, and give its words exactly as they stand there, enough of them to be found once. In a table, name the words of one cell.
 - Put all the changes in one call: they are made in their order, all of them or none. An error says which one could not be made: put it right and make the call again.
-- `verified: true` is the proof: the saved document was read again and shows the changes. `lines` are the changed lines, and `saved` is the whole text as it stands now. Answer with the `url` in your next reply, and read nothing again.
+- `verified: true` is the proof: the saved document was read again and shows the changes. `lines` are the changed lines, and `saved` is the whole document as it stands now, as Markdown: its bold words, headings, lists and tables are seen there. Answer with the `url` in your next reply, and read nothing again, neither the text nor the HTML.
 - A document that others share, or that is not the person's own, is changed with `{ suggest: true }` as the last argument of edit, so that they can review it. Without it only when the person said so.
 - Change only what you were asked to change.
 - Only what these cannot do (pictures, comments, page layout) needs a tab: `(await googleDocs.editUrl(target)).url` with new_tab. The editor draws on a canvas: read the text with getDocumentText, not from the page map.

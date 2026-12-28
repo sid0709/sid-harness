@@ -69,7 +69,7 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
     let url = address("document", &doc, "edit");
     let written = written(text);
     let lines: Vec<String> = written.pieces.into_iter().chain(written.tables.into_iter().flatten().flatten()).map(|line| squeeze(&line)).filter(|line| !line.is_empty()).collect();
-    match shows(ctx, &doc, "", &lines, false, None, &LOOKS) {
+    match shows(ctx, &doc, "", &lines, None, &LOOKS) {
         Ok(saved) => Ok(json!({"verified": true, "docId": doc.id, "title": title, "url": url, "saved": whole(&saved)})),
         Err(why) => Err(format!("The document was made ({url}), but {why}. Read it with googleDocs.getDocumentText and put right what is missing with googleDocs.edit: do not make it again.")),
     }
@@ -96,14 +96,14 @@ pub(super) fn edit(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     // What the document says and how it looks, from its export. Neither is worth a wait when Google gives none for the moment: the
     // editor has the text itself, and blocks have the looks of a new document.
     let mut told = |format: &str| exported(ctx, &doc, format, tab.as_deref(), &[0]).or_else(|why| if why.starts_with(BUSY) { Ok(String::new()) } else { Err(why) });
-    let before = told("txt")?;
+    let before = pictureless(&told("md")?);
     let looks = if blocks_come { told("html")? } else { String::new() };
     let edits = changes.iter().map(|change| Ok(asked(change, &looks)?.0)).collect::<Result<Vec<Value>, String>>()?;
-    let last = before.lines().rev().map(squeeze).find(|line| !line.is_empty()).unwrap_or_default();
+    let last = before.lines().rev().map(plainly).find(|line| !line.is_empty()).unwrap_or_default();
     let last = last.split(' ').rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" ");
     let part = tab.as_deref().map(|tab| format!("?tab={}", encode(tab))).unwrap_or_default();
     let url = format!("{}{part}", address("document", &doc, "edit"));
-    let argument = json!({"singleDispatch": true, "suggest": suggest, "last": last, "edits": edits});
+    let argument = json!({"singleDispatch": true, "suggest": suggest, "last": last, "edits": edits.clone()});
     let done = ctx.in_page(ORIGIN, &url[ORIGIN.len()..], EDITOR, argument).map_err(|why| match why.starts_with("Nothing was changed") || why.starts_with("The document may") || heard(&why).is_some() {
         true => why,
         false => format!("It is not sure whether the document was changed: {why} Read it before anything else."),
@@ -112,11 +112,16 @@ pub(super) fn edit(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let lines: Vec<String> = done["lines"].as_array().into_iter().flatten().filter_map(Value::as_str).map(squeeze).collect();
     // Docs' server took the changes, or a fresh export shows them.
     let saved = if done["kept"] == true {
-        shows(ctx, &doc, &before, &lines, suggest, tab.as_deref(), &LOOKS[..1]).unwrap_or_else(|_| done["text"].as_str().unwrap_or_default().to_string())
+        shows(ctx, &doc, &before, &lines, tab.as_deref(), &LOOKS[..1]).unwrap_or_else(|_| done["text"].as_str().unwrap_or_default().to_string())
     } else {
-        shows(ctx, &doc, &before, &lines, suggest, tab.as_deref(), &LOOKS).map_err(|why| format!("Docs' editor took the changes, but {why}. Read the document before you change it again."))?
+        shows(ctx, &doc, &before, &lines, tab.as_deref(), &LOOKS).map_err(|why| format!("Docs' editor took the changes, but {why}. Read the document before you change it again."))?
     };
     let mut answer = json!({"verified": true, "url": url, "changes": done["changes"], "lines": lines.iter().take(TOLD).collect::<Vec<_>>(), "saved": whole(&saved)});
+    // Docs' toolbar said so of the words when they were selected: an underline, say, is in no export.
+    let styled: Vec<String> = edits.iter().filter(|edit| edit["op"] == "dress").map(|edit| format!("{} is {} now", edit["find"], edit["styles"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" and "))).collect();
+    if !styled.is_empty() {
+        answer["styled"] = json!(styled);
+    }
     if suggest {
         answer["state"] = json!("suggested: the changes stand in the document for its people to accept");
     }
@@ -175,50 +180,60 @@ fn squeeze(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A saved document's text to look for lines in: with no marks of comments, and for Markdown with none of its signs.
-fn plainly(text: &str, markdown: bool) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
+/// The Markdown of a document without the data of its pictures, which stands at its end.
+fn pictureless(markdown: &str) -> String {
+    markdown.lines().filter(|line| !(line.starts_with("[image") && line.contains("]: <data:"))).map(str::trim_end).collect::<Vec<_>>().join("\n")
+}
+
+/// Markdown as the words a reader sees, to look for lines in: links by their words, with no marks of comments and none of Markdown's.
+fn plainly(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
     while let Some(at) = rest.find('[') {
         out.push_str(&rest[..at]);
-        let mark = rest[at + 1..].find(']').filter(|end| (1..=3).contains(end) && rest[at + 1..at + 1 + end].bytes().all(|byte| byte.is_ascii_lowercase()));
-        rest = match mark {
-            Some(end) => &rest[at + end + 2..],
-            None => {
+        let inner = &rest[at + 1..];
+        let end = inner.find(']');
+        let comment = end.filter(|end| (1..=3).contains(end) && inner[..*end].bytes().all(|byte| byte.is_ascii_lowercase()));
+        let link = end.filter(|end| inner[end + 1..].starts_with('(')).and_then(|end| Some((end, inner[end..].find(')')? + end)));
+        rest = match (link, comment) {
+            (Some((end, close)), _) => {
+                out.push_str(&inner[..end]);
+                &inner[close + 1..]
+            }
+            (None, Some(end)) => &inner[end + 1..],
+            (None, None) => {
                 out.push('[');
-                &rest[at + 1..]
+                inner
             }
         };
     }
     out.push_str(rest);
-    if markdown {
-        out.retain(|c| !matches!(c, '\\' | '*' | '_' | '`' | '~' | '#'));
-    }
+    out.retain(|c| !matches!(c, '\\' | '*' | '_' | '`' | '~' | '#'));
     squeeze(&out)
 }
 
 /// The saved document for the script, so that it need not read it again: whole, unless it is long.
 fn whole(saved: &str) -> Value {
-    if saved.chars().count() > WHOLE { json!("a long document: read it with googleDocs.getDocumentText when you need more of it than the lines") } else { json!(saved.replace("\r\n", "\n")) }
+    if saved.chars().count() > WHOLE { json!("a long document: read it with googleDocs.getDocumentText when you need more of it than the lines") } else { json!(saved) }
 }
 
 /// Waits until the saved document shows each of the lines, and is not as it was `before`, with a look after each of `waits`; gives it
-/// as it is then. What is only suggested stands in the export as Markdown and not in the one as text.
-fn shows(ctx: &mut Ctx<'_>, doc: &Doc, before: &str, lines: &[String], suggested: bool, tab: Option<&str>, waits: &[u64]) -> Result<String, String> {
+/// as it is then. It is read as Markdown, which has the looks of the words too, and what is only suggested.
+fn shows(ctx: &mut Ctx<'_>, doc: &Doc, before: &str, lines: &[String], tab: Option<&str>, waits: &[u64]) -> Result<String, String> {
     let mut why = String::new();
     for wait in waits {
         thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { *wait }));
-        let text = match exported(ctx, doc, if suggested { "md" } else { "txt" }, tab, &[0]) {
-            Ok(text) => text,
+        let text = match exported(ctx, doc, "md", tab, &[0]) {
+            Ok(text) => pictureless(&text),
             Err(error) => {
                 why = format!("it could not be read again: {error}");
                 continue;
             }
         };
-        let now = plainly(&text, suggested);
-        why = match lines.iter().find(|line| !now.contains(&plainly(line, suggested))) {
+        let now = plainly(&text);
+        why = match lines.iter().find(|line| !now.contains(&plainly(line))) {
             Some(line) => format!("the saved document does not show \"{}\"", line.chars().take(80).collect::<String>()),
-            None if !suggested && !before.is_empty() && text == before => "the saved document is as it was".into(),
+            None if !before.is_empty() && text == before => "the saved document is as it was".into(),
             None => return Ok(text),
         };
     }

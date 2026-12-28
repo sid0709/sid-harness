@@ -42,9 +42,9 @@ fn a_document_is_made_of_markdown_and_read_back() {
             assert!(body.contains("content-type: text/markdown; charset=UTF-8\r\n\r\n# Plan\n\nsid-part-0 one\n\nTwo\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\r\n--sid-part-1--"), "{body}");
             Ok(json!({"status": 200, "text": json!({"id": ID}).to_string()}))
         })
-        .get(&format!("{DOCS}/document/u/1/d/{ID}/export?format=txt"), 200, "\u{feff}Plan\r\nsid-part-0 one\r\nTwo[a]\r\n\r\nA\r\n\tB\r\n\t1\r\n\t2\r\n[a]a comment");
+        .get(&format!("{DOCS}/document/u/1/d/{ID}/export?format=md"), 200, "\u{feff}# Plan\n\nsid-part-0 **one**  \nTwo[a]\n\n| A | B |\n| :---- | :---- |\n| 1 | 2 |\n\n[image1]: <data:image/png;base64,iVBORw0KGgo>");
     let made = call(&SKILL, "create", &[json!("Notes \"A\""), json!("# Plan\nsid-part-0 one\nTwo\n| A | B |\n|---|---|\n| 1 | 2 |"), json!({"uid": 1, "folder": "folder1"})], &mut site).unwrap();
-    assert_eq!(made, json!({"verified": true, "docId": ID, "title": "Notes \"A\"", "url": format!("{DOCS}/document/u/1/d/{ID}/edit"), "saved": "Plan\nsid-part-0 one\nTwo[a]\n\nA\n\tB\n\t1\n\t2\n[a]a comment"}));
+    assert_eq!(made, json!({"verified": true, "docId": ID, "title": "Notes \"A\"", "url": format!("{DOCS}/document/u/1/d/{ID}/edit"), "saved": "# Plan\n\nsid-part-0 **one**\nTwo[a]\n\n| A | B |\n| :---- | :---- |\n| 1 | 2 |\n"}), "as Markdown, so that its looks are seen, and without the data of a picture");
     // A document that was made and is not whole is never made again.
     let mut site = FakeSite::new().page(DOCS, |_| Ok(json!({"status": 200, "text": json!({"id": ID}).to_string()}))).get(&format!("{DOCS}/document/u/0/d/{ID}/export"), 200, "Other");
     let error = call(&SKILL, "create", &[json!("Notes"), json!("Words")], &mut site).unwrap_err();
@@ -55,15 +55,15 @@ fn a_document_is_made_of_markdown_and_read_back() {
 
 #[test]
 fn changes_go_to_docs_editor_in_one_call_and_are_done_when_the_saved_document_shows_them() {
-    let (mut site, edits) = changed("Plan\r\nWe meet on Monday.\r\n* One\r\n* Two", "Plan\r\nWe meet on Friday.\r\n* One\r\n* Two\r\nNext\r\nDone", json!({"changes": 3, "lines": ["We meet on Friday.", "Next", "Done"]}));
+    let (mut site, edits) = changed("Plan\n\nWe meet on Monday.\n\n- One\n- Two", "## **Plan**\n\nWe meet on [Friday](https://example.com/a_b).\n\n- One\n- Two\n\n## Next\n\nDone", json!({"changes": 3, "lines": ["We meet on Friday.", "Next", "Done"]}));
     let url = format!("{DOCS}/document/u/1/d/{ID}/edit?tab=t.0#heading=h.1");
     let changes = json!([{"find": "Monday", "replace": "Friday"}, {"after": "Two", "insert": "## Next\n\nDone"}, {"find": "Plan", "style": ["Bold", "h2"], "all": true}]);
     let done = call(&SKILL, "edit", &[json!(url), changes], &mut site).unwrap();
-    assert_eq!(done, json!({"verified": true, "url": format!("{DOCS}/document/u/1/d/{ID}/edit?tab=t.0"), "changes": 3, "lines": ["We meet on Friday.", "Next", "Done"], "saved": "Plan\nWe meet on Friday.\n* One\n* Two\nNext\nDone"}));
+    assert_eq!(done, json!({"verified": true, "url": format!("{DOCS}/document/u/1/d/{ID}/edit?tab=t.0"), "changes": 3, "lines": ["We meet on Friday.", "Next", "Done"], "saved": "## **Plan**\n\nWe meet on [Friday](https://example.com/a_b).\n\n- One\n- Two\n\n## Next\n\nDone", "styled": ["\"Plan\" is bold and heading 2 now"]}));
     let edits = edits.lock().unwrap();
     assert_eq!((edits.len(), edits[0]["path"].as_str()), (1, Some(format!("/document/u/1/d/{ID}/edit?tab=t.0").as_str())));
     let argument = &edits[0]["argument"];
-    assert_eq!((&argument["last"], &argument["singleDispatch"], &argument["suggest"]), (&json!("* Two"), &json!(true), &json!(false)));
+    assert_eq!((&argument["last"], &argument["singleDispatch"], &argument["suggest"]), (&json!("- Two"), &json!(true), &json!(false)));
     assert_eq!(argument["edits"][0], json!({"op": "replace", "find": "Monday", "words": "Friday", "all": false}));
     assert_eq!((&argument["edits"][1]["at"], &argument["edits"][1]["words"], &argument["edits"][1]["list"]), (&json!("after"), &json!("Next Done"), &json!(false)));
     assert!(argument["edits"][1]["html"].as_str().unwrap().starts_with("<h2 style="));
@@ -72,11 +72,11 @@ fn changes_go_to_docs_editor_in_one_call_and_are_done_when_the_saved_document_sh
 }
 
 #[test]
-fn a_change_that_is_only_suggested_is_looked_for_where_docs_shows_suggestions() {
+fn a_change_that_is_only_suggested_is_said_to_be_so() {
     let (mut site, edits) = changed("Old words", "Old words New\\_words", json!({"changes": 1, "lines": ["Old words New_words"]}));
     let done = call(&SKILL, "edit", &[json!(ID), json!({"append": "New_words"}), json!({"suggest": true})], &mut site).unwrap();
     assert!(done["state"].as_str().unwrap().starts_with("suggested") && edits.lock().unwrap()[0]["argument"]["suggest"] == true, "{done}");
-    assert!(site.sent().last().unwrap().url.contains("export?format=md"));
+    assert!(site.sent().iter().all(|request| request.url.contains("export?format=md")), "the one export that shows suggestions");
 }
 
 /// Google gave no more exports after some reads in a few seconds (HTTP 429), and the change was made by hand in a tab (2026-12-28).
