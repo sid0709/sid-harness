@@ -6,7 +6,8 @@
   const COLORS = ["blue", "green", "orange", "purple", "pink", "yellow", "red", "brown", "gray"];
   const TYPES = { title: "title", text: "text", words: "text", number: "number", select: "select", tags: "multi_select", multi_select: "multi_select", date: "date", day: "date", checkbox: "checkbox", tick: "checkbox", url: "url", link: "url", email: "email", phone: "phone_number", phone_number: "phone_number" };
   const lower = (words) => String(words).trim().toLowerCase();
-  const short = () => Math.random().toString(36).slice(2, 6).padEnd(4, "x");
+  // A column's key begins with a letter: keys of digits alone come first in an object, whatever order they were put in.
+  const short = () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)] + Math.random().toString(36).slice(2, 5).padEnd(3, "x");
   const option = (value, n) => ({ id: newId(), value: String(value).trim(), color: COLORS[n % COLORS.length] });
 
   const moment = (words, what) => {

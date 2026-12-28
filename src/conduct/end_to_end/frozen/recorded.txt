@@ -5915,10 +5915,10 @@ person/skills/gmail/SKILL.md: 4667 characters, 42589616931f0afe
 person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
 person/skills/google-calendar/SKILL.md: 3863 characters, 4bae5a8fcd51e126
 person/skills/google-docs/SKILL.md: 3225 characters, f77a0666376ba55f
-person/skills/google-drive/SKILL.md: 2274 characters, 0ae7a627a98b6ea8
+person/skills/google-drive/SKILL.md: 4914 characters, 67c3a3f7c8499d20
 person/skills/google-people/SKILL.md: 1489 characters, d402b6c9d4360702
 person/skills/google-search/SKILL.md: 1871 characters, cfc6ebf69b9655c3
-person/skills/google-sheets/SKILL.md: 2776 characters, 369c1227bda6f540
+person/skills/google-sheets/SKILL.md: 3612 characters, 0c457ac65079fe22
 person/skills/google-slides/SKILL.md: 1410 characters, 953d2fad5f90b25b
 person/skills/hcaptcha/SKILL.md: 2112 characters, 207fcd4978f59e94
 person/skills/image-generation/SKILL.md: 1262 characters, 5a732bb6ef819cc0
