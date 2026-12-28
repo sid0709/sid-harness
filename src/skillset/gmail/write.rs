@@ -16,8 +16,8 @@ use super::{ORIGIN, list, mailbox, uid};
 pub(super) const COMPOSE: &str = include_str!("../gmail_compose.js");
 /// The most the files of one message may hold in all. Gmail takes 25 MB, counted as they travel, and more only by way of Drive.
 pub(super) const MOST_FILES: u64 = 18_000_000;
-/// How long Gmail may take to have the files, and how long after the first try they are handed over again when none is on its way.
-const UP: Duration = Duration::from_secs(150);
+/// How long Gmail may take to have the files: a script has 180 seconds in all.
+const UP: Duration = Duration::from_secs(110);
 /// How long Gmail's list is asked for the new message. Gmail holds a message back for up to thirty seconds, so that the person
 /// can undo it, and its page may bring what was written to the server only at its next round, a minute later.
 const PROVE: Duration = Duration::from_secs(75);

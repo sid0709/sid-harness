@@ -78,10 +78,14 @@ async (argument) => {
   const own = (sign) => (sign === undefined ? document.body.getAttribute('data-sid-answer') === argument.thread : document.body.setAttribute('data-sid-answer', sign));
   // Puts people into a field of the box as a hand does: the address, then Enter, which makes a name of it.
   const address = async (field, list) => {
-    if (!shown(within(`div[name="${field}"]`))) {
-      const link = within(field === 'to' ? '.aoD.hl' : field === 'cc' ? '.gQ.pE' : '.gQ.pB');
-      if (link) press(link);
-      await until(() => shown(within(`div[name="${field}"]`)), 2000);
+    // The line that sums the people up unfolds when the keyboard comes to it; the links for copies stand beside the field it opens.
+    for (const way of ['.aoD.hl', { cc: '.gQ.pE', bcc: '.gQ.pB' }[field]]) {
+      const link = way && within(way);
+      if (shown(within(`div[name="${field}"]`)) || !shown(link)) continue;
+      link.focus();
+      press(link);
+      await until(() => shown(within(`div[name="${field}"]`)) || !shown(link), 2000);
+      await sleep(150);
     }
     for (const one of list) {
       if (people()[field].has(one.toLowerCase())) continue;
