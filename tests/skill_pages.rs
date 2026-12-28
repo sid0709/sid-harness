@@ -163,6 +163,19 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     let body = saves[0]["body"].as_str().unwrap();
     assert!(body.contains("\"timeZone\":\"") && !body.contains("{zone}") && saves[0]["headers"]["authorization"].as_str().unwrap().starts_with("SAPISIDHASH "), "{body}");
     assert!(asked.iter().any(|request| request["method"] == "GET" && !request["url"].as_str().unwrap().contains("zone}")), "{asked:?}");
+    // A presentation is made of a file: the words about it and its bytes go in one request, each a part of its own.
+    let service = "https://clients6.google.com/upload/drive/v2internal/files";
+    let view = r#"<body itemtype="http://schema.org/CreativeWork/PresentationObject"><div class="slide"><section style="background-image: url(x?pageid=p1&amp;rev=1)"><div class="shape" style="top:9px"><p style="font-size:26.0pt">Goal</p></div></section></div></body>"#;
+    chromium.fixture("GET", "https://docs.google.com/robots.txt", 200, "<script>document.cookie = 'SAPISID=sapi-557; domain=.google.com; path=/; secure';</script>", "text/html").unwrap();
+    chromium.fixture("GET", "https://docs.google.com/presentation/u/0/d/", 200, view, "text/html; charset=utf-8").unwrap();
+    chromium.fixture("POST", service, 200, r#"{"id":"1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"}"#, "application/json").unwrap();
+    let made = run(&chromium, "return await googleSlides.create('Plan', '## Goal');", &["google-slides"]).expect("the presentation is made");
+    assert_eq!((made["verified"].clone(), made["slides"][0]["title"].clone()), (json!(true), json!("Goal")), "{made}");
+    let sent: Vec<Value> = chromium.served().into_iter().filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).collect();
+    let line = sent[0]["headers"]["content-type"].as_str().unwrap().strip_prefix("multipart/related; boundary=").expect("the parts are told apart");
+    let body = sent[0]["body"].as_str().unwrap();
+    assert_eq!((sent.len(), body.matches(&format!("--{line}")).count()), (1, 3), "two parts, and their end");
+    assert!(body.contains("\"title\":\"Plan\"") && body.contains("content-type: application/vnd.openxmlformats-officedocument.presentationml.presentation\r\n\r\nPK"), "{}", body.chars().take(600).collect::<String>());
     // A zone that is not the computer's is refused in the page, before anything is sent, unless it is said to be meant.
     let guessed = "{ title: 'Lunch', start: '2096-12-24T12:30', timeZone: 'Pacific/Kiritimati' }";
     let sent = chromium.served().len();

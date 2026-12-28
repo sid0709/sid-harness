@@ -4,7 +4,7 @@
 mod read;
 mod write;
 
-pub(crate) use read::{SHAPES, Slide, slides};
+pub(crate) use read::{Line, Mark, Slide, slides};
 
 pub(crate) const KIND: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
