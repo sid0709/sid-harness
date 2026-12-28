@@ -1,6 +1,8 @@
 //! A guarded table write, verified against a fresh server read.
 mod identity;
+use super::cells::{pasted, same};
 use super::*;
+use serde_json::Map;
 use std::{
     thread,
     time::{Duration, Instant},
@@ -9,7 +11,7 @@ use std::{
 const ORIGIN: &str = "https://docs.google.com";
 const EDITOR: &str = include_str!("editor.js");
 
-struct Table {
+pub(super) struct Table {
     rows: Vec<Vec<String>>,
     row: usize,
     col: usize,
@@ -21,7 +23,7 @@ struct Table {
 const BLANKS_TOLD: usize = 60;
 
 impl Table {
-    fn new(start: &str, rows: Option<&Value>) -> Result<Self, String> {
+    pub(super) fn new(start: &str, rows: Option<&Value>) -> Result<Self, String> {
         let (row, col) = read::a1(start)?;
         let data = rows
             .and_then(Value::as_array)
@@ -86,24 +88,33 @@ impl Table {
         result
     }
 
-    fn cell(&self, r: usize, c: usize) -> String {
+    /// The cells whose value the sheet shows in another form, as in the format of the column, with what they show.
+    fn other_forms(&self, data: &[Vec<String>]) -> Map<String, Value> {
+        let shown = |r: usize, c: usize| data.get(self.row + r).and_then(|line| line.get(self.col + c)).map(String::as_str).unwrap_or_default();
+        let cells = self.rows.iter().enumerate().flat_map(|(r, line)| line.iter().enumerate().map(move |(c, wanted)| (r, c, wanted)));
+        cells.filter(|(r, c, wanted)| shown(*r, *c) != wanted.as_str()).take(BLANKS_TOLD).map(|(r, c, _)| (self.cell(r, c), json!(shown(r, c)))).collect()
+    }
+
+    pub(super) fn cell(&self, r: usize, c: usize) -> String {
         format!("{}{}", read::letters(self.col + c), self.row + r + 1)
     }
 
-    fn compare(&self, data: &[Vec<String>]) -> (Option<String>, Option<String>) {
-        self.compare_at(data, self.row, self.col)
+    /// Whether these rows stand in the sheet from `row` and `col` on.
+    pub(super) fn stands_at(&self, data: &[Vec<String>], row: usize, col: usize, same: impl Fn(&str, &str) -> bool) -> bool {
+        let shown = |r: usize, c: usize| data.get(row + r).and_then(|line| line.get(col + c)).map(String::as_str).unwrap_or_default();
+        self.rows.iter().enumerate().all(|(r, line)| line.iter().enumerate().all(|(c, wanted)| same(shown(r, c), wanted)))
     }
 
-    fn compare_at(&self, data: &[Vec<String>], row: usize, col: usize) -> (Option<String>, Option<String>) {
+    fn compare(&self, data: &[Vec<String>]) -> (Option<String>, Option<String>) {
         let (mut mismatch, mut occupied) = (None, None);
         for (r, line) in self.rows.iter().enumerate() {
             for (c, wanted) in line.iter().enumerate() {
                 let actual = data
-                    .get(row + r)
-                    .and_then(|a| a.get(col + c))
+                    .get(self.row + r)
+                    .and_then(|a| a.get(self.col + c))
                     .map(String::as_str)
                     .unwrap_or_default();
-                if actual != wanted {
+                if !same(actual, wanted) {
                     mismatch.get_or_insert_with(|| self.cell(r, c));
                     if !actual.is_empty() {
                         occupied.get_or_insert_with(|| self.cell(r, c));
@@ -143,32 +154,39 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
         return Err("The editor opened a different account.".into());
     }
     doc.uid = Some(uid);
-    write(ctx, doc, gid.unwrap_or_else(|| "0".into()), data, false, Some(path))
+    write(ctx, doc, gid.unwrap_or_else(|| "0".into()), data, Write { created: Some(path), ..Write::default() })
 }
 
 pub(super) fn write_range(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     validate_target(args.first())?;
-    let (doc, gid) = sheet_of(args.first())?;
-    let data = prepare(ctx, text_arg(args.get(1), "first cell")?, args.get(2))?;
+    let (doc, from_url) = sheet_of(args.first())?;
+    let (named, first) = read::split(text_arg(args.get(1), "first cell")?);
+    // A range is named by its first cell: the rows say how far it goes.
+    let data = prepare(ctx, first.split(':').next().unwrap_or(first), args.get(2))?;
     let overwrite = args.get(3).and_then(Value::as_bool) == Some(true);
     if let Err(why) = ctx.change() {
         ctx.diagnostic(json!({"phase":"sheets.permission","ok":false,
             "failure":if ctx.held {"approval_pending"} else {"read_only"}}));
         return Err(why);
     }
-    let gid = gid.unwrap_or_else(|| "0".into());
+    let named = named.or_else(|| args.first().filter(|target| target.is_object()).and_then(|target| sheet_named(Some(target))));
+    // With no sheet named anywhere it is the first one there is, whose id is mostly 0 and not always.
+    let gid = gid_of(ctx, &doc, named, from_url)?;
     let _ = ctx.native(crate::browse::SkillRequest::Research(crate::browse::ResearchWrite::Started));
-    write(ctx, doc, gid, data, overwrite, None)
+    write(ctx, doc, gid, data, Write { overwrite, ..Write::default() })
 }
 
-fn write(
-    ctx: &mut Ctx<'_>,
-    doc: Doc,
-    gid: String,
-    data: Table,
-    overwrite: bool,
-    created: Option<String>,
-) -> Result<Value, String> {
+/// How a table is written: over what stands there; into the file whose address made it; and what was just read of the sheet, which
+/// saves the look before the write.
+#[derive(Default)]
+pub(super) struct Write {
+    pub(super) overwrite: bool,
+    pub(super) created: Option<String>,
+    pub(super) seen: Option<Vec<Vec<String>>>,
+}
+
+pub(super) fn write(ctx: &mut Ctx<'_>, doc: Doc, gid: String, data: Table, how: Write) -> Result<Value, String> {
+    let Write { overwrite, created, seen } = how;
     let first = data.cell(0, 0);
     let url = format!("{}#gid={gid}&range={first}", address(KIND, &doc, "edit"));
     let path = created.unwrap_or_else(|| url[ORIGIN.len()..].to_owned());
@@ -183,20 +201,34 @@ fn write(
         if csv.trim_start().starts_with('<') && csv.to_ascii_lowercase().contains("<html") {
             return Err("Expected a CSV export.".to_owned());
         }
-        let comparison = data.compare(&read::csv(&csv));
+        let read = read::csv(&csv);
+        let comparison = data.compare(&read);
         ctx.diagnostic(json!({"phase":"sheets.compare","attempt":attempt,
             "firstMismatch":comparison.0,"firstConflict":comparison.1}));
-        Ok(comparison)
+        Ok((comparison.0, comparison.1, data.other_forms(&read)))
     };
-    let mut initial = verify(ctx, 0);
+    let verified = |ctx: &mut Ctx<'_>, changed: bool, forms: Map<String, Value>| {
+        let mut told = data.verified(ctx, &url, changed, "session");
+        if !forms.is_empty() {
+            told["shownAs"] = json!(forms);
+        }
+        told
+    };
+    let mut initial = match &seen {
+        Some(seen) => {
+            let (differs, occupied) = data.compare(seen);
+            Ok((differs, occupied, data.other_forms(seen)))
+        }
+        None => verify(ctx, 0),
+    };
     if let Err(error) = &initial && crate::conduct::diagnostics::reason(error) == "rate_limited" {
         ctx.diagnostic(json!({"phase":"sheets.csv.retry","failure":"rate_limited","delayMs":1000}));
         thread::sleep(Duration::from_secs(1));
         initial = verify(ctx, 1);
     }
-    let (different, conflict) = initial.map_err(|err| format!("{url} could not be checked before writing. {err}"))?;
+    let (different, conflict, forms) = initial.map_err(|err| format!("{url} could not be checked before writing. {err}"))?;
     if different.is_none() {
-        return Ok(data.verified(ctx, &url, false, "session"));
+        return Ok(verified(ctx, false, forms));
     }
     if let Some(cell) = conflict
         && !overwrite
@@ -209,7 +241,8 @@ fn write(
         ORIGIN,
         &path,
         EDITOR,
-        json!({"id":doc.id,"gid":gid,"first":first,"rows":data.rows,"singleDispatch":true,"editorTiming":true}),
+        json!({"id":doc.id,"gid":gid,"first":first,"rows":data.rows.iter().map(|row| row.iter().map(|cell| pasted(cell)).collect()).collect::<Vec<Vec<String>>>(),
+            "singleDispatch":true,"editorTiming":true}),
     );
     if let Err(why) = &result
         && why.contains("No paste sent")
@@ -226,8 +259,8 @@ fn write(
     for i in 1..=6 {
         thread::sleep(Duration::from_millis(100 << (i - 1)));
         match verify(ctx, i) {
-            Ok((None, _)) => return Ok(data.verified(ctx, &url, true, "session")),
-            Ok((Some(cell), _)) => last = format!("value differs at {cell}"),
+            Ok((None, _, forms)) => return Ok(verified(ctx, true, forms)),
+            Ok((Some(cell), ..)) => last = format!("value differs at {cell}"),
             Err(why) => last = why,
         }
     }
@@ -246,7 +279,7 @@ fn prepare(ctx: &mut Ctx<'_>, start: &str, rows: Option<&Value>) -> Result<Table
 }
 
 // Never silently turn a malformed account or sheet selector into the default.
-fn validate_target(target: Option<&Value>) -> Result<(), String> {
+pub(super) fn validate_target(target: Option<&Value>) -> Result<(), String> {
     let invalid = "Invalid Google Sheets destination. Check the account and sheet id.";
     let valid = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()) && s.parse::<u64>().is_ok();
     if let Some(Value::String(s)) = target

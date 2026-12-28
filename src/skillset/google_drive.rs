@@ -19,7 +19,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use super::ctx::{brief, parse_json};
 use super::google_docs::refused;
 use super::google_service::{Ask, Service};
-use super::text::{encode, number_arg, text_arg};
+use super::text::{encode, js_text, number_arg, text_arg};
 use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
@@ -212,41 +212,12 @@ fn list(ctx: &mut Ctx<'_>, uid: u64, view: &str, what: &str) -> Result<Value, St
 /// The files of the list a Drive page holds; none when the page holds no list.
 pub(super) fn files_of(page: &str, uid: u64) -> Option<Vec<Value>> {
     let start = page.find(MARK)? + MARK.len();
-    let data: Value = serde_json::from_str(&js_text(&page[start..])?).ok()?;
+    let data: Value = serde_json::from_str(&js_text(&page[start..], '\'')?).ok()?;
     match data.get(0)? {
         Value::Null => Some(Vec::new()),
         Value::Array(rows) => Some(rows.iter().filter_map(|row| file(row, uid)).collect()),
         _ => None,
     }
-}
-
-/// A JavaScript text in single quotes, from just after its opening quote: its escapes (`\x5b`, `é`, `\/`, `\'`)
-/// read, up to its closing quote.
-fn js_text(rest: &str) -> Option<String> {
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => return Some(out),
-            '\\' => {
-                let escaped = chars.next()?;
-                match escaped {
-                    'x' | 'u' => {
-                        let digits: String = chars.by_ref().take(if escaped == 'x' { 2 } else { 4 }).collect();
-                        out.push(char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?);
-                    }
-                    'n' => out.push('\n'),
-                    't' => out.push('\t'),
-                    'r' => out.push('\r'),
-                    'b' => out.push('\u{8}'),
-                    'f' => out.push('\u{c}'),
-                    other => out.push(other),
-                }
-            }
-            other => out.push(other),
-        }
-    }
-    None
 }
 
 /// One row of the list: `[id, [folders], name, mimeType, …, made (ms), changed (ms), …]`.

@@ -1,16 +1,15 @@
-//! What Sheets' own pages of a spreadsheet hold: the sheets of its plain view (`htmlview`: the title, and a button for each
-//! sheet named by its id), a sheet's values as CSV, and A1 addresses.
+//! What Sheets' own pages of a spreadsheet hold: the sheets of its plain view (`htmlview`: the title, and each sheet by its name
+//! and its id), a sheet's values as CSV, and A1 addresses.
 
 use serde_json::{Value, json};
 
-use crate::skillset::text::{decode_entities, html_text};
+use crate::skillset::text::{decode_entities, html_text, js_text};
 
-/// One sheet as the plain view lists it.
+/// One sheet as the plain view lists it; its size, the rows and columns that hold something, when that is known.
 pub(super) struct Listed {
     pub(super) name: String,
     pub(super) gid: String,
-    pub(super) rows: usize,
-    pub(super) cols: usize,
+    pub(super) size: Option<(usize, usize)>,
 }
 
 pub(super) struct Info {
@@ -20,19 +19,36 @@ pub(super) struct Info {
 
 impl Info {
     pub(super) fn json(&self) -> Value {
-        let sheets: Vec<Value> = self.sheets.iter().map(|sheet| json!({"name": sheet.name, "gid": sheet.gid, "gridId": sheet.gid, "size": {"rows": sheet.rows, "cols": sheet.cols}})).collect();
+        let sheets: Vec<Value> = self.sheets.iter().map(|sheet| json!({"name": sheet.name, "gid": sheet.gid, "gridId": sheet.gid, "size": sheet.size.map(|(rows, cols)| json!({"rows": rows, "cols": cols}))})).collect();
         json!({"docTitle": self.title, "sheets": sheets})
+    }
+
+    /// The sheet a script names, by its id or its name; an error that names the sheets there are.
+    pub(super) fn sheet(&self, wanted: &str) -> Result<&Listed, String> {
+        let same = |sheet: &&Listed| sheet.name.trim().to_lowercase() == wanted.trim().to_lowercase();
+        let found = self.sheets.iter().find(|sheet| sheet.gid == wanted || sheet.name == wanted).or_else(|| self.sheets.iter().find(same));
+        found.ok_or_else(|| format!("there is no sheet {wanted:?} in this spreadsheet. Its sheets are: {}", self.sheets.iter().map(|sheet| format!("{:?}", sheet.name)).collect::<Vec<_>>().join(", ")))
     }
 }
 
-/// The title and the sheets of the plain view: `<li id="sheet-button-<gid>"><a …>Name</a>`, and each sheet's table in
-/// `<div id="<gid>" …>` (its rows and its columns' headers).
+/// The title and the sheets of the plain view. It sets them in a script (`items.push({name: "Q1", pageUrl: …, gid: "0", …})`) and
+/// each sheet's table on a page of its own; as late as 2026-12-17 it was `<li id="sheet-button-<gid>"><a …>Name</a>`, with the tables
+/// in `<div id="<gid>" …>` beside them.
 pub(super) fn info(html: &str) -> Info {
     let title = between(html, "<title>", "</title>").map(|title| decode_entities(title.trim())).unwrap_or_default();
     // The app's name at its end is in the person's language, but for "Google".
     let title = title.rsplit_once("- Google ").map_or(title.as_str(), |(title, _)| title.trim()).to_string();
-    let mut sheets = Vec::new();
+    let mut sheets: Vec<Listed> = Vec::new();
     let mut rest = html;
+    const ITEM: &str = "items.push({name: \"";
+    while let Some(at) = rest.find(ITEM) {
+        rest = &rest[at + ITEM.len()..];
+        let gid = between(rest, "gid: \"", "\"").filter(|gid| !gid.is_empty() && gid.chars().all(|c| c.is_ascii_digit()));
+        if let (Some(name), Some(gid)) = (js_text(rest, '"'), gid) {
+            sheets.push(Listed { name, gid: gid.to_string(), size: None });
+        }
+    }
+    let mut rest = if sheets.is_empty() { html } else { "" };
     while let Some(at) = rest.find("id=\"sheet-button-") {
         rest = &rest[at + "id=\"sheet-button-".len()..];
         let gid: String = rest.chars().take_while(char::is_ascii_digit).collect();
@@ -40,21 +56,21 @@ pub(super) fn info(html: &str) -> Info {
         let opened = rest.find('>').map_or(0, |at| at + 1);
         let name = rest.find("</li>").filter(|end| *end >= opened).map(|end| html_text(&rest[opened..end])).unwrap_or_default();
         if !gid.is_empty() && !sheets.iter().any(|sheet: &Listed| sheet.gid == gid) {
-            let (rows, cols) = size(html, &gid);
-            sheets.push(Listed { name, gid, rows, cols });
+            let size = size(html, &gid);
+            sheets.push(Listed { name, gid, size });
         }
     }
     if sheets.is_empty() {
-        let (rows, cols) = size(html, "0");
-        sheets.push(Listed { name: String::new(), gid: "0".into(), rows, cols });
+        sheets.push(Listed { name: String::new(), gid: "0".into(), size: size(html, "0") });
     }
     Info { title, sheets }
 }
 
-/// The rows and columns the plain view draws for sheet `gid`: its row headers (`<th id="<gid>R…`) and column headers
-/// (`<th id="<gid>C…`).
-fn size(html: &str, gid: &str) -> (usize, usize) {
-    (html.matches(&format!("id=\"{gid}R")).count(), html.matches(&format!("id=\"{gid}C")).count())
+/// The rows and columns the plain view draws for sheet `gid`, up to the last that hold something: its row headers (`<th
+/// id="<gid>R…`) and column headers (`<th id="<gid>C…`). None when no table of the sheet's is there.
+pub(super) fn size(html: &str, gid: &str) -> Option<(usize, usize)> {
+    let drawn = |mark: char| html.matches(&format!("id=\"{gid}{mark}")).count();
+    Some((drawn('R'), drawn('C'))).filter(|size| *size != (0, 0))
 }
 
 fn between<'h>(html: &'h str, start: &str, end: &str) -> Option<&'h str> {
@@ -93,6 +109,18 @@ pub(super) fn csv(text: &str) -> Vec<Vec<String>> {
         rows.push(row);
     }
     rows
+}
+
+/// A cell with the sheet before it, as Sheets writes one (`'Q1 costs'!B2`): the sheet's name, if one is named, and the cell.
+pub(super) fn split(cell: &str) -> (Option<String>, &str) {
+    match cell.trim().rsplit_once('!') {
+        Some((sheet, cell)) => {
+            let sheet = sheet.trim();
+            let bare = sheet.strip_prefix('\'').and_then(|sheet| sheet.strip_suffix('\'')).map(|sheet| sheet.replace("''", "'"));
+            (Some(bare.unwrap_or_else(|| sheet.to_string())), cell)
+        }
+        None => (None, cell),
+    }
 }
 
 /// The letters of a column, 0 for A.
@@ -135,12 +163,21 @@ pub(super) fn sheet_data(name: &str, gid: &str, rows: &[Vec<String>]) -> Value {
     json!({"name": name, "gid": gid, "gridId": gid, "size": {"rows": rows.len(), "cols": cols}, "cells": cells})
 }
 
+/// A plain number, as a script writes one (`-12.5`), and its decimals. A code with zeros in front is none.
+pub(super) fn typed_number(text: &str) -> Option<(f64, i32)> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
+    let all = |digits: &str| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit());
+    let plain = all(whole) && all(part) && (whole == "0" || !whole.starts_with('0'));
+    let decimals = i32::try_from(if digits.contains('.') { part.len() } else { 0 }).ok()?;
+    plain.then(|| text.parse().ok()).flatten().map(|number| (number, decimals))
+}
+
 /// A value as the sheet shows it, a plain number or a truth value read as one.
 fn typed(text: &str) -> (Value, &'static str) {
     let plain = text.trim();
-    let number = !plain.is_empty() && plain.trim_start_matches('-').chars().all(|c| c.is_ascii_digit() || c == '.') && plain.chars().filter(|c| *c == '.').count() <= 1 && plain.chars().any(|c| c.is_ascii_digit());
-    if number && let Ok(n) = plain.parse::<f64>() {
-        return (json!(n), "number");
+    if let Some((number, _)) = typed_number(plain) {
+        return (json!(number), "number");
     }
     match plain {
         "TRUE" => (json!(true), "boolean"),

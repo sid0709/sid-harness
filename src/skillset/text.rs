@@ -47,6 +47,35 @@ pub fn closing(text: &str) -> Option<usize> {
     None
 }
 
+/// A JavaScript text in quotes of the kind `quote`, from just after the opening one: its escapes (`\x5b`, `\/`, `\'`) read, up to the
+/// closing one.
+pub fn js_text(rest: &str, quote: char) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c == quote => return Some(out),
+            '\\' => {
+                let escaped = chars.next()?;
+                match escaped {
+                    'x' | 'u' => {
+                        let digits: String = chars.by_ref().take(if escaped == 'x' { 2 } else { 4 }).collect();
+                        out.push(char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?);
+                    }
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => out.push('\r'),
+                    'b' => out.push('\u{8}'),
+                    'f' => out.push('\u{c}'),
+                    other => out.push(other),
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    None
+}
+
 /// HTML's character references as the characters they stand for: the named ones a page's text uses, and every number.
 pub fn decode_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -212,6 +241,13 @@ mod tests {
     fn html_is_read_as_its_text() {
         assert_eq!(decode_entities("Tom &amp; Jerry &lt;3 &#39;x&#x27; &unknown; &"), "Tom & Jerry <3 'x' &unknown; &");
         assert_eq!(html_text("<p>Hello <b>you</b></p><p>Second&nbsp;line<br>third</p>"), "Hello you\nSecond line\nthird");
+    }
+
+    #[test]
+    fn a_text_of_a_script_is_read_with_its_escapes_to_its_closing_quote() {
+        assert_eq!(js_text(r#"Q1 \x26 \x22Q2\x22 \u00e9t\u00e9", gid: "0""#, '"').as_deref(), Some("Q1 & \"Q2\" été"));
+        assert_eq!(js_text(r"it\'s'", '\'').as_deref(), Some("it's"));
+        assert!(js_text("no end", '"').is_none());
     }
 
     #[test]

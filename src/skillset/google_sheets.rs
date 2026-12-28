@@ -1,8 +1,12 @@
 //! google-sheets (`googleSheets`): a Google Sheet read with the person's own login and no tab: the names and ids of its sheets
 //! from Sheets' own plain view of it (`htmlview`), and a sheet's values, as the sheet shows them, from Sheets' export of it as
-//! CSV, for the account the address names (`/u/N/`). Writes use a background editor and are checked against a fresh export.
+//! CSV, for the account the address names (`/u/N/`). Writes use a background editor and are checked against a fresh export; so are
+//! the sheets it adds and names (`google_sheets/tabs.rs`). A sheet is named by its id or its name wherever a call takes one.
 
+mod append;
+mod cells;
 mod read;
+mod tabs;
 mod write;
 
 use serde_json::{Value, json};
@@ -17,10 +21,13 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://docs.google.com", "https://accounts.google.com"],
     pages: &["docs.google.com/spreadsheets"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise",
-    changes: Some("create spreadsheets and write cell values"),
+    changes: Some("make spreadsheets, write into their cells, and add and name their sheets"),
     functions: &[
         Function { name: "create", run: write::create },
         Function { name: "writeRange", run: write::write_range },
+        Function { name: "append", run: append::append },
+        Function { name: "addSheet", run: tabs::add },
+        Function { name: "renameSheet", run: tabs::rename },
         Function { name: "parseUrl", run: parse_url },
         Function { name: "getSpreadsheetInfo", run: get_info },
         Function { name: "readSheet", run: read_sheet },
@@ -43,6 +50,8 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
 const KIND: &str = "spreadsheets";
 /// The most sheets read at once.
 const MAX_SHEETS: usize = 40;
+/// Sheets' plain page of one sheet, its id behind it.
+const PLAIN: &str = "htmlview/sheet?headers=true&gid=";
 
 fn sheet_of(target: Option<&Value>) -> Result<(Doc, Option<String>), String> {
     let doc = doc_of(target, KIND)?;
@@ -52,6 +61,28 @@ fn sheet_of(target: Option<&Value>) -> Result<(Doc, Option<String>), String> {
         _ => None,
     };
     Ok((doc, gid.filter(|gid| gid.chars().all(|c| c.is_ascii_digit()))))
+}
+
+/// The sheet a script names beside the spreadsheet: its id or its name, as text or as a number, or `{sheet}` or `{gid}`.
+fn sheet_named(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(name) => Some(name.trim().to_string()).filter(|name| !name.is_empty()),
+        Value::Number(gid) => gid.as_u64().map(|gid| gid.to_string()),
+        Value::Object(fields) => sheet_named(fields.get("sheet").or_else(|| fields.get("sheetName"))),
+        _ => None,
+    }
+}
+
+/// The id of the sheet a call is about: the one it names, looked up among the spreadsheet's when that is a name, else the address's,
+/// else the first there is.
+fn gid_of(ctx: &mut Ctx<'_>, doc: &Doc, named: Option<String>, from_url: Option<String>) -> Result<String, String> {
+    match named {
+        Some(named) => Ok(info(ctx, doc)?.sheet(&named)?.gid.clone()),
+        None => match from_url {
+            Some(gid) => Ok(gid),
+            None => Ok(info(ctx, doc)?.sheets.first().map_or_else(|| "0".to_string(), |sheet| sheet.gid.clone())),
+        },
+    }
 }
 
 fn account(doc: &Doc) -> String {
@@ -96,20 +127,32 @@ fn parse_url(_ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     Ok(json!({"spreadsheetId": doc.id, "uid": doc.uid, "gid": gid}))
 }
 
-/// `googleSheets.getSpreadsheetInfo(url)`: `{docTitle, sheets: [{name, gid, gridId, size: {rows, cols}}]}`.
+/// `googleSheets.getSpreadsheetInfo(url)`: `{docTitle, sheets: [{name, gid, gridId, size: {rows, cols}}]}`, the size being that of
+/// what a sheet holds.
 fn get_info(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let (doc, _) = sheet_of(args.first())?;
-    Ok(info(ctx, &doc)?.json())
+    let mut info = info(ctx, &doc)?;
+    let unknown: Vec<usize> = (0..info.sheets.len()).filter(|at| info.sheets[*at].size.is_none()).take(MAX_SHEETS).collect();
+    let pages: Vec<String> = unknown.iter().map(|at| address(KIND, &doc, &format!("{PLAIN}{}", info.sheets[*at].gid))).collect();
+    // The names are what is asked for most; a size that does not come is left out, and one of a page cut short would be too small.
+    for (at, page) in unknown.into_iter().zip(ctx.get_all(&pages).unwrap_or_default()) {
+        if let Ok(page) = page && page.ok() && !page.cut {
+            info.sheets[at].size = read::size(&page.text, &info.sheets[at].gid);
+        }
+    }
+    Ok(info.json())
 }
 
-/// `googleSheets.readSheet(url, gid?)`: the cells of a sheet (the one the address or `gid` names, else the first) that hold
+/// `googleSheets.readSheet(url, sheet?)`: the cells of a sheet (the one `sheet` or the address names, else the first) that hold
 /// something, each with its A1 address and its value as the sheet shows it.
 fn read_sheet(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let (doc, from_url) = sheet_of(args.first())?;
-    let given = args.get(1).and_then(|gid| gid.as_str().map(str::to_string).or_else(|| gid.as_u64().map(|n| n.to_string())));
     let listed = info(ctx, &doc)?;
-    let gid = given.or(from_url).or_else(|| listed.sheets.first().map(|sheet| sheet.gid.clone())).unwrap_or_else(|| "0".to_string());
-    let name = listed.sheets.iter().find(|sheet| sheet.gid == gid).map(|sheet| sheet.name.clone()).unwrap_or_default();
+    let found = match sheet_named(args.get(1)).or_else(|| args.first().filter(|target| target.is_object()).and_then(|target| sheet_named(Some(target)))) {
+        Some(named) => Some(listed.sheet(&named)?),
+        None => from_url.as_ref().map_or_else(|| listed.sheets.first(), |gid| listed.sheets.iter().find(|sheet| sheet.gid == *gid)),
+    };
+    let (gid, name) = found.map_or_else(|| (from_url.unwrap_or_else(|| "0".into()), String::new()), |sheet| (sheet.gid.clone(), sheet.name.clone()));
     let mut data = sheet(ctx, &doc, &gid, &name)?;
     data["docTitle"] = json!(listed.title);
     Ok(data)
@@ -126,11 +169,13 @@ fn read_all(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     Ok(Value::Array(all))
 }
 
-/// `googleSheets.readCell(url, "B3")`: the cell's value as the sheet shows it; empty for a blank cell.
+/// `googleSheets.readCell(url, "B3")`, or `"Costs!B3"`: the cell's value as the sheet shows it; empty for a blank cell.
 fn read_cell(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let (doc, gid) = sheet_of(args.first())?;
-    let (row, col) = read::a1(text_arg(args.get(1), "the cell (A1)")?)?;
-    let rows = read::csv(&fetch(ctx, &doc, &format!("export?format=csv&gid={}", gid.unwrap_or_else(|| "0".into())))?);
+    let (doc, from_url) = sheet_of(args.first())?;
+    let (named, cell) = read::split(text_arg(args.get(1), "the cell (A1)")?);
+    let (row, col) = read::a1(cell)?;
+    let gid = gid_of(ctx, &doc, named, from_url)?;
+    let rows = read::csv(&fetch(ctx, &doc, &format!("export?format=csv&gid={gid}"))?);
     Ok(json!(rows.get(row).and_then(|cells| cells.get(col)).cloned().unwrap_or_default()))
 }
 
@@ -155,13 +200,13 @@ pub(super) fn record_editor(ctx:&mut Ctx<'_>, response:&Result<Value,String>, ms
         }
         event["polls"]=json!(stats["polls"].as_u64());
         event["editorMs"]=json!(stats["elapsedMs"].as_u64());
-        for key in ["frameWaitMs","worldMs","contextRestarts","frameProbes","frames","firstFrameMs","maxFrameGapMs","width","height"] {
+        for key in ["frameWaitMs","worldMs","contextRestarts","frameProbes","frames","firstFrameMs","maxFrameGapMs","width","height","refusals","takenMs"] {
             if let Some(n)=stats[key].as_u64() { event[key]=json!(n); }
         }
         if let Some(target @ ("iframe"|"grid"|"none"))=stats["target"].as_str(){event["target"]=json!(target);}
         if let Some(reason @ ("signed_out"|"origin"|"created"|"id_mismatch"|"document_missing"|
             "gid_mismatch"|"loading"|"name_box_missing"|"selection_mismatch"|"editor_missing"|
-            "selection_changed"|"dispatched"|"dispatch_error"))=stats["reason"].as_str(){
+            "selection_changed"|"dispatched"|"dispatch_error"|"refused"))=stats["reason"].as_str(){
             event["reason"]=json!(reason);
         }
     } else if let Err(error)=response {
