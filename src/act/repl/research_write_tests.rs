@@ -18,6 +18,7 @@ impl SessionPort for Sheets {
         match call {
             SkillRequest::Research(r) => self.write = Some(r.clone()),
             SkillRequest::Diagnostic(d) => self.events.push(d.clone()),
+            _ => {}
         }
         Ok(Value::Null)
     }

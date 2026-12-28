@@ -1,10 +1,11 @@
 //! A site made of answers, for the skills' tests: the requests a skill sends with no page are answered by the first rule
 //! whose method and address start match, and a function in a page by the first rule for its origin. What went out is kept.
 
-use serde_json::Value;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
 
 use super::{Ctx, SiteSkill};
-use crate::browse::SitePage;
+use crate::browse::{SitePage, SkillRequest};
 use crate::repl::{FetchCall, FetchReply, SessionPort};
 
 type PageAnswer = Box<dyn FnMut(&SitePage) -> Result<Value, String> + Send>;
@@ -16,6 +17,9 @@ pub(crate) struct FakeSite {
     pages: Vec<(String, PageAnswer)>,
     sent: Vec<FetchCall>,
     pages_run: Vec<SitePage>,
+    /// The files of the chat, with their kinds, and those a skill had kept among them.
+    files: Vec<(String, String, Vec<u8>)>,
+    kept: Vec<(String, Vec<u8>)>,
 }
 
 impl FakeSite {
@@ -49,6 +53,16 @@ impl FakeSite {
         self
     }
 
+    /// A file of the chat.
+    pub(crate) fn file(mut self, name: &str, media: &str, bytes: &[u8]) -> Self {
+        self.files.push((name.to_string(), media.to_string(), bytes.to_vec()));
+        self
+    }
+
+    pub(crate) fn kept(&self) -> &[(String, Vec<u8>)] {
+        &self.kept
+    }
+
     pub(crate) fn sent(&self) -> &[FetchCall] {
         &self.sent
     }
@@ -77,6 +91,23 @@ impl SessionPort for FakeSite {
             }
         }
         Err(format!("the test site has no page of {}", call.origin))
+    }
+
+    fn native(&mut self, call: &SkillRequest) -> Result<Value, String> {
+        match call {
+            SkillRequest::File { name, most } => {
+                let (name, media, bytes) = self.files.iter().find(|(known, ..)| known == name).ok_or_else(|| format!("There is no one file {name:?} in this chat."))?;
+                if bytes.len() as u64 > *most {
+                    return Err(format!("{name} is too large for this"));
+                }
+                Ok(json!({"name": name, "media": media, "bytes": bytes.len(), "data": STANDARD.encode(bytes)}))
+            }
+            SkillRequest::Keep { name, bytes, .. } => {
+                self.kept.push((name.clone(), bytes.clone()));
+                Ok(json!({"name": name, "line": name}))
+            }
+            _ => Ok(Value::Null),
+        }
     }
 }
 

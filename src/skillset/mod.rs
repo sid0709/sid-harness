@@ -14,6 +14,7 @@
 pub mod app;
 pub(crate) mod bind;
 mod ctx;
+mod files;
 mod scan;
 pub mod sign_in;
 pub(crate) mod text;

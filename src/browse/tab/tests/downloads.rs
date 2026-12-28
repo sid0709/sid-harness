@@ -183,3 +183,24 @@ fn one_that_is_long_in_coming_goes_on_beside_the_run_and_one_that_never_begins_i
 
 /// The time a file asked for is given to be whole, in the tests.
 const WAITED: Duration = Duration::from_millis(600);
+
+/// A skill hands its site a file of the chat, by the name the run knows it by, and keeps what the site gave among them.
+#[test]
+fn a_skill_is_lent_a_file_of_the_chat_and_keeps_what_its_site_gave() {
+    use crate::{browse::SkillRequest, repl::SessionPort};
+    let folder = Folder::new("lent");
+    let (tab, files, _) = with_downloads(&folder, vec![], vec![]);
+    files.write("sheets/prices.csv", b"item,price\n", Origin::Made, "").unwrap();
+    let mut port = super::super::session::Signed(&tab);
+    let ask = |name: &str, most: u64| SkillRequest::File { name: name.into(), most };
+    let lent = port.native(&ask("chat-file:sheets/prices.csv", 100)).unwrap();
+    assert_eq!((lent["name"].as_str(), lent["media"].as_str(), lent["bytes"].as_u64(), lent["data"].as_str()), (Some("prices.csv"), Some("text/csv"), Some(11), Some("aXRlbSxwcmljZQo=")));
+    assert!(!lent.to_string().contains("sid-downloads"), "where it is on the disk is not said");
+    let gone = port.native(&ask("guests.csv", 100)).unwrap_err();
+    assert!(gone.contains("The files: sheets/prices.csv"), "{gone}");
+    assert!(port.native(&ask("prices.csv", 5)).unwrap_err().contains("too large"));
+    let kept = port.native(&SkillRequest::Keep { name: "answer.txt".into(), bytes: b"yes".to_vec(), note: "from a mail".into() }).unwrap();
+    assert_eq!(kept["name"], "answer.txt");
+    let kept = files.find("answer.txt").unwrap();
+    assert_eq!((kept.origin, kept.note.as_str()), (Origin::Saved, "from a mail"));
+}

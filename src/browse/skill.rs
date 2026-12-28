@@ -21,4 +21,9 @@ pub enum ResearchWrite {
 pub enum SkillRequest {
     Diagnostic(Value),
     Research(ResearchWrite),
+    /// A file of the chat for the skill to hand to its site, when it has no more than `most` bytes: `{name, media, bytes, data}`, with
+    /// what is in it in base64. Where it is on the disk is not said.
+    File { name: String, most: u64 },
+    /// What a site gave, to be kept among the files of the chat: `{name, line}`, with the name it got.
+    Keep { name: String, bytes: Vec<u8>, note: String },
 }
