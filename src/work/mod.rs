@@ -7,6 +7,7 @@
 pub mod code;
 mod convert;
 mod copy;
+pub(crate) mod deck;
 mod docx;
 mod given;
 mod kind;

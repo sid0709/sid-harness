@@ -295,7 +295,10 @@ fn list(lines: &[&str], at: usize, out: &mut Written) -> usize {
 }
 
 /// What can stand within a line.
-enum Token<'a> {
+#[derive(Clone, Copy)]
+pub(crate) enum Token<'a> {
+    /// The words between the marks (`tokens`).
+    Plain(&'a str),
     Code(&'a str),
     Strong(&'a str),
     Em(&'a str),
@@ -306,6 +309,27 @@ enum Token<'a> {
     /// A link's words alone.
     Words(&'a str),
     Address(&'a str),
+}
+
+/// A line in its pieces, for whoever writes it in a way of their own. `depth`: how many marks it already stands within.
+pub(crate) fn tokens(text: &str, depth: usize) -> Vec<Token<'_>> {
+    let (mut out, mut run, mut at) = (Vec::new(), 0, 0);
+    while at < text.len() {
+        let Some((token, used)) = token(text, at, depth) else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        if run < at {
+            out.push(Token::Plain(&text[run..at]));
+        }
+        out.push(token);
+        at += used;
+        run = at;
+    }
+    if run < text.len() {
+        out.push(Token::Plain(&text[run..]));
+    }
+    out
 }
 
 /// A line's HTML, and its words as the editor shows them.
@@ -324,6 +348,10 @@ fn write_inline(text: &str, html: &mut String, plain: &mut String, depth: usize)
             html.push_str(&escape(&text[run..at]));
             plain.push_str(&text[run..at]);
             match token {
+                Token::Plain(words) => {
+                    html.push_str(&escape(words));
+                    plain.push_str(words);
+                }
                 Token::Code(code) => {
                     html.push_str(&format!("<code>{}</code>", escape(code)));
                     plain.push_str(code);
