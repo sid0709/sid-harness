@@ -2,8 +2,9 @@
 name: google-search
 description: For Google's own results or news with its filters (past week, a country, one site), when the search action is not enough.
 keywords: google search, serp, search operators, news search, site:, exact phrase
+called: search google, google for, google news, on google
 ---
-The search action answers most questions in seconds. Use `googleSearch.search` in an eval (no origin needed) for what it cannot give: Google's filters, its news, an exact phrase, the list of results itself. No tab opens.
+When the person asks for a search of Google, for news, or for results of a time, a country, a site or an exact phrase: `googleSearch.search` in an eval (no origin needed), then read_pages for the pages that hold the answer. No tab opens. The search action and a click on a result open pages in the tab: they are for when the person wants to see them, or a page has to be worked with.
 
 ```js
 return await googleSearch.search("red panda census", { past: "month", site: "zoo.org" });
