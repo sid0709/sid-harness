@@ -55,12 +55,21 @@ fn mailbox(uid: u64) -> String {
     format!("/mail/u/{uid}/")
 }
 
+/// The words a call searches for and its options, given as `(uid, "words", {…})` or as `(uid, {query: "words", …})`: a script writes
+/// one as readily as the other.
+fn asked(args: &[Value]) -> (Option<&Value>, &Value) {
+    match args.get(1) {
+        Some(opts @ Value::Object(_)) => (opts.get("query"), opts),
+        words => (words, args.get(2).unwrap_or(&Value::Null)),
+    }
+}
+
 /// `gmail.search(uid, query, {offset})`: the threads Gmail finds, as its list shows them.
 fn search(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let uid = uid(args)?;
-    let query = text_arg(args.get(1), "the query")?;
-    let offset = number_arg(args.get(2).and_then(|opts| opts.get("offset")), "offset", 0)?;
-    list(ctx, uid, query, offset)
+    let (query, opts) = asked(args);
+    let offset = number_arg(opts.get("offset"), "offset", 0)?;
+    list(ctx, uid, text_arg(query, "the query")?, offset)
 }
 
 /// `gmail.getInbox(uid, offset)`: `search(uid, "in:inbox", {offset})`.

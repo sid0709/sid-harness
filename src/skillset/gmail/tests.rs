@@ -29,6 +29,9 @@ fn a_search_runs_in_the_accounts_gmail_page_and_says_where_the_next_page_starts(
     assert_eq!(ran.argument, json!({"op": "search", "uid": 1, "query": "from:ana subject:\"plan\"", "offset": 50, "pageSize": 50}));
     assert!(ran.function.starts_with("// Gmail's own page"), "the page script is the skill's own");
     assert!(site.sent().is_empty(), "no request goes out with no page");
+    // The words among the options, as `read` takes them.
+    call(&SKILL, "search", &[json!(1), json!({"query": "from:ana subject:\"plan\"", "offset": 50})], &mut site).unwrap();
+    assert_eq!(site.pages_run()[1].argument, site.pages_run()[0].argument);
 }
 
 #[test]

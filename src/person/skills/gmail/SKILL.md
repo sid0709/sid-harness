@@ -11,7 +11,7 @@ return await gmail.read(0, { query: "in:inbox", count: 10 });
 
 - The first argument is the account, the N of /u/N/: 0 unless the person names another. Only then list them first with `await googleAccounts.print()`; a thread's id differs between accounts.
 - query: Gmail's own words, as from:ana@example.com, to:, subject:"plan", label:, in:sent, is:unread, has:attachment, after:2026/12/01, before:, older_than:7d, "an exact phrase".
-- Gmail lists a search with words in it by relevance, not by time. For the latest ones say so in the query (newer_than:14d), and sort what gmail.search gives by timestamp before you choose.
+- A place or a state (in:inbox, is:unread, from:, after:) lists the newest first. A search with words in it comes by relevance: for the latest ones say so in the query (newer_than:14d), and sort what gmail.search gives by timestamp before you choose.
 - count: how many threads (10). each: how many characters of each message (1200); one that is longer says so. last: how many of a thread's newest messages (3).
 - One whole thread, or several you chose: `gmail.read(0, { ids: ["thread-f:123"], each: 20000, last: 50 })`.
 - The result is plain text, a thread's newest message first. The line under "-- message" says who sent that message and when: take the sender and the time from there, not from the subject. When it says READ all, write the answer in your next reply and end there: no second script, no notes first. In "source", quote whole lines of the result exactly as they stand, with "node" null.

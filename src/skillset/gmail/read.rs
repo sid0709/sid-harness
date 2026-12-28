@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{ORIGIN, list, mailbox, thread_id, uid};
+use super::{ORIGIN, asked, list, mailbox, thread_id, uid};
 use crate::skillset::text::{encode, number_arg};
 use crate::skillset::{Ctx, google_accounts};
 use crate::work::words_of_html;
@@ -17,10 +17,10 @@ const LONG_ADDRESS: usize = 60;
 /// `gmail.read(uid, {query, count, ids, each, last})`: the newest `last` messages of each thread, `each` characters of every one.
 pub(super) fn read(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let uid = uid(args)?;
-    let opts = args.get(1).cloned().unwrap_or(Value::Null);
+    let (query, opts) = asked(args);
     let number = |name: &str, usual: u64| number_arg(opts.get(name), name, usual).map(|n| n as usize);
     let (count, each, last) = (number("count", 10)?, number("each", 1200)?, number("last", 3)?);
-    let query = opts.get("query").and_then(Value::as_str).map(str::trim).filter(|query| !query.is_empty()).unwrap_or("in:inbox");
+    let query = query.and_then(Value::as_str).map(str::trim).filter(|query| !query.is_empty()).unwrap_or("in:inbox");
     let threads = match opts.get("ids").and_then(Value::as_array).filter(|ids| !ids.is_empty()) {
         Some(ids) => ids.iter().map(|id| Ok(json!({"threadId": thread_id(id.as_str().unwrap_or(""))?}))).collect::<Result<Vec<_>, String>>()?,
         None => found(ctx, uid, query, count)?,
