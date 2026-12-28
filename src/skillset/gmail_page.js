@@ -38,8 +38,10 @@ async (argument) => {
     }
     return ordered([...found].filter(shown));
   };
-  // Gmail's word that the view has nothing in it ("No messages matched your search").
-  const empty = () => [...document.querySelectorAll('td.TC')].some(shown);
+  // Gmail's word that the view has nothing in it ("No matches"): what it writes right after the list of the view in sight,
+  // which has no words while a list is there or still loads. Once it stood in a cell of the list (`td.TC`).
+  const nothing = () => [...document.querySelectorAll('[role="main"] [gh="tl"] + *, td.TC')].find((node) => shown(node) && !node.closest('[role="contentinfo"]') && (node.innerText || '').trim()) || null;
+  const empty = () => !!nothing();
   const bold = (node) => !!node && Number.parseInt(getComputedStyle(node).fontWeight, 10) >= 600;
 
   // A person and an address from "Name <address>", or an address alone.
@@ -125,6 +127,8 @@ async (argument) => {
       const date = row.querySelector('td.xW [title]') || [...row.querySelectorAll('[title]')].reverse().find((node) => /\d/.test(node.getAttribute('title') || '')) || row.querySelector('td.xW');
       return {
         threadId,
+        // A thread the person began has an id of another kind (`thread-a:…`), which makes no address: this one does.
+        ...(legacy && !threadId.startsWith('thread-f:') ? { legacyId: legacy.getAttribute('data-legacy-thread-id') } : {}),
         subject,
         snippet: snippet.trim().replace(/^[-–—]\s*/, '').trim(),
         timestamp: when(date ? date.getAttribute('title') || text(date) : ''),
@@ -151,7 +155,7 @@ async (argument) => {
   const show = async (target) => {
     const decoded = (hash) => decodeURIComponent(hash.replace(/\+/g, ' '));
     if (decoded(location.hash) === decoded(target) && (rows().length || empty())) return;
-    for (const row of rows()) row.setAttribute('data-sid-seen', '1');
+    for (const node of [...rows(), nothing()]) if (node) node.setAttribute('data-sid-seen', '1');
     location.hash = target;
     let last = '';
     let steady = 0;
@@ -159,13 +163,15 @@ async (argument) => {
     while (Date.now() < end) {
       await sleep(250);
       const now = rows();
-      const fresh = now.length && !now[0].hasAttribute('data-sid-seen');
-      const key = `${now.length}:${now.map((row) => text(row)).join('|').length}:${empty()}`;
+      const first = now[0] || nothing();
+      const fresh = first && !first.hasAttribute('data-sid-seen');
+      const key = `${now.length}:${now.map((row) => text(row)).join('|').length}:${!!first}`;
       steady = key === last ? steady + 1 : 0;
       last = key;
-      if ((fresh || (empty() && !now.length)) && steady >= 2) return;
-      // Gmail may draw the new list in the rows it had: past six seconds a steady list is taken as it is.
-      if (Date.now() > end - 9000 && steady >= 4) return;
+      if (fresh && steady >= 2) return;
+      // Gmail may draw the new list in the rows it had: past six seconds a steady list is taken as it is. With nothing in
+      // sight Gmail is still loading, however steady that is.
+      if (first && Date.now() > end - 9000 && steady >= 4) return;
     }
   };
 

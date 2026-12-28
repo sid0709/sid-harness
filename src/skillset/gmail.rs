@@ -1,7 +1,7 @@
 //! google-gmail (`gmail`): the person's Gmail through their own signed-in session. Gmail's lists come from a Gmail page the
 //! platform keeps out of sight for the run (`gmail_page.js` reads the rows it shows for a search); a thread comes whole from
-//! Gmail's print view of it, fetched from that page. No tab opens, and nothing of the session leaves the page. Writing is
-//! the person's tab's: the skill gives the address of a compose window with its fields filled, or of the thread to reply in.
+//! Gmail's print view of it, fetched from that page. No tab opens, and nothing of the session leaves the page. Drafts are
+//! kept and mail is sent the same way (`gmail/write.rs`), with the person's leave; a reply is the person's tab's.
 
 use serde_json::{Value, json};
 
@@ -14,18 +14,20 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://mail.google.com"],
     pages: &["mail.google.com", "gmail.com", "www.gmail.com"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=mail&continue=https://mail.google.com/mail/",
-    changes: None,
+    changes: Some("save drafts and send mail from your Gmail"),
     functions: &[
         Function { name: "search", run: search },
         Function { name: "getInbox", run: get_inbox },
         Function { name: "getThread", run: get_thread },
+        Function { name: "saveDraft", run: write::save_draft },
+        Function { name: "send", run: write::send },
         Function { name: "composeUrl", run: compose_url },
         Function { name: "threadUrl", run: thread_url },
     ],
     prelude: "",
     app: Some(App {
         title: "Gmail",
-        summary: "Search and read your mail.",
+        summary: "Search, read and send your mail.",
         group: Group::Google,
         category: Category::Google,
         icon: "https://mail.google.com/",
@@ -106,7 +108,7 @@ pub(super) fn thread_id(given: &str) -> Result<String, String> {
         let number = u64::from_str_radix(given, 16).map_err(|error| error.to_string())?;
         return Ok(format!("thread-f:{number}"));
     }
-    Err(format!("{given:?} is not a thread's id: pass the threadId gmail.search gave (thread-f:…)"))
+    Err(format!("{given:?} is not a thread's id: pass the legacyId gmail.search gave with it, or the threadId (thread-f:…) when it gave none"))
 }
 
 /// `gmail.composeUrl(uid, {to, cc, bcc, subject, body})`: the address of a compose window with these fields filled, for the
@@ -135,6 +137,8 @@ fn thread_url(_ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let number: u64 = thread.split(':').nth(1).and_then(|n| n.parse().ok()).ok_or("the threadId has no number")?;
     Ok(json!({ "url": format!("{ORIGIN}/mail/u/{uid}/#all/{number:x}") }))
 }
+
+mod write;
 
 #[cfg(test)]
 mod tests;
