@@ -59,7 +59,12 @@ const FILES: [(&str, &[&str]); 7] = [("read", &["file"]), ("find", &["words", "f
 /// (2026-12-28). Each gives what the tool says.
 fn files(context: &mut Context) -> JsResult<()> {
     let realm = context.realm().clone();
-    let mut object = ObjectInitializer::new(context);
+    // `files({do: "write", …})` is the tool's own way to be called.
+    let whole = NativeFunction::from_copy_closure(|_this, args, context| {
+        let given = args.first().map(|arg| to_json(arg, context)).transpose()?.and_then(|given| given.as_object().cloned()).unwrap_or_default();
+        done(given, "files", context)
+    });
+    let object = FunctionObjectBuilder::new(&realm, whole).name(js_string!("files")).constructor(false).build();
     for (index, (name, _)) in FILES.iter().enumerate() {
         let native = NativeFunction::from_copy_closure(move |_this, args, context| {
             let (name, row) = FILES[index];
@@ -72,15 +77,19 @@ fn files(context: &mut Context) -> JsResult<()> {
                 }
             }
             given.insert("do".into(), name.into());
-            let port = js::files_call()?;
-            let said = port.native(&crate::browse::SkillRequest::Files(Value::Object(given))).map_err(|why| js::error(format!("files.{name}: {why}")))?;
-            from_json(&said, context)
+            done(given, &format!("files.{name}"), context)
         });
         let name = JsString::from(*name);
-        object.property(name.clone(), FunctionObjectBuilder::new(&realm, native).name(name).constructor(false).build(), Attribute::all());
+        let call = FunctionObjectBuilder::new(&realm, native).name(name.clone()).constructor(false).build();
+        object.create_data_property_or_throw(name, call, context)?;
     }
-    let object = object.build();
     context.register_global_property(js_string!("files"), object, Attribute::all())
+}
+
+/// One call of the files tool: what it says, or why it was not done.
+fn done(given: serde_json::Map<String, Value>, by: &str, context: &mut Context) -> JsResult<JsValue> {
+    let said = js::files_call()?.native(&crate::browse::SkillRequest::Files(Value::Object(given))).map_err(|why| js::error(format!("{by}: {why}")))?;
+    from_json(&said, context)
 }
 
 /// What a function of a skill the person turned off answers.

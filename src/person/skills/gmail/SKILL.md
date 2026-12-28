@@ -32,7 +32,7 @@ return await gmail.send(0, { to: "ana@example.com", cc, bcc, subject, body, file
 - Addresses alone (one or a list), the body plain text, files by the names the files tool gives them.
 - Send only when the person asked for the mail to be sent, once for each message. `verified: true` is the proof: Gmail shows the message, and `message` is what stands in it (to, cc, subject, body, files). Answer with it in your next reply and look nothing up again. When it is not sure that a message went out, look as the error says and never just send again.
 - Not possible here: formatting, and a file of the person's vault. `gmail.composeUrl(uid, {...})` gives a compose window with the fields filled, for new_tab.
-- Before writing, read 3 to 5 of the person's own sent messages to this person or on this subject (search in:sent to:<address>) and match their length, greeting and sign-off; say that you are gathering examples.
+- Words the person gave you go out as they are, at once. When the wording is left to you, first read 3 to 5 of the person's own sent messages to this person or on this subject (search in:sent to:<address>) and match their length, greeting and sign-off; say that you are gathering examples.
 - Show the whole draft first (draft-preview skill), unless the person said to send it as it is.
 
 Sorting (the person's to allow as well)

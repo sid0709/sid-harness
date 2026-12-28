@@ -229,6 +229,9 @@ fn a_script_makes_a_file_of_the_chat_and_has_it_made_into_another() {
     let said = run("await files.write({ file: 'costs.csv', text: 'Item,Price\\nTea,4.5\\nTotal,=SUM(B2:B2)', note: 'the costs' }); const made = await files.convert('costs.csv', 'costs.xlsx'); return [made, await files.read('costs.xlsx'), await files.list()];").unwrap();
     assert!(said.contains("with 1 formula") && said.contains("3: Total | 4.5") && said.contains("costs.csv"), "{said}");
     assert_eq!((files.find("costs.csv").unwrap().note.as_str(), files.find("costs.xlsx").is_some()), ("the costs", true));
+    let said = run("await files({ do: 'write', file: 'a.md', text: '# Tea\\n\\n## Kinds\\n- green' }); return [await files({ do: 'convert', file: 'a.md', to: 'a.pptx' }), Object.keys(files).length];").unwrap();
+    assert!(said.contains("a.pptx — PowerPoint file") && said.contains(",7]"), "{said}");
+    assert!(run("return await files({ file: 'a.md' });").unwrap_err().contains("is one of read"));
     let error = run("return await files.convert({ file: 'costs.xlsx', to: 'costs.pdf' });").unwrap_err();
     assert!(error.contains("files.convert: This device cannot do that"), "{error}");
     assert!(run("return await files.read('gone.txt');").unwrap_err().contains("The files: "));
