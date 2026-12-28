@@ -70,7 +70,7 @@ fn a_run_with_every_tool_and_skill_is_told_no_more_than_it_needs() {
     let sizes = [rules, skills, tools].map(|part| part.chars().count());
     println!("rules {}, {} skills {}, {} tools and the task {}", sizes[0], task.skills.len(), sizes[1], task.tools.len(), sizes[2]);
     assert!(task.tools.len() == 12 && task.skills.len() > 30, "{} tools, {} skills", task.tools.len(), task.skills.len());
-    assert!(sizes.iter().sum::<usize>() < 31_000, "{sizes:?}");
+    assert!(sizes.iter().sum::<usize>() < 31_500, "{sizes:?}");
 }
 
 fn tool(id: &str) -> Tool {

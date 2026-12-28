@@ -21,7 +21,7 @@ fn player() -> Value {
         "videoDetails": {"videoId": ID, "title": "A talk", "lengthSeconds": "754", "author": "Some Channel", "viewCount": "12345", "shortDescription": "What it is about.", "isLiveContent": false, "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/small.jpg"}, {"url": "https://i.ytimg.com/large.jpg"}]}},
         "microformat": {"playerMicroformatRenderer": {"publishDate": "2025-10-06T08:00:00-07:00"}},
         "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [
-            {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=en", "name": {"simpleText": "English"}, "languageCode": "en"},
+            {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=en", "name": {"simpleText": "English"}, "vssId": ".en", "languageCode": "en"},
             {"baseUrl": "https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=ja&kind=asr", "name": {"simpleText": "Japanese (auto-generated)"}, "languageCode": "ja", "kind": "asr"},
         ]}},
     })
@@ -33,22 +33,24 @@ fn watch_data() -> Value {
             {"videoPrimaryInfoRenderer": {}},
             {"itemSectionRenderer": {"sectionIdentifier": "comment-item-section", "contents": [{"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "COMMENTS-1"}}}}]}},
         ]}}}},
-        "engagementPanels": [{"engagementPanelSectionListRenderer": {"content": {"continuationItemRenderer": {"continuationEndpoint": {"getTranscriptEndpoint": {"params": "TRANSCRIPT-EN"}}}}}}],
+        "engagementPanels": [{"engagementPanelSectionListRenderer": {"content": {"structuredDescriptionContentRenderer": {"items": [
+            {"button": {"showEngagementPanelEndpoint": {"identifier": {"tag": "PAanother_view"}, "globalConfiguration": {"params": "ANOTHER"}}}},
+            {"button": {"showEngagementPanelEndpoint": {"identifier": {"tag": "PAmodern_transcript_view"}, "globalConfiguration": {"params": "TRANSCRIPT"}}}},
+        ]}}}}],
     })
 }
 
-fn segment(start: u64, end: u64, text: &str) -> Value {
-    json!({"transcriptSegmentRenderer": {"startMs": start.to_string(), "endMs": end.to_string(), "snippet": {"runs": [{"text": text}]}}})
+fn part(at: &str, text: &str) -> Value {
+    json!({"macroMarkersPanelItemViewModel": {"item": {"timelineItemViewModel": {"timestamp": at, "contentItems": [{"transcriptSegmentViewModel": {"simpleText": text, "timestamp": at}}]}}}})
 }
 
-fn transcript(segments: Vec<Value>) -> Value {
-    json!({"actions": [{"updateEngagementPanelAction": {"content": {"transcriptRenderer": {"content": {"transcriptSearchPanelRenderer": {
-        "body": {"transcriptSegmentListRenderer": {"initialSegments": segments}},
-        "footer": {"transcriptFooterRenderer": {"languageMenu": {"sortFilterSubMenuRenderer": {"subMenuItems": [
-            {"title": "English", "selected": true, "continuation": {"reloadContinuationData": {"continuation": "TRANSCRIPT-EN"}}},
-            {"title": "Japanese (auto-generated)", "selected": false, "continuation": {"reloadContinuationData": {"continuation": "TRANSCRIPT-JA"}}},
-        ]}}}},
-    }}}}}}]})
+/// The panel's answer: its parts under chapters, each with a header of its own.
+fn transcript(chapters: Vec<Vec<Value>>) -> Value {
+    let sections: Vec<Value> = chapters
+        .into_iter()
+        .map(|parts| json!({"itemSectionRenderer": {"header": {"macroMarkersPanelItemViewModel": {"item": {"timelineChapterViewModel": {"title": "Chapter 1: Intro"}}}}, "contents": parts}}))
+        .collect();
+    json!({"content": {"engagementPanelSectionListRenderer": {"content": {"sectionListRenderer": {"contents": sections}}}}})
 }
 
 fn watching() -> FakeSite {
@@ -90,36 +92,68 @@ fn the_details_and_the_languages_are_the_watch_pages() {
 }
 
 #[test]
-fn a_transcript_is_the_panels_as_sentences_or_timed_lines_and_another_language_comes_through_its_menu() {
-    let answers = |params: &str| match params {
-        "TRANSCRIPT-EN" => transcript(vec![segment(0, 4000, "Hello and welcome."), segment(4000, 9500, "Today we talk"), segment(9500, 12000, "about Rust. ok?")]),
-        _ => transcript(vec![segment(0, 3000, "こんにちは.")]),
-    };
+fn a_transcript_is_the_panels_as_sentences_or_timed_lines_in_the_track_asked_for() {
     let mut site = watching().with(move |call| {
-        if !call.url.starts_with("https://www.youtube.com/youtubei/v1/get_transcript") {
+        if !call.url.starts_with("https://www.youtube.com/youtubei/v1/get_panel") {
             return None;
         }
         let body: Value = serde_json::from_str(&call.body).unwrap();
         assert_eq!((body["context"]["client"]["clientName"].as_str(), body["context"]["client"]["clientVersion"].as_str()), (Some("WEB"), Some("2.20261201.01.00")), "the web app's context, from its page");
-        Some(crate::repl::FetchReply { status: 200, text: answers(body["params"].as_str().unwrap()).to_string(), cut: false })
+        assert_eq!((body["panelId"].as_str(), body["params"].as_str()), (Some("PAmodern_transcript_view"), Some("TRANSCRIPT")), "as the page's own button asks");
+        let answer = match body["formData"]["timelineViewFormData"]["selectedLanguageCode"].as_str() {
+            Some(".en") => transcript(vec![vec![part("0:00", "Hello and welcome."), part("0:04", "Today we\ntalk")], vec![part("0:09", "about Rust. ok?")]]),
+            Some("a.ja") => transcript(vec![vec![part("0:00", "こんにちは.")]]),
+            other => panic!("{other:?} is no track of the video's"),
+        };
+        Some(crate::repl::FetchReply { status: 200, text: answer.to_string(), cut: false })
     });
     let text = call(&SKILL, "getTranscript", &[json!(ID)], &mut site).unwrap();
     assert_eq!(text, json!("Hello and welcome.\nToday we talk about Rust.\nok?"));
     let timed = call(&SKILL, "getTranscript", &[json!(ID), json!({"includeTimestamp": true})], &mut site).unwrap();
-    assert_eq!(timed, json!("[00:00 - 00:04] Hello and welcome.\n[00:04 - 00:09] Today we talk\n[00:09 - 00:12] about Rust. ok?"));
+    assert_eq!(timed, json!("[00:00 - 00:04] Hello and welcome.\n[00:04 - 00:09] Today we talk\n[00:09 - 12:34] about Rust. ok?"), "the last part lasts until the video's end");
     let japanese = call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "ja"})], &mut site).unwrap();
     assert_eq!(japanese, json!("こんにちは."));
     assert!(call(&SKILL, "getTranscript", &[json!(ID), json!({"lang": "fr"})], &mut site).unwrap_err().contains("YouTube lists: English (en), Japanese (auto-generated) (ja, automatic)"));
 }
 
 #[test]
+fn the_panel_is_asked_for_by_the_videos_id_when_the_page_has_no_button_for_it() {
+    // As YouTube's own page asked for this public video on 2026-12-28.
+    assert_eq!(parse::panel_params(&json!({}), "jNQXAC9IVRw"), "qgkPCgtqTlFYQUM5SVZSdxgE");
+    let long = parse::transcript(&transcript(vec![vec![part("59:58", "one"), part("1:02:03", "two")]]), 4_000_000);
+    assert_eq!(long.iter().map(|part| (part.start_ms, part.end_ms)).collect::<Vec<_>>(), [(3_598_000, 3_723_000), (3_723_000, 4_000_000)]);
+}
+
+#[test]
+fn with_no_language_asked_for_the_track_is_in_the_one_the_video_is_spoken_in() {
+    let track = |id: &str, code: &str| {
+        let mut track = json!({"baseUrl": "https://www.youtube.com/api/timedtext", "name": {"simpleText": code}, "vssId": id, "languageCode": code});
+        if id.starts_with("a.") {
+            track["kind"] = json!("asr");
+        }
+        track
+    };
+    let chosen = |tracks: Vec<Value>, default: usize, lang: Option<&str>| {
+        let player = json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": tracks, "defaultAudioTrackIndex": 1, "audioTracks": [{}, {"defaultCaptionTrackIndex": default}]}}});
+        parse::choose_track(&parse::tracks(&player), lang, None).map(|track| track.id.clone()).unwrap()
+    };
+    assert_eq!(chosen(vec![track(".ar", "ar"), track(".en-GB", "en-GB"), track("a.en", "en")], 0, None), ".en-GB", "the first of the list is a translation");
+    assert_eq!(chosen(vec![track(".ar", "ar"), track(".bg", "bg"), track(".en", "en")], 2, None), ".en", "nothing says what is spoken: YouTube's own choice");
+    assert_eq!(chosen(vec![track(".ar", "ar"), track(".en", "en"), track("a.en", "en")], 1, Some("ar")), ".ar");
+    assert_eq!(chosen(vec![track(".fr", "fr"), track("a.ko", "ko")], 1, None), ".fr", "one written by a person comes before the automatic one");
+    // A script that takes the first of the list gets the same one: a run of 2026-12-28 did, and read an English video in Arabic.
+    let player = json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [track(".ar", "ar"), track(".en", "en"), track("a.en", "en")]}}});
+    assert_eq!(parse::tracks(&player).iter().map(|track| track.id.as_str()).collect::<Vec<_>>(), [".en", ".ar", "a.en"]);
+}
+
+#[test]
 fn a_transcript_youtube_keeps_to_its_player_is_said_so_and_the_track_is_tried_first() {
     let refused = r#"{"error":{"code":400,"message":"Precondition check failed.","status":"FAILED_PRECONDITION"}}"#;
-    let mut site = watching().on("POST", "https://www.youtube.com/youtubei/v1/get_transcript", 400, refused).get("https://www.youtube.com/api/timedtext", 200, "");
+    let mut site = watching().on("POST", "https://www.youtube.com/youtubei/v1/get_panel", 400, refused).get("https://www.youtube.com/api/timedtext", 200, "");
     let error = call(&SKILL, "getTranscript", &[json!(ID)], &mut site).unwrap_err();
     assert!(error.contains("outside its own player") && error.contains("Show transcript") && error.contains("HTTP 400"), "{error}");
     let track = json!({"events": [{"tStartMs": 0, "dDurationMs": 2000, "segs": [{"utf8": "From the "}, {"utf8": "track."}]}, {"tStartMs": 2000, "dDurationMs": 1000, "segs": [{"utf8": "\n"}]}]});
-    let mut site = watching().on("POST", "https://www.youtube.com/youtubei/v1/get_transcript", 400, refused).get("https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=en&fmt=json3", 200, &track.to_string());
+    let mut site = watching().on("POST", "https://www.youtube.com/youtubei/v1/get_panel", 400, refused).get("https://www.youtube.com/api/timedtext?v=aB3dE6gH9jK&lang=en&fmt=json3", 200, &track.to_string());
     assert_eq!(call(&SKILL, "getTranscript", &[json!(ID)], &mut site).unwrap(), json!("From the track."));
 }
 

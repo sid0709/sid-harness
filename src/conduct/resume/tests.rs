@@ -18,6 +18,7 @@ fn routing(route: Route) -> Routing {
         apps_offered: false,
         followed: false,
         deep: None,
+        services: Vec::new(),
     }
 }
 

@@ -20,7 +20,7 @@ use crate::prompt::render;
 use crate::run::{Choice, MAX_CHOICES, Question, offered};
 use crate::tools::Tool;
 
-const CLARIFY_TEMPLATE: &str = include_str!("prompts/clarify.md");
+const CLARIFY_TEMPLATE: &str = concat!(include_str!("../llm/prompts/shared/sid.md"), include_str!("prompts/clarify.md"));
 
 /// How sure the decision model must be that the person would mind a wrong guess, for them to be asked.
 pub const UNCLEAR_AT: f64 = 0.6;

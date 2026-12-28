@@ -86,7 +86,8 @@ impl Files<'_> {
         self.done(arguments).unwrap_or_else(|why| format!("Not done: {why}"))
     }
 
-    fn done(&self, arguments: &Value) -> Result<String, String> {
+    /// The same with what could not be done as an error, for a script that calls it.
+    pub(crate) fn done(&self, arguments: &Value) -> Result<String, String> {
         match wanted(arguments).as_str() {
             "read" => self.read(arguments),
             "find" => self.find(arguments),

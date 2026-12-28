@@ -27,6 +27,8 @@ fn a_sheet_is_named_by_its_address_with_its_account_and_its_gid() {
     let mut site = FakeSite::new();
     let parsed = call(&SKILL, "parseUrl", &[json!(format!("https://docs.google.com/spreadsheets/u/2/d/{ID}/edit#gid=987654"))], &mut site).unwrap();
     assert_eq!(parsed, json!({"spreadsheetId": ID, "uid": 2, "gid": "987654"}));
+    let found = json!({"id": ID, "name": "Budget", "url": format!("https://docs.google.com/spreadsheets/u/2/d/{ID}/edit")});
+    assert_eq!(call(&SKILL, "parseUrl", &[found], &mut site).unwrap()["uid"], 2, "a file as a search of the drive gave it");
     let edit = call(&SKILL, "editUrl", &[json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit?gid=5"))], &mut site).unwrap();
     assert_eq!(edit["url"], format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=5"));
 }
@@ -127,7 +129,7 @@ fn a_repeat_does_not_paste_twice_and_conflicts_are_held() {
     assert!(call(&SKILL,"writeRange",&args,&mut site).unwrap_err().contains("B2"));
     args[2] = json!([["  =1+2"]]);
     assert!(call(&SKILL,"writeRange",&args,&mut site).is_err());
-    assert_eq!(site.sent().len(),2);
+    assert_eq!(site.sent().iter().filter(|call|call.url.contains("export")).count(),2);
     assert!(site.pages_run().is_empty());
 }
 
@@ -144,4 +146,150 @@ fn malformed_selectors_do_not_default_to_the_first_account_or_sheet() {
         assert!(call(&SKILL,"writeRange",&[destination,json!("A1"),json!([["value"]])],&mut site).is_err());
         assert!(site.pages_run().is_empty() && site.sent().is_empty());
     }
+}
+
+/// The plain view as Sheets gave it on 2026-12-28, with nothing of a sheet but its name, and a sheet's own page with its table.
+const NOW: &str = r#"<html><head><title>Trips - Google Sheets</title></head><script>function init() {var items = [];items.push({name: "Costs", pageUrl: "https:\/\/docs.google.com\/x?headers\x3dtrue&gid=0", gid: "0",initialSheet: ("0" == gid)});items.push({name: "Q1 \x26 \x22Q2\x22 \u00e9t\u00e9", pageUrl: "https:\/\/docs.google.com\/x?gid=77", gid: "77",initialSheet: ("77" == gid)});}</script></html>"#;
+
+fn page_of(gid: &str, rows: usize) -> String {
+    format!("<table><th id=\"{gid}C0\">A</th><th id=\"{gid}C1\">B</th>{}</table>", (0..rows).map(|row| format!("<th id=\"{gid}R{row}\">")).collect::<String>())
+}
+
+/// A spreadsheet of two sheets, whose values are kept as CSV and change as the editor pastes.
+fn trips(values: [&str; 2]) -> (FakeSite, std::sync::Arc<std::sync::Mutex<[String; 2]>>) {
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(values.map(str::to_string)));
+    let (read, pasted) = (kept.clone(), kept.clone());
+    let base = format!("https://docs.google.com/spreadsheets/d/{ID}/");
+    let site = FakeSite::new()
+        .get(&format!("{base}htmlview/sheet?headers=true&gid=0"), 200, &page_of("0", 3))
+        .get(&format!("{base}htmlview/sheet?headers=true&gid=77"), 429, "")
+        .get(&format!("{base}htmlview"), 200, NOW)
+        .with(move |call| {
+            let gid = crate::skillset::text::query_value(&call.url, "gid")?;
+            Some(crate::repl::FetchReply { status: 200, text: read.lock().unwrap()[usize::from(gid == "77")].clone(), cut: false })
+        })
+        .page("https://docs.google.com", move |call| {
+            let at = usize::from(call.argument["gid"] == "77");
+            let (row, col) = a1(call.argument["first"].as_str().unwrap()).unwrap();
+            let mut kept = pasted.lock().unwrap();
+            let mut table = csv(&kept[at]);
+            for (r, line) in call.argument["rows"].as_array().unwrap().iter().enumerate() {
+                for (c, cell) in line.as_array().unwrap().iter().enumerate() {
+                    let (r, c) = (row + r, col + c);
+                    table.resize(table.len().max(r + 1), Vec::new());
+                    let width = table[r].len().max(c + 1);
+                    table[r].resize(width, String::new());
+                    // Text as it stands, and a plain amount in the column's format.
+                    let cell = cell.as_str().unwrap();
+                    table[r][c] = cell.strip_prefix('\'').map_or_else(|| cell.parse::<f64>().map_or_else(|_| cell.to_string(), |n| format!("${n:.2}")), str::to_string);
+                }
+            }
+            kept[at] = table.iter().map(|line| line.join(",")).collect::<Vec<_>>().join("\n");
+            Ok(json!({"sent": true}))
+        });
+    (site, kept)
+}
+
+#[test]
+fn the_sheets_of_todays_plain_view_have_their_names_and_the_sizes_of_their_own_pages() {
+    let (mut site, _) = trips(["Day,Cost\n", ""]);
+    let info = call(&SKILL, "getSpreadsheetInfo", &[json!(ID)], &mut site).unwrap();
+    assert_eq!(info, json!({"docTitle": "Trips", "sheets": [
+        {"name": "Costs", "gid": "0", "gridId": "0", "size": {"rows": 3, "cols": 2}},
+        {"name": "Q1 & \"Q2\" été", "gid": "77", "gridId": "77", "size": null},
+    ]}));
+}
+
+#[test]
+fn a_sheet_is_read_and_written_by_its_name() {
+    let (mut site, kept) = trips(["Day,Cost\n", "Zip,Phone\n"]);
+    let sheet = call(&SKILL, "readSheet", &[json!(ID), json!("q1 & \"q2\" été")], &mut site).unwrap();
+    assert_eq!((sheet["gid"].as_str(), sheet["cells"][0]["value"].as_str()), (Some("77"), Some("Zip")));
+    assert_eq!(call(&SKILL, "readCell", &[json!({"spreadsheetId": ID}), json!("Costs!B1")], &mut site).unwrap(), json!("Cost"));
+    let error = call(&SKILL, "readSheet", &[json!(ID), json!("Bills")], &mut site).unwrap_err();
+    assert!(error.contains("Its sheets are: \"Costs\""), "{error}");
+    let written = call(&SKILL, "writeRange", &[json!(ID), json!("'Q1 & \"Q2\" été'!A2:B2"), json!([["02139", "+1 312 555 0100"]])], &mut site).unwrap();
+    assert!(written["verified"] == true && written["url"].as_str().unwrap().contains("#gid=77&range=A2") && written.get("shownAs").is_none(), "{written}");
+    assert_eq!(kept.lock().unwrap()[1], "Zip,Phone\n02139,+1 312 555 0100");
+}
+
+#[test]
+fn rows_are_added_under_the_last_one_by_the_headers_and_not_a_second_time() {
+    let (mut site, kept) = trips([",Day,What,Cost\n,2026-12-27,Tea,$3.00\n,,,\n", ""]);
+    let row = json!([{"day": "2026-12-28", "Cost": 4.5}]);
+    let added = call(&SKILL, "append", &[json!(ID), row.clone(), json!({"sheet": "Costs"})], &mut site).unwrap();
+    assert_eq!((added["from"].as_str(), added["changed"].as_bool(), added["shownAs"].clone()), (Some("B3"), Some(true), json!({"D3": "$4.50"})));
+    assert!(kept.lock().unwrap()[0].contains(",2026-12-28,,$4.50"));
+    let again = call(&SKILL, "append", &[json!(ID), row.clone()], &mut site).unwrap();
+    assert!(again["changed"] == false && again["note"].as_str().unwrap().contains("again: true"), "{again}");
+    assert_eq!(call(&SKILL, "append", &[json!(ID), row, json!({"again": true})], &mut site).unwrap()["from"], "B4");
+    let error = call(&SKILL, "append", &[json!(ID), json!({"Price": 1})], &mut site).unwrap_err();
+    assert!(error.contains("no column \"Price\"") && error.contains("\"Day\", \"What\", \"Cost\""), "{error}");
+    // One row alone, into a sheet that holds nothing.
+    assert_eq!(call(&SKILL, "append", &[json!(ID), json!(["a", "b"]), json!({"sheet": 77})], &mut site).unwrap()["from"], "A1");
+    for wrong in [json!([]), json!("a"), json!([["a"], "b"])] {
+        assert!(call(&SKILL, "append", &[json!(ID), wrong], &mut site).unwrap_err().contains("googleSheets.append("));
+    }
+}
+
+/// The editor of a spreadsheet, which keeps the names of its sheets: `(name, gid)`.
+fn tabs(names: &std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>, answers: bool) -> FakeSite {
+    let (shown, changed) = (names.clone(), names.clone());
+    FakeSite::new()
+        .with(move |_| {
+            let items: String = shown.lock().unwrap().iter().map(|(name, gid)| format!("items.push({{name: \"{name}\", pageUrl: \"x\", gid: \"{gid}\"}});")).collect();
+            Some(crate::repl::FetchReply { status: 200, text: items, cut: false })
+        })
+        .page("https://docs.google.com", move |call| {
+            assert!(call.path.ends_with(&format!("/d/{ID}/edit")));
+            let mut names = changed.lock().unwrap();
+            let name = call.argument["name"].as_str().unwrap().to_string();
+            if call.argument["add"] == true {
+                let gid = (8 + names.len()).to_string();
+                names.push((name, gid));
+            } else {
+                let at = names.iter().position(|(was, gid)| *was == call.argument["was"].as_str().unwrap() && *gid == call.argument["gid"].as_str().unwrap()).unwrap();
+                names[at].0 = name;
+            }
+            if answers { Ok(json!({"kept": true})) } else { Err("Chromium did not answer the page request.".into()) }
+        })
+}
+
+#[test]
+fn a_sheet_is_added_once_and_renamed_and_the_plain_view_is_the_proof() {
+    use crate::skillset::testing::call_with;
+    let names = std::sync::Arc::new(std::sync::Mutex::new(vec![("Costs".to_string(), "0".to_string())]));
+    let url = json!(format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/edit#gid=0"));
+    let mut site = tabs(&names, true);
+    assert!(call_with(&SKILL, "addSheet", &[url.clone(), json!("Trips")], &mut site, false, false).1);
+    let added = call(&SKILL, "addSheet", &[url.clone(), json!(" Trips ")], &mut site).unwrap();
+    assert_eq!((added["changed"].as_bool(), added["sheet"].clone(), added["sheets"].clone()), (Some(true), json!({"name": "Trips", "gid": "9"}), json!(["Costs", "Trips"])));
+    assert_eq!(added["url"], format!("https://docs.google.com/spreadsheets/u/1/d/{ID}/edit#gid=9"));
+    assert_eq!(call(&SKILL, "addSheet", &[url.clone(), json!("trips")], &mut site).unwrap()["changed"], false);
+    let renamed = call(&SKILL, "renameSheet", &[url.clone(), json!("Trips"), json!("Travel")], &mut site).unwrap();
+    assert_eq!((renamed["was"].as_str(), renamed["sheet"]["name"].as_str()), (Some("Trips"), Some("Travel")));
+    assert_eq!(call(&SKILL, "renameSheet", &[url.clone(), json!("Bills")], &mut site).unwrap()["sheet"]["gid"], "0", "the address names the sheet");
+    assert!(call(&SKILL, "renameSheet", &[url.clone(), json!("Travel"), json!("bills")], &mut site).unwrap_err().contains("called"));
+    assert!(call(&SKILL, "renameSheet", &[json!(ID), json!("Travel")], &mut site).unwrap_err().contains("which sheet"));
+    assert!(call(&SKILL, "addSheet", &[url.clone(), json!("")], &mut site).unwrap_err().contains("addSheet(url"));
+    assert_eq!(site.pages_run().len(), 3, "nothing else reached the editor");
+    // An answer that was lost: the plain view says that it was done.
+    assert_eq!(call(&SKILL, "addSheet", &[url, json!("Lost")], &mut tabs(&names, false)).unwrap()["verified"], true);
+}
+
+/// Google refuses for some seconds what it was asked for too often: a read waits, and goes on.
+#[test]
+fn a_read_that_google_puts_off_is_asked_for_again() {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let count = asked.clone();
+    let mut site = FakeSite::new().with(move |_| {
+        let mut count = count.lock().unwrap();
+        *count += 1;
+        Some(crate::repl::FetchReply { status: if *count < 3 { 429 } else { 200 }, text: if *count < 3 { "<!DOCTYPE html>".into() } else { "a,b\n".into() }, cut: false })
+    });
+    let url = json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=0"));
+    assert_eq!(call(&SKILL, "readCell", &[url.clone(), json!("B1")], &mut site).unwrap(), json!("b"));
+    assert_eq!(*asked.lock().unwrap(), 3);
+    let error = call(&SKILL, "readCell", &[url, json!("B1")], &mut FakeSite::new().get("https://docs.google.com/", 429, "")).unwrap_err();
+    assert!(error.contains("too often") && error.contains("wait some seconds"), "{error}");
 }

@@ -110,6 +110,8 @@ pub trait RunBrowser: Browser {
 
     /// Hands over the files of the chat: the ones a page may be given, and where what a page gives is kept.
     fn work_with(&mut self, _files: Workspace) {}
+    /// Hands over what the platform does with files, for a script that has a file made into another.
+    fn work_in(&mut self, _shop: Arc<dyn Workshop>) {}
 
     /// Tells the person what the run does, as the run's other parts tell it.
     fn tell(&self, told: Told);

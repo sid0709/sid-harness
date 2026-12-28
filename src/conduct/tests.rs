@@ -17,6 +17,7 @@ fn the_browser_is_told_the_conversation_only_when_the_message_belongs_to_it() {
         apps_offered: false,
         followed: false,
         deep: None,
+        services: Vec::new(),
     };
     assert_eq!(
         conversation_for_browser(Some(&routed(Some(0.9))), "record"),
@@ -55,6 +56,7 @@ fn the_search_is_asked_in_the_persons_words_and_never_by_the_names_of_their_file
         apps_offered: false,
         followed: false,
         deep: None,
+        services: Vec::new(),
     };
     let (fact, act) = (routed(Route::Fact), routed(Route::Act));
     let given = std::slice::from_ref(&letter);

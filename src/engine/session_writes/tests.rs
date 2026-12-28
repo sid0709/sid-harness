@@ -125,7 +125,7 @@ fn a_skill_held_before_a_change_is_asked_about_once_for_the_skill_and_a_yes_give
     assert_eq!(second.questions.len(), 1, "{:?}", second.questions);
     let question = second.questions[0].clone();
     assert_eq!(question.grants, vec!["skill:notion".to_string()]);
-    assert!(question.text.contains("Notion skill") && question.text.contains("write to your Notion pages") && question.text.contains("for this task"), "{}", question.text);
+    assert!(question.text.contains("Notion skill") && question.text.contains("write to your Notion (make and change pages") && question.text.contains("for this task"), "{}", question.text);
     assert!(last_prompt(&seen).contains("held before the notion skill changed something"), "{}", last_prompt(&seen));
     let mut again = obs;
     again.results[0].id = second.actions[0].id.clone();

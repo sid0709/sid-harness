@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use image::ImageFormat;
 
 use super::{
-    Origin, Shape, WorkFile, Workspace, docx,
+    Origin, Shape, WorkFile, Workspace, deck, docx,
     kind::{self, extension},
     office::{self, Office},
     read, sheets, text,
@@ -39,6 +39,11 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
     if TABLES.contains(&end.as_str()) || end == "xlsx" {
         let tables = tables(&from, shape.shape, shape.extension)?;
         if end == "xlsx" {
+            let note = match sheets::formulas(&tables) {
+                (0, words) if words.is_empty() => note,
+                (count, words) if words.is_empty() => format!("{note}, with {count} formula{}", if count == 1 { "" } else { "s" }),
+                (count, words) => format!("{note}, with {count} formulas; kept as words, for it is no formula that is taken here: {}", words.join(", ")),
+            };
             return files.write(&to, &sheets::workbook(&tables), Origin::Made, &note);
         }
         let mark = if end == "tsv" { '\t' } else { ',' };
@@ -62,6 +67,15 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
             let made = docx::written(&page, &|name| named_beside(files, file, name), &|picture, end, size| as_png(shop, &from, picture, end, size).ok());
             files.write(&to, &made.bytes, Origin::Made, &without(note, &made.missing))
         }
+        "pptx" => {
+            if shape.shape != Shape::Words {
+                return Err(format!("Slides are made of words written as Markdown (.md), not of {}. {}", shape.called, deck::SHAPES));
+            }
+            let words = std::fs::read(&from).map(|words| text::decode(&words)).map_err(|error| error.to_string())?;
+            let name = to.rsplit('/').next().unwrap_or(&to);
+            let title = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            files.write(&to, &deck::pptx(title, &words)?, Origin::Made, &note)
+        }
         _ if shop.offers().writes.contains(&end) => {
             let (name, document) = files.place(&to)?;
             on_page(files, shop, file, |page| shop.rewrite(page, &document))?;
@@ -80,7 +94,7 @@ pub(super) fn ways(shop: &dyn Workshop) -> String {
     }
     ends.push("docx");
     ends.extend(offers.writes.iter().map(String::as_str).filter(|end| *end != "docx"));
-    ends.extend(["html", "txt", "csv", "xlsx", "png", "jpg"]);
+    ends.extend(["pptx", "html", "txt", "csv", "xlsx", "png", "jpg"]);
     format!("Files are made here as: {}.", ends.join(", "))
 }
 
@@ -224,6 +238,12 @@ fn tables(from: &Path, shape: Shape, end: &str) -> Result<Vec<sheets::Table>, St
         Shape::Office(Office::Sheet) => office::tables(&Zip::open(&bytes)?),
         Shape::Words => {
             let words = text::decode(&bytes);
+            if end == "md" {
+                let tables = sheets::under_headings(&words);
+                if !tables.is_empty() {
+                    return Ok(tables);
+                }
+            }
             let mark = if end == "tsv" { '\t' } else { sheets::mark(&words) };
             Ok(vec![sheets::Table { name: "Sheet1".into(), rows: sheets::rows(&words, mark) }])
         }

@@ -44,7 +44,7 @@ fn the_model_is_told_the_memory_and_the_conversation_in_the_chosen_language() {
         requests: Mutex::default(),
         content: " Focus. ",
     };
-    let answer = reply(&model, " why? ", &vault, &[], "Person: hi", "French").unwrap();
+    let answer = reply(&model, " why? ", &vault, &[], "Person: hi", "French", &[]).unwrap();
     assert_eq!(answer.answer, "Focus.");
     assert!(answer.memory_uses.is_empty());
     let asked = model.requests.lock().unwrap();
@@ -58,6 +58,27 @@ fn the_model_is_told_the_memory_and_the_conversation_in_the_chosen_language() {
         asked[0].messages[1].text,
         "The conversation so far:\nPerson: hi\n\nThe person's new message:\nwhy?"
     );
+}
+
+/// Asked "what is Sid?" on 2026-12-28, Sid said that its notes held nothing of it: it was told the person's notes were all it knew.
+#[test]
+fn asked_about_itself_it_knows_what_sid_is_and_the_services_that_are_on() {
+    let model = Asked {
+        requests: Mutex::default(),
+        content: "I am Sid.",
+    };
+    let skills = ["gmail", "google-calendar", "pdf"].map(|name| crate::skill::built_in(name).unwrap());
+    reply(&model, "What is Sid?", &Vault::default(), &[], "", "", &skills).unwrap();
+    let asked = model.requests.lock().unwrap();
+    let system = &asked[0].messages[0].text;
+    assert!(system.starts_with("You are Sid, "), "{system}");
+    let known = system.find("What you know of yourself:").unwrap();
+    assert!(known < system.find("What you hold of the person:").unwrap(), "what it is stands apart from what it knows of the person");
+    assert!(system.contains("Sid is a free web browser for Mac and Windows with an AI agent built in") && system.contains("Where things are"));
+    // The services are those of the skills that are on, in each one's own words; a skill that is no service is none.
+    let gmail = crate::skillset::by_name("gmail").unwrap().app.as_ref().unwrap();
+    assert!(system.contains(&format!("- {}: {}", gmail.title, gmail.summary)) && system.contains("- Google Calendar: "), "{system}");
+    assert!(!system.contains("- Notion: ") && !system.contains("- PDF"));
 }
 
 #[test]
@@ -76,7 +97,7 @@ fn chat_keeps_the_answer_separate_from_memory_activity() {
             "\n```"
         ),
     };
-    let reply = reply(&model, "Which seat?", &vault, &[], "", "").unwrap();
+    let reply = reply(&model, "Which seat?", &vault, &[], "", "", &[]).unwrap();
     assert_eq!(reply.answer, "You prefer a window seat.");
     let events = MemoryUse::events(reply.memory_uses, &vault, |_| true, |_| None, "chat", 0, 0);
     assert_eq!(events.len(), 1);
@@ -222,7 +243,7 @@ fn the_model_is_told_the_time_from_the_clock_and_not_left_to_guess_it() {
         requests: Mutex::default(),
         content: "It is the evening.",
     };
-    reply(&model, "What time is it?", &Vault::default(), &[], "", "").unwrap();
+    reply(&model, "What time is it?", &Vault::default(), &[], "", "", &[]).unwrap();
     let asked = model.requests.lock().unwrap();
     let system = &asked[0].messages[0].text;
     assert!(system.contains("The clock of the person's computer"));

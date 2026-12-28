@@ -1,6 +1,6 @@
-// Gmail's own page, read where the person's session already is (`gmail.rs`): the threads its list shows for a search, and a
-// thread whole from Gmail's print view of it. The platform runs it in a world of its own on a Gmail page it keeps out of
-// sight (`Page::site_page`); only what it returns leaves the page. A failure comes back as `{failed}`, in words the run reads.
+// Gmail's own page, read where the person's session already is (`gmail.rs`): the threads its list shows for a search. The
+// platform runs it in a world of its own on a Gmail page it keeps out of sight (`Page::site_page`); only what it returns
+// leaves the page. A failure comes back as `{failed}`, in words the run reads.
 async (argument) => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const text = (node) => (node && node.textContent ? node.textContent : '').replace(/\s+/g, ' ').trim();
@@ -38,66 +38,15 @@ async (argument) => {
     }
     return ordered([...found].filter(shown));
   };
-  // Gmail's word that the view has nothing in it ("No messages matched your search").
-  const empty = () => [...document.querySelectorAll('td.TC')].some(shown);
+  // Gmail's word that the view has nothing in it ("No matches"): what it writes right after the list of the view in sight,
+  // which has no words while a list is there or still loads. Once it stood in a cell of the list (`td.TC`).
+  const nothing = () => [...document.querySelectorAll('[role="main"] [gh="tl"] + *, td.TC')].find((node) => shown(node) && !node.closest('[role="contentinfo"]') && (node.innerText || '').trim()) || null;
+  const empty = () => !!nothing();
   const bold = (node) => !!node && Number.parseInt(getComputedStyle(node).fontWeight, 10) >= 600;
 
-  // A person and an address from "Name <address>", or an address alone.
-  const person = (words) => {
-    const found = /^\s*"?(.*?)"?\s*<([^>]+)>\s*$/.exec(words || '');
-    if (found) return { name: found[1].trim(), email: found[2].trim() };
-    const address = (words || '').trim();
-    return { name: '', email: address };
-  };
-  // The people of "A <a@x>, B <b@x>", split at the commas outside quotes and brackets.
-  const people = (words) => {
-    const parts = [];
-    let part = '', quoted = false, bracket = false;
-    for (const c of words || '') {
-      if (c === '"') quoted = !quoted;
-      if (c === '<') bracket = true;
-      if (c === '>') bracket = false;
-      if (c === ',' && !quoted && !bracket) { parts.push(part); part = ''; } else part += c;
-    }
-    parts.push(part);
-    return parts.map((p) => p.trim()).filter(Boolean).map(person);
-  };
   const when = (words) => {
     const parsed = Date.parse((words || '').replace(/[  ]/g, ' ').replace(/ at /, ' '));
     return Number.isNaN(parsed) ? (words || '') : new Date(parsed).toISOString();
-  };
-
-  // The body of a message as compact Markdown: links as [words][n] with the addresses under it, as `[n]: address`.
-  const markdown = (root) => {
-    const links = [];
-    const walk = (node) => {
-      if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, ' ');
-      if (node.nodeType !== 1) return '';
-      const tag = node.tagName.toLowerCase();
-      const inner = () => [...node.childNodes].map(walk).join('');
-      if (['script', 'style', 'head', 'title', 'meta', 'noscript'].includes(tag)) return '';
-      if (tag === 'br') return '\n';
-      if (/^h[1-6]$/.test(tag)) return `\n${'#'.repeat(Number(tag[1]))} ${inner().trim()}\n`;
-      if (tag === 'li') return `\n- ${inner().trim()}`;
-      if (tag === 'tr') return `\n${[...node.children].map((cell) => walk(cell).trim()).filter(Boolean).join(' | ')}\n`;
-      if (['p', 'div', 'section', 'article', 'header', 'footer', 'table', 'tbody', 'center', 'ul', 'ol'].includes(tag)) return `\n${inner().trim()}\n`;
-      if (tag === 'b' || tag === 'strong') { const words = inner().trim(); return words ? `**${words}**` : ''; }
-      if (tag === 'i' || tag === 'em') { const words = inner().trim(); return words ? `*${words}*` : ''; }
-      if (tag === 'blockquote') return `\n${inner().trim().split('\n').map((line) => `> ${line}`).join('\n')}\n`;
-      if (tag === 'hr') return '\n---\n';
-      if (tag === 'img') { const alt = node.getAttribute('alt'); return alt ? `[image: ${alt}]` : ''; }
-      if (tag === 'a') {
-        const href = node.getAttribute('href') || '';
-        const words = inner().trim();
-        if (!/^https?:/i.test(href) || !words) return words;
-        links.push(href);
-        return `[${words}][${links.length}]`;
-      }
-      return inner();
-    };
-    let out = walk(root).replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    if (links.length) out += `\n\n${links.map((href, at) => `[${at + 1}]: ${href}`).join('\n')}`;
-    return out;
   };
 
   // The threads the list in view shows, and where they stand in the whole of what was found.
@@ -125,11 +74,15 @@ async (argument) => {
       const date = row.querySelector('td.xW [title]') || [...row.querySelectorAll('[title]')].reverse().find((node) => /\d/.test(node.getAttribute('title') || '')) || row.querySelector('td.xW');
       return {
         threadId,
+        // A thread the person began has an id of another kind (`thread-a:…`), which makes no address: this one does.
+        ...(legacy && !threadId.startsWith('thread-f:') ? { legacyId: legacy.getAttribute('data-legacy-thread-id') } : {}),
         subject,
         snippet: snippet.trim().replace(/^[-–—]\s*/, '').trim(),
         timestamp: when(date ? date.getAttribute('title') || text(date) : ''),
         participants,
         isUnread: row.classList.contains('zE') || bold(subjectNode),
+        // The newest message of the thread that is no draft, for a look that asks: how an answer that went out is told.
+        ...(argument.marks ? { newest: (legacy && legacy.getAttribute('data-legacy-last-non-draft-message-id')) || '' } : {}),
       };
     });
     // No row, and not Gmail's word that nothing matched: the list was not read, which is no empty inbox. What the page
@@ -151,7 +104,7 @@ async (argument) => {
   const show = async (target) => {
     const decoded = (hash) => decodeURIComponent(hash.replace(/\+/g, ' '));
     if (decoded(location.hash) === decoded(target) && (rows().length || empty())) return;
-    for (const row of rows()) row.setAttribute('data-sid-seen', '1');
+    for (const node of [...rows(), nothing()]) if (node) node.setAttribute('data-sid-seen', '1');
     location.hash = target;
     let last = '';
     let steady = 0;
@@ -159,13 +112,15 @@ async (argument) => {
     while (Date.now() < end) {
       await sleep(250);
       const now = rows();
-      const fresh = now.length && !now[0].hasAttribute('data-sid-seen');
-      const key = `${now.length}:${now.map((row) => text(row)).join('|').length}:${empty()}`;
+      const first = now[0] || nothing();
+      const fresh = first && !first.hasAttribute('data-sid-seen');
+      const key = `${now.length}:${now.map((row) => text(row)).join('|').length}:${!!first}`;
       steady = key === last ? steady + 1 : 0;
       last = key;
-      if ((fresh || (empty() && !now.length)) && steady >= 2) return;
-      // Gmail may draw the new list in the rows it had: past six seconds a steady list is taken as it is.
-      if (Date.now() > end - 9000 && steady >= 4) return;
+      if (fresh && steady >= 2) return;
+      // Gmail may draw the new list in the rows it had: past six seconds a steady list is taken as it is. With nothing in
+      // sight Gmail is still loading, however steady that is.
+      if (first && Date.now() > end - 9000 && steady >= 4) return;
     }
   };
 
@@ -176,79 +131,6 @@ async (argument) => {
     const query = encodeURIComponent(argument.query).replace(/%20/g, '+');
     await show(`#search/${query}${page > 1 ? `/p${page}` : ''}`);
     return readList(offset, pageSize);
-  }
-
-  if (argument.op === 'thread') {
-    // The print view of a thread is one plain page with every message whole; Gmail asks for its account key (`ik`), which
-    // its page sets in `GLOBALS` (the tenth item) and in its own links.
-    const topLevel = (source) => {
-      const items = [];
-      let depth = 0, quote = '', escaped = false, item = '';
-      for (const c of source) {
-        if (quote) {
-          item += c;
-          if (escaped) escaped = false;
-          else if (c === '\\') escaped = true;
-          else if (c === quote) quote = '';
-          continue;
-        }
-        if (c === '"' || c === "'") { quote = c; item += c; continue; }
-        if (c === '[' || c === '{') { depth += 1; if (depth === 1) continue; }
-        if (c === ']' || c === '}') { depth -= 1; if (depth === 0) { items.push(item); break; } }
-        if (c === ',' && depth === 1) { items.push(item); item = ''; continue; }
-        if (depth >= 1) item += c;
-      }
-      return items;
-    };
-    const ik = (() => {
-      for (const script of document.querySelectorAll('script')) {
-        const source = script.textContent || '';
-        const at = source.indexOf('GLOBALS=');
-        if (at < 0) continue;
-        const value = (topLevel(source.slice(source.indexOf('[', at)))[9] || '').trim().replace(/^["']|["']$/g, '');
-        if (/^[0-9a-f]{6,16}$/i.test(value)) return value;
-      }
-      const found = /[?&]ik=([0-9a-f]{6,16})/i.exec(document.documentElement.innerHTML);
-      return found ? found[1] : '';
-    })();
-    const address = `/mail/u/${uid}/?${ik ? `ik=${ik}&` : ''}view=pt&search=all&permthid=${encodeURIComponent(argument.threadId)}`;
-    const response = await fetch(address, { credentials: 'include', cache: 'no-store' });
-    if (!response.ok) return { failed: `Gmail's print view of the thread answered HTTP ${response.status}.` };
-    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-    const tables = [...doc.querySelectorAll('table.message')];
-    if (!tables.length) {
-      return { failed: `Gmail did not show thread ${argument.threadId} for uid ${uid}: it may be another account's (try another uid), or gone. Its address in Gmail is gmail.threadUrl(${uid}, "${argument.threadId}").` };
-    }
-    const subject = text(doc.querySelector('.maincontent font[size="+1"]')) || text(doc.querySelector('title')).replace(/^Gmail\s*-\s*/, '');
-    const messages = tables.map((table) => {
-      const own = [...table.rows];
-      const head = own[0];
-      const from = person(text(head && head.cells[0]));
-      const lines = [...table.querySelectorAll('.recipient div')].map(text);
-      const field = (label) => {
-        const line = lines.find((words) => words.toLowerCase().startsWith(`${label}:`));
-        return line ? people(line.slice(label.length + 1)) : [];
-      };
-      const bodyRow = own.find((row, at) => at >= 1 && row.querySelector('table')) || own[own.length - 1];
-      const body = bodyRow ? (bodyRow.querySelector('table td') || bodyRow) : null;
-      const attachments = [...table.querySelectorAll('a[href*="view=att"]')].map((link) => ({
-        filename: text(link) || 'attachment',
-        url: new URL(link.getAttribute('href'), location.href).href,
-        inline: false,
-      }));
-      const message = /permmsgid=(msg-[af]:\d+)/.exec(attachments.length ? attachments[0].url : '');
-      return {
-        messageId: message ? message[1] : undefined,
-        from,
-        to: field('to'),
-        cc: field('cc'),
-        subject,
-        timestamp: when(text(head && head.cells[1])),
-        body: body ? (argument.bodyFormat === 'raw' ? body.innerHTML : markdown(body)) : '',
-        attachments,
-      };
-    });
-    return { threadId: argument.threadId, subject, messages };
   }
 
   return { failed: `gmail has no ${argument.op}.` };

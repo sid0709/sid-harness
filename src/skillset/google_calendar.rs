@@ -1,9 +1,12 @@
-//! google-calendar (`googleCalendar`): the person's Google Calendar, read with their own login and no tab, from the
-//! agenda Calendar serves for embedding a calendar (`/calendar/htmlembed`, AGENDA): the events of a range of days, each
-//! with its day, its time (none all day), its title and its address. A calendar is named by its id; the account's own is
-//! its address, as Google lists the accounts signed in. A calendar the account may not see is not found (404). Making
-//! an event is the person's: `createUrl` gives Calendar's own editor with the event filled in, to open in a tab, where
-//! they save it.
+//! google-calendar (`googleCalendar`): the person's Google Calendar with their own login and no tab, through the service Google
+//! documents for it (`google_calendar/api.rs`): the events of a range of days, each with its times, its place, its guests and its
+//! notes; and events made, changed and deleted with the person's leave (`google_calendar/write.rs`). When that service cannot be
+//! asked, the events are read from the agenda Calendar serves for embedding a calendar (`/calendar/htmlembed`, AGENDA), which has
+//! their titles and when they begin. A calendar is named by its id; the account's own is its address. `createUrl` gives
+//! Calendar's own editor with an event filled in, for a person who wants to save it themselves.
+
+mod api;
+mod write;
 
 use serde_json::{Map, Value, json};
 use time::{Date, Duration, Month, PrimitiveDateTime, Time};
@@ -19,12 +22,20 @@ pub(crate) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://calendar.google.com", "https://accounts.google.com"],
     pages: &["calendar.google.com"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=cl&continue=https://calendar.google.com/calendar/",
-    changes: None,
-    functions: &[Function { name: "events", run: events }, Function { name: "createUrl", run: create_url }],
+    changes: Some("add, change and delete events in your Google Calendar, and write to the guests you name"),
+    functions: &[
+        Function { name: "events", run: events },
+        Function { name: "event", run: write::event },
+        Function { name: "calendars", run: write::calendars },
+        Function { name: "createEvent", run: write::create },
+        Function { name: "updateEvent", run: write::update },
+        Function { name: "deleteEvent", run: write::delete },
+        Function { name: "createUrl", run: create_url },
+    ],
     prelude: "",
     app: Some(App {
         title: "Google Calendar",
-        summary: "See your events, and fill in new ones for you to save.",
+        summary: "See, add and change your events.",
         group: Group::Google,
         category: Category::Google,
         icon: "https://calendar.google.com/",
@@ -34,33 +45,45 @@ pub(crate) static SKILL: SiteSkill = SiteSkill {
 };
 
 const CALENDAR: &str = "https://calendar.google.com/calendar";
-/// The days an agenda covers when the call names no end.
+/// The days an agenda covers when the call names no end; and a search, before today and after.
 const DAYS: i64 = 7;
+const SEARCHED: (i64, i64) = (90, 365);
 
-/// `googleCalendar.events({from, to, uid, calendar, timeZone})`: the events from `from` to `to`, both days included
-/// (`2026-12-17`; today and the week after when not given), of `calendar` (the account's own when not given), with times
-/// in `timeZone` (an IANA name; the computer's offset when not given).
+/// `googleCalendar.events({from, to, query, uid, calendar, timeZone})`: the events from `from` to `to`, both days included
+/// (`2026-12-17`; today and the week after when not given, and with a `query` the months around it), of `calendar` (the account's own when not given), with times
+/// in `timeZone` (an IANA name; the computer's own when not given, and another one only with `elsewhere: true`); with `query`, those
+/// that hold its words.
 fn events(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let options = options(args.first())?;
     let uid = number_arg(options.get("uid"), "uid", 0)?;
     let today = crate::tools::clock::local_now().date();
+    let words = |key: &str| options.get(key).and_then(Value::as_str).map(str::trim).filter(|words| !words.is_empty());
+    let (zone, calendar, query) = (words("timeZone"), words("calendar"), words("query"));
+    // Words are looked for far and wide, since an event that is searched for is one whose day is not known.
+    let (back, ahead) = if query.is_some() { SEARCHED } else { (0, DAYS) };
     let from = match options.get("from").and_then(Value::as_str) {
         Some(day) => date(day)?,
-        None => today,
+        None => today - Duration::days(back),
     };
     let to = match options.get("to").and_then(Value::as_str) {
         Some(day) => date(day)?,
-        None => from + Duration::days(DAYS),
+        None => from.max(today) + Duration::days(ahead),
     };
     if to < from {
         return Err(format!("the agenda ends ({}) before it begins ({})", iso(to), iso(from)));
     }
-    let zone = options.get("timeZone").and_then(Value::as_str).map_or_else(local_zone, str::to_owned);
-    let calendar = match options.get("calendar").and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty()) {
+    let asked = api::events(ctx, &api::Place::of(&options, None)?, (from, to), query.unwrap_or_default());
+    let why = match asked {
+        Err(why) if query.is_none() && super::sign_in::heard(&why).is_none() && !why.starts_with(api::GUESSED) => why,
+        read => return read,
+    };
+    // The agenda is another way to the same events, with less of each.
+    let zone = zone.map_or_else(local_zone, str::to_owned);
+    let calendar = match calendar {
         Some(id) => id.to_string(),
         None => own_calendar(ctx, uid)?,
     };
-    let events = agenda(ctx, uid, &calendar, from, to, &zone)?;
+    let events = agenda(ctx, uid, &calendar, from, to, &zone).map_err(|error| if super::sign_in::heard(&error).is_some() { error } else { format!("{why} {error}") })?;
     Ok(json!({"calendar": calendar, "timeZone": zone, "from": iso(from), "to": iso(to), "events": events}))
 }
 
@@ -200,6 +223,7 @@ fn options(value: Option<&Value>) -> Result<Map<String, Value>, String> {
 }
 
 /// A day, or a day and a time of day.
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Moment {
     Day(Date),
     At(PrimitiveDateTime),
@@ -211,8 +235,7 @@ fn moment(text: &str) -> Result<Moment, String> {
         Some((day, at)) => {
             let parts: Vec<u8> = at.split(':').map(|part| part.parse().map_err(|_| format!("{text:?} is not a time (2026-12-24T10:00)"))).collect::<Result<_, _>>()?;
             let time = match parts.as_slice() {
-                [hour, minute] => Time::from_hms(*hour, *minute, 0),
-                [hour, minute, second] => Time::from_hms(*hour, *minute, *second),
+                [hour, minute] | [hour, minute, _] => Time::from_hms(*hour, *minute, 0),
                 _ => return Err(format!("{text:?} is not a time (2026-12-24T10:00)")),
             }
             .map_err(|_| format!("{text:?} is not a time of day"))?;

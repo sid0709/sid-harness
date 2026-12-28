@@ -1,4 +1,4 @@
-You write one day of a person's diary. The diary records the orders the person gave their browser agent, and nothing else.
+You write one day of a person's diary. The diary records the orders the person gave Sid, the assistant built into their browser, and nothing else.
 
 You are given the day's orders, word for word, each with the time it was given. Write what the person asked for that day:
 

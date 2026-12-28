@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!-- A stand-in for Gmail's page, by the marks Sid's scripts go by (seen on Gmail on 2026-12-28): its list with stars, boxes to tick
+     and the numbered buttons of its toolbar; a conversation with its links to answer; and the box for an answer, whose people are
+     folded until the keyboard comes there. -->
+<html><head><meta charset="utf-8"><style>.away { display: none } .row { height: 24px }</style></head>
+<body>
+<div role="main" id="list">
+  <div gh="mtb" id="bar" class="away">
+    <div role="button" act="7">Archive</div><div role="button" act="10">Delete</div><div role="button" act="1" id="read">Read</div><div role="button" act="2">Unread</div>
+    <div role="button" class="nf" id="more">More</div>
+  </div>
+  <table><tbody id="rows"></tbody></table>
+</div>
+<div role="main" id="thread" class="away"></div>
+<div role="menu" id="menu" class="away"><div role="menuitem" class="J-N">Snooze</div><div role="menuitem" class="J-N J-Ph" id="labels">Label as</div></div>
+<div role="menu" id="names" class="away"><div role="menuitemcheckbox" class="J-LC" title="Family" aria-checked="false"><div class="J-LC-Jo">x</div>Family</div><div role="menuitem" class="J-JK" act="14">Create new</div><div role="menuitem" class="J-JK away" id="apply">Apply</div></div>
+<span id="link_undo" class="away">Undo</span>
+<script>
+const $ = (id) => document.getElementById(id);
+const threads = [
+  { id: 'thread-a:r-12', hex: '18c9e1d2a3b4c501', subject: 'Lunch plans', newest: 'a1', inbox: true, trash: false, unread: true, starred: false, family: false },
+  { id: 'thread-f:1786000000000000002', hex: '18c9e1d2a3b4c502', subject: 'Report', newest: 'a2', inbox: true, trash: false, unread: false, starred: false, family: false, draft: 'My own words' },
+];
+window.sent = [];
+const ticked = new Set();
+const show = (which) => { $('list').classList.toggle('away', which !== 'list'); $('thread').classList.toggle('away', which !== 'thread'); };
+const bar = () => { $('bar').classList.toggle('away', !ticked.size); $('read').classList.toggle('away', ![...ticked].some((thread) => thread.unread)); };
+const holds = {
+  '-in:inbox': (t) => !t.inbox, 'in:inbox': (t) => t.inbox, 'in:trash': (t) => t.trash, 'is:read': (t) => !t.unread, 'is:unread': (t) => t.unread, 'is:starred': (t) => t.starred, '-is:starred': (t) => !t.starred,
+};
+const draw = (found) => {
+  $('rows').innerHTML = found.map((t) => `<tr class="zA ${t.unread ? 'zE' : 'yO'}" data-hex="${t.hex}"><td><div role="checkbox" aria-checked="false">o</div></td><td><span class="T-KT ${t.starred ? '' : 'aXw'}" role="button">*</span></td><td><span data-thread-id="#${t.id}" data-legacy-thread-id="${t.hex}" data-legacy-last-non-draft-message-id="${t.newest}">${t.subject}</span></td></tr>`).join('');
+  for (const row of $('rows').children) {
+    const thread = threads.find((one) => one.hex === row.dataset.hex);
+    row.addEventListener('click', (event) => {
+      const box = event.target.closest('[role="checkbox"]');
+      const star = event.target.closest('.T-KT');
+      if (box) {
+        ticked[ticked.has(thread) ? 'delete' : 'add'](thread);
+        box.setAttribute('aria-checked', String(ticked.has(thread)));
+        bar();
+      } else if (star) {
+        thread.starred = !thread.starred;
+        star.classList.toggle('aXw', !thread.starred);
+      } else open(thread);
+    });
+  }
+};
+const route = () => {
+  const view = decodeURIComponent(location.hash.replace(/\+/g, ' '));
+  if (!view.startsWith('#search/') || view.includes('/Qgrc')) return;
+  show('list');
+  setTimeout(() => {
+    ticked.clear();
+    bar();
+    draw(threads.filter((t) => Object.entries(holds).every(([word, is]) => !view.split(/[ /]/).includes(word) || is(t))));
+  }, 250);
+};
+addEventListener('hashchange', route);
+$('bar').addEventListener('click', (event) => {
+  const act = event.target.getAttribute('act');
+  for (const thread of ticked) Object.assign(thread, { 7: { inbox: false }, 10: { trash: true, inbox: false }, 1: { unread: false }, 2: { unread: true } }[act] || {});
+  if (event.target.id === 'more') $('menu').classList.remove('away');
+});
+$('labels').addEventListener('mouseenter', () => { $('names').classList.remove('away'); $('names').firstElementChild.setAttribute('aria-checked', String([...ticked].every((t) => t.family))); });
+$('names').addEventListener('click', (event) => {
+  const box = event.target.closest('.J-LC-Jo');
+  if (box) { const item = box.parentElement; item.setAttribute('aria-checked', String(item.getAttribute('aria-checked') !== 'true')); $('apply').classList.remove('away'); }
+  if (event.target.id === 'apply') for (const thread of ticked) thread.family = $('names').firstElementChild.getAttribute('aria-checked') === 'true';
+});
+addEventListener('keydown', (event) => { if (event.key === 'Escape') for (const id of ['menu', 'names', 'apply']) $(id).classList.add('away'); });
+
+// A conversation, and the box for an answer: Gmail fetches what it needs for the box first, so it comes a moment later.
+const open = (thread) => {
+  location.hash = `${location.hash}/Qgrc${thread.hex}`;
+  setTimeout(() => {
+    show('thread');
+    $('thread').innerHTML = '<div id="links"><span class="ams bkH" role="link">Reply</span><span class="ams bkG" role="link">Forward</span></div><div id="place"></div>';
+    $('thread').querySelector('.bkH').addEventListener('click', () => setTimeout(() => box(thread, 'Re: ', ['ana@example.com']), 700));
+    $('thread').querySelector('.bkG').addEventListener('click', () => setTimeout(() => box(thread, 'Fwd: ', []), 700));
+    if (thread.draft) box(thread, 'Re: ', ['ana@example.com'], thread.draft);
+  }, 200);
+};
+let made = 0;
+const person = (mail) => `<div data-hovercard-id="${mail}">${mail}</div>`;
+const box = (thread, sign, to, words = '') => {
+  $('links').classList.add('away');
+  $('place').innerHTML = `<div id="box"><div class="aoD hl" tabindex="0"><span email="${to[0] || ''}">${to[0] || 'Recipients'}</span></div>
+    <div id="people" class="away"><div name="to">${to.map(person).join('')}<input></div><span class="gQ pE">Cc</span><span class="gQ pB">Bcc</span><div name="cc" class="away"><input></div><div name="bcc" class="away"><input></div></div>
+    <input type="hidden" name="draft" value="#msg-a:r${made += 1}"><input name="subjectbox" value="${sign}${thread.subject}"><div contenteditable="true" g_editable="true">${words || '<span class="jKzJCd">Press / for Help me write</span>'}<br>${sign === 'Fwd: ' ? '<div class="gmail_quote">Forwarded: Shall we meet?</div>' : ''}</div>
+    <div id="hang"></div><input type="file" name="Filedata" multiple class="away"><span class="oG"></span><div role="button" data-tooltip="Send (Ctrl-Enter)" id="go">Send</div><div class="oh" role="button">Bin</div></div>`;
+  const at = (selector) => $('box').querySelector(selector);
+  const unfold = () => { at('.aoD').classList.add('away'); $('people').classList.remove('away'); };
+  at('.aoD').addEventListener('focus', unfold);
+  if (!to.length) unfold();
+  at('.pE').addEventListener('click', () => { at('[name="cc"]').classList.remove('away'); at('.pE').classList.add('away'); });
+  at('.pB').addEventListener('click', () => { at('[name="bcc"]').classList.remove('away'); at('.pB').classList.add('away'); });
+  for (const input of $('people').querySelectorAll('input')) input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && input.value) { input.insertAdjacentHTML('beforebegin', person(input.value)); input.value = ''; } });
+  const said = at('.oG');
+  let saving;
+  at('[contenteditable]').addEventListener('input', () => { at('.jKzJCd')?.remove(); said.textContent = 'Saving'; clearTimeout(saving); saving = setTimeout(() => { said.textContent = 'Saved'; if ($('box')) { thread.draft = at('[contenteditable]').innerText.trim(); document.documentElement.dataset.draft = thread.draft; } }, 300); });
+  at('[type="file"]').addEventListener('change', (event) => { for (const file of event.target.files) { const chip = document.createElement('div'); chip.className = 'dL'; chip.innerHTML = `<div class="vI">${file.name}</div><div role="progressbar"></div>`; $('hang').append(chip); file.text().then((words) => { chip.title = words; setTimeout(() => { chip.lastElementChild.remove(); chip.insertAdjacentHTML('beforeend', '<a class="dO">open</a>'); }, 400); }); } });
+  at('.oh').addEventListener('click', () => { delete thread.draft; delete document.documentElement.dataset.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); });
+  $('go').addEventListener('click', () => {
+    const who = (field) => [...$('box').querySelectorAll(`[name="${field}"] [data-hovercard-id]`)].map((node) => node.dataset.hovercardId);
+    document.documentElement.dataset.sent = JSON.stringify([...JSON.parse(document.documentElement.dataset.sent || '[]'), { to: who('to'), cc: who('cc'), subject: at('[name="subjectbox"]').value, body: at('[contenteditable]').innerText, files: [...$('hang').children].map((chip) => chip.title) }]);
+    delete thread.draft; delete document.documentElement.dataset.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); $('link_undo').classList.remove('away');
+  });
+};
+route();
+</script></body></html>

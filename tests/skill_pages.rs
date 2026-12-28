@@ -1,6 +1,6 @@
 //! The skills' page scripts run in real Chromium, as the platforms run them: in a world of their own on a page of the site the
 //! test browser keeps out of sight, the site itself made of fixtures (`browser/browser.mjs`), so that no site of the network is
-//! reached. Gmail's list read from its page and a thread from its print view; Slack's call with the token its storage holds,
+//! reached. Gmail's list read from its page; Slack's call with the token its storage holds,
 //! and the token taken out of what leaves the page; X's call with the CSRF token its cookie holds; Google's people lookup with
 //! the authorization made from its cookie. Run with:
 //!
@@ -92,29 +92,16 @@ setTimeout(() => {
 }, 300);
 </script></body></html>"##;
 
-const PRINTED: &str = r##"<html><head><title>Gmail - Lunch plans</title></head><body><div class="bodycontainer"><div class="maincontent"><table width="100%"><tr><td><font size="+1"><b>Lunch plans</b></font><br><font size="-1" color="#777">2 messages</font></td></tr></table><hr>
-<table width="100%" cellpadding="0" cellspacing="0" border="0" class="message"><tr><td><font size="-1"><b>Ana Kim </b>&lt;ana@example.com&gt;</font></td><td align="right"><font size="-1">Mon, Dec 14, 2026 at 9:41 AM</font></td></tr><tr><td colspan="2"><font size="-1" class="recipient"><div>To: Bo Lee &lt;bo@example.com&gt;, "Cy, Jr." &lt;cy@example.com&gt;</div><div>Cc: dee@example.com</div></font></td></tr><tr><td colspan="2"><table width="100%" cellpadding="12" cellspacing="0" border="0"><tr><td><div style="overflow: hidden;"><font size="-1"><p>Shall we meet at <b>noon</b>? See <a href="https://example.com/menu">the menu</a>.</p></font></div></td></tr></table></td></tr></table><hr>
-<table width="100%" cellpadding="0" cellspacing="0" border="0" class="message"><tr><td><font size="-1"><b>Bo Lee </b>&lt;bo@example.com&gt;</font></td><td align="right"><font size="-1">Mon, Dec 14, 2026 at 10:02 AM</font></td></tr><tr><td colspan="2"><font size="-1" class="recipient"><div>To: Ana Kim &lt;ana@example.com&gt;</div></font></td></tr><tr><td colspan="2"><table width="100%" cellpadding="12" cellspacing="0" border="0"><tr><td><div style="overflow: hidden;"><font size="-1">Noon works.<br>Bo</font></div></td></tr></table></td></tr></table></div></div></body></html>"##;
-
 #[test]
 fn the_skills_page_scripts_work_in_real_chromium() {
     let Some(chromium) = browser() else { return };
 
-    // Gmail: the list its page shows for a search, and a thread from its print view, with the account key the page holds.
+    // Gmail: the list its page shows for a search.
     chromium.fixture("GET", "https://mail.google.com/mail/u/0/", 200, MAILBOX, "text/html; charset=utf-8").unwrap();
-    chromium.fixture("GET", "https://mail.google.com/mail/u/0/?ik=0123abcdef&view=pt&search=all&permthid=thread-f%3A1786000000000000001", 200, PRINTED, "text/html; charset=utf-8").unwrap();
     let inbox = run(&chromium, "return await gmail.getInbox(0);", &["gmail"]).expect("the inbox is read");
     assert_eq!(inbox["results"][0], json!({"threadId": "thread-f:1786000000000000001", "subject": "Lunch plans", "snippet": "Shall we meet at noon?", "timestamp": inbox["results"][0]["timestamp"], "participants": [{"name": "Ana Kim", "email": "ana@example.com"}], "isUnread": true}));
     assert!(inbox["results"][0]["timestamp"].as_str().unwrap().starts_with("2026-12-14T"), "{inbox}");
     assert_eq!((inbox["results"][1]["isUnread"].clone(), inbox["total"].clone(), inbox["hasMore"].clone()), (json!(false), json!(2), json!(false)));
-    let thread = run(&chromium, "return await gmail.getThread(0, 'thread-f:1786000000000000001');", &["gmail"]).expect("the thread is read");
-    assert_eq!(thread["subject"], "Lunch plans");
-    let first = &thread["messages"][0];
-    assert_eq!(first["from"], json!({"name": "Ana Kim", "email": "ana@example.com"}));
-    assert_eq!(first["to"], json!([{"name": "Bo Lee", "email": "bo@example.com"}, {"name": "Cy, Jr.", "email": "cy@example.com"}]));
-    assert_eq!(first["cc"], json!([{"name": "", "email": "dee@example.com"}]));
-    assert_eq!(first["body"], "Shall we meet at **noon**? See [the menu][1].\n\n[1]: https://example.com/menu");
-    assert_eq!(thread["messages"][1]["body"], "Noon works.\nBo");
 
     // Another account's list, on a page of its own, read with none of Gmail's classes; and a page that shows no list is an
     // error that says what it held, never an empty inbox.
@@ -160,6 +147,41 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     assert!(time.parse::<u64>().is_ok() && digest.len() == 40 && digest.chars().all(|c| c.is_ascii_hexdigit()), "{authorization}");
     assert!(!authorization.contains("sapi-555"), "the cookie itself never goes out");
     assert_eq!(looked["headers"]["x-goog-authuser"], "1");
+
+    // An event saved with Google's own service: sent once, with the authorization made in the page, the kind of what is sent, and
+    // the name of the computer's time zone in place of the word that stands for it; then read again.
+    let service = "https://clients6.google.com/calendar/v3/calendars/primary/events";
+    let kept = r#"{"id":"x","status":"confirmed","summary":"Lunch","start":{"dateTime":"2096-12-24T12:30:00Z"},"end":{"dateTime":"2096-12-24T13:30:00Z"}}"#;
+    chromium.fixture("GET", "https://calendar.google.com/robots.txt", 200, "<script>document.cookie = 'SAPISID=sapi-556; domain=.google.com; path=/; secure';</script>", "text/html").unwrap();
+    chromium.fixture("POST", service, 200, kept, "application/json").unwrap();
+    chromium.fixture("GET", service, 200, kept, "application/json").unwrap();
+    let made = run(&chromium, "return await googleCalendar.createEvent({ title: 'Lunch', start: '2096-12-24T12:30', uid: 2 });", &["google-calendar"]).expect("the event is saved");
+    assert_eq!((made["verified"].clone(), made["event"]["time"].clone()), (json!(true), json!("12:30pm")), "{made}");
+    let asked: Vec<Value> = chromium.served().into_iter().filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).collect();
+    let saves: Vec<&Value> = asked.iter().filter(|request| request["method"] == "POST").collect();
+    assert_eq!((saves.len(), saves[0]["headers"]["content-type"].as_str(), saves[0]["headers"]["x-goog-authuser"].as_str()), (1, Some("application/json"), Some("2")));
+    let body = saves[0]["body"].as_str().unwrap();
+    assert!(body.contains("\"timeZone\":\"") && !body.contains("{zone}") && saves[0]["headers"]["authorization"].as_str().unwrap().starts_with("SAPISIDHASH "), "{body}");
+    assert!(asked.iter().any(|request| request["method"] == "GET" && !request["url"].as_str().unwrap().contains("zone}")), "{asked:?}");
+    // A presentation is made of a file: the words about it and its bytes go in one request, each a part of its own.
+    let service = "https://clients6.google.com/upload/drive/v2internal/files";
+    let view = r#"<body itemtype="http://schema.org/CreativeWork/PresentationObject"><div class="slide"><section style="background-image: url(x?pageid=p1&amp;rev=1)"><div class="shape" style="top:9px"><p style="font-size:26.0pt">Goal</p></div></section></div></body>"#;
+    chromium.fixture("GET", "https://docs.google.com/robots.txt", 200, "<script>document.cookie = 'SAPISID=sapi-557; domain=.google.com; path=/; secure';</script>", "text/html").unwrap();
+    chromium.fixture("GET", "https://docs.google.com/presentation/u/0/d/", 200, view, "text/html; charset=utf-8").unwrap();
+    chromium.fixture("POST", service, 200, r#"{"id":"1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"}"#, "application/json").unwrap();
+    let made = run(&chromium, "return await googleSlides.create('Plan', '## Goal');", &["google-slides"]).expect("the presentation is made");
+    assert_eq!((made["verified"].clone(), made["slides"][0]["title"].clone()), (json!(true), json!("Goal")), "{made}");
+    let sent: Vec<Value> = chromium.served().into_iter().filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).collect();
+    let line = sent[0]["headers"]["content-type"].as_str().unwrap().strip_prefix("multipart/related; boundary=").expect("the parts are told apart");
+    let body = sent[0]["body"].as_str().unwrap();
+    assert_eq!((sent.len(), body.matches(&format!("--{line}")).count()), (1, 3), "two parts, and their end");
+    assert!(body.contains("\"title\":\"Plan\"") && body.contains("content-type: application/vnd.openxmlformats-officedocument.presentationml.presentation\r\n\r\nPK"), "{}", body.chars().take(600).collect::<String>());
+    // A zone that is not the computer's is refused in the page, before anything is sent, unless it is said to be meant.
+    let guessed = "{ title: 'Lunch', start: '2096-12-24T12:30', timeZone: 'Pacific/Kiritimati' }";
+    let sent = chromium.served().len();
+    let error = run(&chromium, &format!("return await googleCalendar.createEvent({guessed});"), &["google-calendar"]).expect_err("a guessed zone is no place to save for");
+    assert!(error.contains("Pacific/Kiritimati is another time") && error.contains("Nothing was done"), "{error}");
+    assert_eq!(chromium.served().iter().skip(sent).filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).count(), 0);
 }
 
 #[test]

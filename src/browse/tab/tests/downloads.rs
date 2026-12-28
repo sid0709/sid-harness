@@ -183,3 +183,56 @@ fn one_that_is_long_in_coming_goes_on_beside_the_run_and_one_that_never_begins_i
 
 /// The time a file asked for is given to be whole, in the tests.
 const WAITED: Duration = Duration::from_millis(600);
+
+/// A skill hands its site a file of the chat, by the name the run knows it by, and keeps what the site gave among them.
+#[test]
+fn a_skill_is_lent_a_file_of_the_chat_and_keeps_what_its_site_gave() {
+    use crate::{browse::SkillRequest, repl::SessionPort};
+    let folder = Folder::new("lent");
+    let (tab, files, _) = with_downloads(&folder, vec![], vec![]);
+    files.write("sheets/prices.csv", b"item,price\n", Origin::Made, "").unwrap();
+    let mut port = super::super::session::Signed(&tab);
+    let ask = |name: &str, most: u64| SkillRequest::File { name: name.into(), most };
+    let lent = port.native(&ask("chat-file:sheets/prices.csv", 100)).unwrap();
+    assert_eq!((lent["name"].as_str(), lent["media"].as_str(), lent["bytes"].as_u64(), lent["data"].as_str()), (Some("prices.csv"), Some("text/csv"), Some(11), Some("aXRlbSxwcmljZQo=")));
+    assert!(!lent.to_string().contains("sid-downloads"), "where it is on the disk is not said");
+    let gone = port.native(&ask("guests.csv", 100)).unwrap_err();
+    assert!(gone.contains("The files: sheets/prices.csv"), "{gone}");
+    assert!(port.native(&ask("prices.csv", 5)).unwrap_err().contains("too large"));
+    let kept = port.native(&SkillRequest::Keep { name: "answer.txt".into(), bytes: b"yes".to_vec(), note: "from a mail".into() }).unwrap();
+    assert_eq!(kept["name"], "answer.txt");
+    let kept = files.find("answer.txt").unwrap();
+    assert_eq!((kept.origin, kept.note.as_str()), (Origin::Saved, "from a mail"));
+}
+
+/// A skill has the browser download a file that its site gives to no page, and the look after it does not tell of it again.
+#[test]
+fn a_skill_has_a_file_downloaded_into_the_chat() {
+    use crate::{browse::SkillRequest, repl::SessionPort};
+    let folder = Folder::new("skill");
+    let file = folder.came("7", "plan.pdf", "%PDF-1.7 the plan");
+    let (mut tab, files, asked) = with_downloads(&folder, Vec::new(), vec![vec![], vec![], vec![file.clone()], vec![file]]);
+    tab.observe(false).unwrap();
+    let kept = super::super::session::Signed(&tab).native(&SkillRequest::Download { url: "https://files.example/plan.pdf".into() }).unwrap();
+    assert_eq!((kept["name"].as_str(), kept["bytes"].as_u64()), (Some("plan.pdf"), Some(17)));
+    assert!(files.find("plan.pdf").is_some() && asked.lock().unwrap().iter().any(|call| call.contains("plan.pdf")));
+    assert!(told(&mut tab).is_empty(), "it is known already");
+}
+
+/// A script makes a file, has it made into another and hands it on, all in one go, with the calls of the files tool written any way.
+#[test]
+fn a_script_makes_a_file_of_the_chat_and_has_it_made_into_another() {
+    use crate::repl::{Script, run_script};
+    let folder = Folder::new("made");
+    let (tab, files, _) = with_downloads(&folder, vec![], vec![]);
+    let run = |source: &str| run_script(&Script { source: source.into(), ..Script::default() }, &mut super::super::session::Signed(&tab));
+    let said = run("await files.write({ file: 'costs.csv', text: 'Item,Price\\nTea,4.5\\nTotal,=SUM(B2:B2)', note: 'the costs' }); const made = await files.convert('costs.csv', 'costs.xlsx'); return [made, await files.read('costs.xlsx'), await files.list()];").unwrap();
+    assert!(said.contains("with 1 formula") && said.contains("3: Total | 4.5") && said.contains("costs.csv"), "{said}");
+    assert_eq!((files.find("costs.csv").unwrap().note.as_str(), files.find("costs.xlsx").is_some()), ("the costs", true));
+    let said = run("await files({ do: 'write', file: 'a.md', text: '# Tea\\n\\n## Kinds\\n- green' }); return [await files({ do: 'convert', file: 'a.md', to: 'a.pptx' }), Object.keys(files).length];").unwrap();
+    assert!(said.contains("a.pptx — PowerPoint file") && said.contains(",7]"), "{said}");
+    assert!(run("return await files({ file: 'a.md' });").unwrap_err().contains("is one of read"));
+    let error = run("return await files.convert({ file: 'costs.xlsx', to: 'costs.pdf' });").unwrap_err();
+    assert!(error.contains("files.convert: This device cannot do that"), "{error}");
+    assert!(run("return await files.read('gone.txt');").unwrap_err().contains("The files: "));
+}

@@ -2,16 +2,34 @@
 name: pptx
 description: For a PowerPoint (.pptx) deck to be read, made or changed.
 keywords: powerpoint, pptx, slides, deck, presentation, slide deck
+called: powerpoint, power point
 ---
+Work on the file itself, with the files tool, not in a page. For a deck in Google Slides, the google-slides skill makes one there.
+
 Reading
 - files, "read": the words of every slide. A deck behind a link, in a mail or on a drive becomes a file with a download action first.
 
-Making or changing one
-- When a PDF of the slides will do: write them as a web page, one page to a slide, and convert that with the files tool.
-- A .pptx is made and changed in the web slides editor the person is signed in to, for the files tool makes none. Work in a copy of a deck that is there already, unless they asked for the original to be changed, and keep its notes, pictures and layouts. Get the file with File > Download.
+Making one
+1. Plan it: a slide for each main point, in order. What the person did not tell you (names, figures, an address) is never made up and no reason to ask first: write what can be said, put [address] where it is missing, and say in the answer which places are theirs to fill in.
+2. Write the slides as Markdown and convert them, both in the same answer: files, "write" deck.md, then "convert" to deck.pptx.
+```
+# Title of the deck
+The line under it, on the title slide
 
-What makes it good
-1. Plan first: one line for each slide, its one main point, in order. Detail goes in the speaker notes. Never make up a figure or a quote.
-2. Text goes in the boxes of the slide's layout: click the box and type it whole. The slide is a canvas: place and size things with the menus and the side panel (visual-browse skill).
-3. Sizes that read well: a title 36 to 44 points and bold, a heading 20 to 24, body text 14 to 18, a source 10 to 12. Keep the edges clear.
-4. In the end look at every slide: the text fits its box, the order is right, and no placeholder text is left.
+## Title of a slide
+- a point, one line long
+  - a smaller one under it
+Notes: what the speaker says, with the detail
+
+## A slide with a table
+| Item | Price |
+| --- | --- |
+| Tea | 4.50 |
+```
+3. Three to six points to a slide. Read what the answer says it holds: the order is right, and nothing is missing.
+- Pictures, charts and a template of the person's are not put in here: say so, and make the rest.
+- When a PDF of the slides will do: write them as a web page, one page to a slide, and convert that.
+
+Changing one
+- One made here, or with nothing but words: read it, write its Markdown anew with what changes, and convert it under a new name.
+- One with pictures, notes, layouts or a look to keep: with python-pptx in a program when the computer has it, changing only what was asked. Else in the web slides editor the person is signed in to: work in a copy, unless they asked for the original to be changed, click a box and type it whole, look at every slide in the end, and get the file with File > Download.

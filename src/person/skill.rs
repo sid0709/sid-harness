@@ -28,8 +28,9 @@ pub const LIBRARY_FOLDER: &str = "skills";
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
 pub const MAX_BODY_CHARS: usize = crate::TEXT_CHARS;
-/// The most skills a run may read the text of. How many are on is not limited: a run is told a line of each.
-pub const MAX_READ: usize = 2;
+/// The most skills a run may read the text of: one for each service of a request that goes from one to another, and one for the kind
+/// of file it carries. How many are on is not limited: a run is told a line of each.
+pub const MAX_READ: usize = 3;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.
 const MAX_FILE_BYTES: u64 = crate::TEXT_BYTES as u64;
 
@@ -71,7 +72,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn { name: "notification-activation", title: "Notification Activation", icon: "bell.badge", group: Group::System, text: include_str!("skills/notification-activation/SKILL.md") },
     BuiltIn { name: "skill-creator", title: "Skill Creator", icon: "hammer", group: Group::System, text: include_str!("skills/skill-creator/SKILL.md") },
     BuiltIn { name: "visualize", title: "Visualize", icon: "chart.bar", group: Group::System, text: include_str!("skills/visualize/SKILL.md") },
-    BuiltIn { name: "sid-settings", title: "Sid", icon: "gearshape", group: Group::System, text: include_str!("skills/sid-settings/SKILL.md") },
+    BuiltIn { name: "sid-settings", title: "Sid Settings", icon: "gearshape", group: Group::System, text: include_str!("skills/sid-settings/SKILL.md") },
     BuiltIn { name: "secure-form", title: "Secure Form", icon: "lock.shield", group: Group::System, text: include_str!("skills/secure-form/SKILL.md") },
     BuiltIn { name: "onboarding", title: "Onboarding", icon: "hand.wave", group: Group::System, text: include_str!("skills/onboarding/SKILL.md") },
     BuiltIn { name: "browser-tabs", title: "Browser Tabs", icon: "square.on.square", group: Group::BuiltIn, text: include_str!("skills/browser-tabs/SKILL.md") },
@@ -106,13 +107,16 @@ pub struct Skill {
     /// Words that point to it, for the page that lists skills; the run does not read them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    /// What people call the thing it is for, beside its name and title: a request with one of these names the skill (`named`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub called: Vec<String>,
     /// What it says, as a procedure: read only when the model asks for it.
     pub body: String,
 }
 
 impl Skill {
     /// Reads the text of a `SKILL.md`: a header between two lines of `---` with `name`, `description` and, as it likes,
-    /// `keywords` (a value may be in double quotes), then the instructions.
+    /// `keywords` and `called` (a value may be in double quotes), then the instructions.
     pub fn parse(text: &str) -> Result<Skill, String> {
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         if lines.next().map(str::trim) != Some("---") {
@@ -134,10 +138,12 @@ impl Skill {
         }
         let body = lines.collect::<Vec<_>>().join("\n").trim().to_string();
         let field = |key: &str| header.iter().find(|(known, _)| known == key).map(|(_, value)| value.trim().to_string()).unwrap_or_default();
+        let list = |key: &str| field(key).split(',').map(|word| word.trim().trim_matches(['[', ']']).trim().to_string()).filter(|word| !word.is_empty()).collect();
         let skill = Skill {
             name: field("name"),
             description: field("description"),
-            keywords: field("keywords").split(',').map(|word| word.trim().trim_matches(['[', ']']).trim().to_string()).filter(|word| !word.is_empty()).collect(),
+            keywords: list("keywords"),
+            called: list("called"),
             body,
         };
         skill.check()?;

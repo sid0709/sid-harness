@@ -2,7 +2,7 @@
 //! arguments as JSON, runs the skill's code with the script's port and leave, and hands its answer back as a value. A skill
 //! the script names that the person turned off is a global that says so.
 
-use boa_engine::object::ObjectInitializer;
+use boa_engine::object::{FunctionObjectBuilder, ObjectInitializer};
 use boa_engine::property::Attribute;
 use boa_engine::{Context, JsResult, JsString, JsValue, NativeFunction, Source, js_string};
 use serde_json::Value;
@@ -20,6 +20,7 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
         if !on && !used_in(source).contains(&skill.name) {
             continue;
         }
+        let realm = context.realm().clone();
         let mut object = ObjectInitializer::new(context);
         for (index, function) in skill.functions.iter().enumerate() {
             let native = if on {
@@ -27,7 +28,10 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
             } else {
                 NativeFunction::from_copy_closure(move |_this, _args, _context| Err(js::error(off(SKILLS[at]))))
             };
-            object.function(native, JsString::from(function.name), 0);
+            // `Object.keys` names the functions, for a script that does not know what a skill has.
+            let seen = if function.name.starts_with("__") { Attribute::WRITABLE } else { Attribute::all() };
+            let name = JsString::from(function.name);
+            object.property(name.clone(), FunctionObjectBuilder::new(&realm, native).name(name).constructor(false).build(), seen);
         }
         // A prelude's way to say the site showed it no login, in the words the run hears (`sign_in.rs`).
         let signed_out = NativeFunction::from_copy_closure(move |_this, args, context| {
@@ -38,12 +42,54 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
         let object = object.build();
         context.register_global_property(JsString::from(skill.global), object, Attribute::all()).map_err(shown)?;
     }
+    files(context).map_err(shown)?;
     for skill in SKILLS.iter().filter(|skill| given.iter().any(|name| name == skill.name)) {
         if !skill.prelude.is_empty() {
             context.eval(Source::from_bytes(skill.prelude.as_bytes())).map_err(|error| format!("the {} skill did not start: {error}", skill.name))?;
         }
     }
     Ok(())
+}
+
+/// What the files tool does, by the names a script calls it by, and the arguments each takes in a row.
+const FILES: [(&str, &[&str]); 7] = [("read", &["file"]), ("find", &["words", "file"]), ("write", &["file", "text"]), ("change", &["file", "old", "new"]), ("convert", &["file", "to"]), ("unpack", &["file"]), ("list", &[])];
+
+/// Binds `files`: the files tool's calls (`work::tool`) in a script, so that a file is made and handed on in one go. A script wrote
+/// `files.write(…)` before it gave the file to a skill, as readily as it calls one, and was told that there is no such thing
+/// (2026-12-28). Each gives what the tool says.
+fn files(context: &mut Context) -> JsResult<()> {
+    let realm = context.realm().clone();
+    // `files({do: "write", …})` is the tool's own way to be called.
+    let whole = NativeFunction::from_copy_closure(|_this, args, context| {
+        let given = args.first().map(|arg| to_json(arg, context)).transpose()?.and_then(|given| given.as_object().cloned()).unwrap_or_default();
+        done(given, "files", context)
+    });
+    let object = FunctionObjectBuilder::new(&realm, whole).name(js_string!("files")).constructor(false).build();
+    for (index, (name, _)) in FILES.iter().enumerate() {
+        let native = NativeFunction::from_copy_closure(move |_this, args, context| {
+            let (name, row) = FILES[index];
+            let mut given = serde_json::Map::new();
+            let mut row = row.iter();
+            for arg in args {
+                match to_json(arg, context)? {
+                    Value::Object(fields) => given.extend(fields),
+                    value => given.extend(row.next().map(|field| ((*field).to_string(), value))),
+                }
+            }
+            given.insert("do".into(), name.into());
+            done(given, &format!("files.{name}"), context)
+        });
+        let name = JsString::from(*name);
+        let call = FunctionObjectBuilder::new(&realm, native).name(name.clone()).constructor(false).build();
+        object.create_data_property_or_throw(name, call, context)?;
+    }
+    context.register_global_property(js_string!("files"), object, Attribute::all())
+}
+
+/// One call of the files tool: what it says, or why it was not done.
+fn done(given: serde_json::Map<String, Value>, by: &str, context: &mut Context) -> JsResult<JsValue> {
+    let said = js::files_call()?.native(&crate::browse::SkillRequest::Files(Value::Object(given))).map_err(|why| js::error(format!("{by}: {why}")))?;
+    from_json(&said, context)
 }
 
 /// What a function of a skill the person turned off answers.
@@ -84,6 +130,10 @@ struct Through(js::Port);
 impl SessionPort for Through {
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {
         self.0.fetch(call)
+    }
+
+    fn fetch_all(&mut self, calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+        self.0.fetch_all(calls)
     }
 
     fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {

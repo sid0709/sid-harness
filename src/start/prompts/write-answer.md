@@ -1,4 +1,4 @@
-A person asked an agent that uses a web browser for them:
+A person asked Sid, the assistant built into their web browser:
 
 {{request}}
 

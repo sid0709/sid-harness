@@ -2,9 +2,10 @@
 //! with the storage of the run's tab, so no cookie value ever reaches the agent: it is told only whether a login
 //! exists, by the names of the cookies. Moved from Sid's desktop browser (`browser/profile.rs`) as it was.
 
-use serde_json::Value;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
 
-use super::Tab;
+use super::{Tab, downloads::Came};
 use crate::{
     browse::{SessionFetch, SitePage},
     repl::{FetchCall, FetchReply, SessionPort},
@@ -46,6 +47,20 @@ impl SessionPort for Signed<'_> {
                 self.0.diagnostic(data.clone());
                 Ok(Value::Null)
             }
+            SkillRequest::Files(arguments) => {
+                let workspace = self.0.files.as_ref().ok_or(NO_FILES)?;
+                crate::work::tool::Files { workspace, shop: &*self.0.shop, eyes: None }.done(arguments).map(Value::String)
+            }
+            SkillRequest::File { name, most } => self.0.lend_file(name, *most),
+            SkillRequest::Keep { name, bytes, note } => {
+                let files = self.0.files.as_ref().ok_or(NO_FILES)?;
+                let kept = files.add(name, bytes, crate::work::Origin::Saved, note)?;
+                Ok(json!({"name": kept.name, "line": kept.line()}))
+            }
+            SkillRequest::Download { url } => match self.0.fetch_file(url)? {
+                Came::Kept(kept) => Ok(json!({"name": kept.name, "line": kept.line(), "bytes": kept.bytes})),
+                Came::Coming(still) => Err(still),
+            },
         }
     }
 
@@ -54,7 +69,31 @@ impl SessionPort for Signed<'_> {
     }
 }
 
+const NO_FILES: &str = "this run has no folder of files";
+
 impl Tab {
+    /// A file of the chat as a skill hands it to its site: only one the run may upload to a page as well, and never one of the
+    /// vault, whose leave is asked at the upload itself.
+    fn lend_file(&self, name: &str, most: u64) -> Result<Value, String> {
+        let files = self.files.as_ref().ok_or(NO_FILES)?;
+        let named = name.trim();
+        let named = named.strip_prefix(crate::work::UPLOADED).unwrap_or(named);
+        let Some(file) = files.find(named) else {
+            if self.vault.file_for(named).is_some() && !named.is_empty() {
+                return Err(format!("{named:?} is a file of the person's vault, not one of this chat: attach it with an upload in a tab, where they are asked for it."));
+            }
+            let there: Vec<String> = files.files().into_iter().map(|file| file.name).collect();
+            let there = if there.is_empty() { "This chat has no files yet: the files tool makes one, a download saves one.".into() } else { format!("The files: {}.", there.join(", ")) };
+            return Err(format!("There is no one file {named:?} in this chat. {there}"));
+        };
+        if file.bytes > most {
+            return Err(format!("{} is too large for this: {}, and {} is the most.", file.name, crate::work::size(file.bytes), crate::work::size(most)));
+        }
+        let bytes = std::fs::read(files.folder().join(&file.name)).map_err(|error| format!("{} could not be read: {error}", file.name))?;
+        let shown = file.name.rsplit('/').next().unwrap_or(&file.name);
+        Ok(json!({"name": shown, "media": file.media, "bytes": bytes.len(), "data": STANDARD.encode(bytes)}))
+    }
+
     /// Whether the run's tab holds a login for `origin`, by the names of the cookies its storage
     /// would send there.
     pub(super) fn signed_in(&self, origin: &str) -> Result<(), String> {

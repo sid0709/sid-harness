@@ -67,3 +67,39 @@ fn a_whole_hour_offset_is_a_zone_calendar_knows() {
     let zone = local_zone();
     assert!(zone == "UTC" || zone.starts_with("Etc/GMT"), "{zone}");
 }
+
+/// What Calendar's service gives of a week: an event in the zone asked for, one of whole days, one of the day after, a cancelled one.
+#[test]
+fn the_events_of_the_days_come_from_calendars_service_with_all_they_have() {
+    let items = json!([
+        {"id": "a1", "status": "confirmed", "summary": "Dentist", "location": "Main St 1", "description": "Bring <b>the card</b>", "hangoutLink": "https://meet.google.com/abc", "htmlLink": "https://www.google.com/calendar/event?eid=YTEgYW5hQG0&ctz=UTC",
+         "start": {"dateTime": "2026-12-24T09:05:00+09:00"}, "end": {"dateTime": "2026-12-24T10:00:00+09:00"}, "attendees": [{"email": "bo@example.com", "displayName": "Bo", "responseStatus": "declined"}], "recurringEventId": "a"},
+        {"id": "a2", "status": "confirmed", "start": {"date": "2026-12-24"}, "end": {"date": "2026-12-26"}},
+        {"id": "a3", "status": "confirmed", "summary": "Later", "start": {"dateTime": "2026-12-26T00:30:00+09:00"}, "end": {"dateTime": "2026-12-26T01:00:00+09:00"}},
+        {"id": "a4", "status": "cancelled", "start": {"date": "2026-12-24"}, "end": {"date": "2026-12-25"}},
+    ]);
+    let mut site = FakeSite::new().page("https://calendar.google.com", move |call| {
+        let url = call.argument["url"].as_str().unwrap();
+        assert!(url.starts_with("https://clients6.google.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=2026-12-23T00:00:00Z&timeMax=2026-12-27T00:00:00Z&timeZone=Asia%2FSeoul&q=card&key="), "{url}");
+        Ok(json!({"status": 200, "text": json!({"summary": "ana@example.com", "timeZone": "Asia/Seoul", "items": items}).to_string()}))
+    });
+    let read = call(&SKILL, "events", &[json!({"from": "2026-12-24", "to": "2026-12-25", "timeZone": "Asia/Seoul", "query": "card"})], &mut site).unwrap();
+    assert_eq!((&read["calendar"], &read["timeZone"], read["events"].as_array().unwrap().len()), (&json!("ana@example.com"), &json!("Asia/Seoul"), 2));
+    assert_eq!(read["events"][0], json!({"id": "a1", "title": "Dentist", "date": "2026-12-24", "day": "Thu Dec 24, 2026", "time": "9:05am", "allDay": false, "start": "2026-12-24T09:05", "end": "2026-12-24T10:00", "url": "https://calendar.google.com/calendar/event?eid=YTEgYW5hQG0",
+        "location": "Main St 1", "details": "Bring the card", "meet": "https://meet.google.com/abc", "guests": [{"email": "bo@example.com", "name": "Bo", "answer": "no"}], "seriesId": "a"}));
+    assert_eq!((&read["events"][1]["title"], &read["events"][1]["end"], &read["events"][1]["allDay"]), (&json!("(No title)"), &json!("2026-12-25"), &json!(true)), "the last day is the last one it takes");
+    assert!(site.sent().is_empty(), "nothing else is asked for");
+}
+
+/// With the service not to be asked, the agenda gives the days; a search in it could not be told from a list, and says what went wrong.
+#[test]
+fn the_agenda_is_read_when_calendars_service_cannot_be_asked() {
+    let agenda = || FakeSite::new().get("https://calendar.google.com/calendar/htmlembed?src=c&", 200, AGENDA).page("https://calendar.google.com", |_| Ok(json!({"status": 500, "text": "Backend Error"})));
+    let read = call(&SKILL, "events", &[json!({"calendar": "c", "from": "2026-12-24", "to": "2026-12-25"})], &mut agenda()).unwrap();
+    assert_eq!(read["events"][1]["title"], "Lunch & gifts");
+    let error = call(&SKILL, "events", &[json!({"calendar": "c", "query": "gifts"})], &mut agenda()).unwrap_err();
+    assert!(error.contains("HTTP 500") && error.contains("Backend Error"), "{error}");
+    let mut site = FakeSite::new().page("https://calendar.google.com", |_| Ok(json!({"status": 200, "text": json!({"items": [{"id": "c1", "summary": "Mine", "summaryOverride": "Work", "timeZone": "UTC", "accessRole": "owner", "primary": true}, {"id": "c2", "summary": "Holidays", "accessRole": "reader"}]}).to_string()})));
+    let calendars = call(&SKILL, "calendars", &[], &mut site).unwrap();
+    assert_eq!((&calendars[0]["name"], &calendars[0]["canWrite"], &calendars[0]["own"], &calendars[1]["canWrite"]), (&json!("Work"), &json!(true), &json!(true), &json!(false)));
+}

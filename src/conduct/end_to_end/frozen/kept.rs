@@ -275,7 +275,7 @@ impl Book {
             return text;
         }
         let timed = |line: &str| CLOCK.iter().find(|key| line.trim_start().starts_with(&format!("\"{key}\":")));
-        text.split('\n').map(|line| timed(line).map_or_else(|| line.to_owned(), |key| format!("  \"{key}\": (the clock)"))).collect::<Vec<_>>().join("\n")
+        text.split('\n').filter(|line| !line.starts_with("  \"timeZone\":")).map(|line| timed(line).map_or_else(|| line.to_owned(), |key| format!("  \"{key}\": (the clock)"))).collect::<Vec<_>>().join("\n")
     }
 
     /// Writes a text down by its paragraphs, naming those written before.

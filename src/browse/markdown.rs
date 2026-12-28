@@ -75,6 +75,43 @@ fn block(lines: &[&str], at: usize, out: &mut Written) -> usize {
     at + 1
 }
 
+/// The Markdown with a blank line between its blocks, for a reader that takes lines standing together for one paragraph: here a line
+/// is a paragraph of its own (`written`). The lines of a list, a table, a quote or of code stay together.
+pub fn spaced(markdown: &str) -> String {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Of {
+        Line,
+        List,
+        Table,
+        Quote,
+        Code,
+    }
+    let mut out = String::with_capacity(markdown.len() + 64);
+    let (mut before, mut fenced) = (None, false);
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        let fence = trimmed.starts_with("```");
+        let of = match trimmed {
+            _ if fence || fenced => Some(Of::Code),
+            "" => None,
+            _ if list_item(line).is_some() || (before == Some(Of::List) && line.starts_with([' ', '\t'])) => Some(Of::List),
+            _ if trimmed.starts_with('|') => Some(Of::Table),
+            _ if trimmed.starts_with('>') => Some(Of::Quote),
+            _ => Some(Of::Line),
+        };
+        if before.is_some() && of.is_some() && (before != of || of == Some(Of::Line)) {
+            out.push('\n');
+        }
+        out.push_str(line);
+        out.push('\n');
+        if fence {
+            fenced = !fenced;
+        }
+        before = of;
+    }
+    out
+}
+
 fn piece(out: &mut Written, plain: String) {
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     if !plain.is_empty() {
@@ -162,7 +199,7 @@ fn is_separator(line: &str) -> bool {
 }
 
 /// The cells of a row, a pipe written `\|` kept in its cell.
-fn cells(line: &str) -> Vec<String> {
+pub(crate) fn cells(line: &str) -> Vec<String> {
     let inner = line.strip_prefix('|').unwrap_or(line);
     let inner = inner
         .strip_suffix('|')
@@ -258,7 +295,10 @@ fn list(lines: &[&str], at: usize, out: &mut Written) -> usize {
 }
 
 /// What can stand within a line.
-enum Token<'a> {
+#[derive(Clone, Copy)]
+pub(crate) enum Token<'a> {
+    /// The words between the marks (`tokens`).
+    Plain(&'a str),
     Code(&'a str),
     Strong(&'a str),
     Em(&'a str),
@@ -269,6 +309,27 @@ enum Token<'a> {
     /// A link's words alone.
     Words(&'a str),
     Address(&'a str),
+}
+
+/// A line in its pieces, for whoever writes it in a way of their own. `depth`: how many marks it already stands within.
+pub(crate) fn tokens(text: &str, depth: usize) -> Vec<Token<'_>> {
+    let (mut out, mut run, mut at) = (Vec::new(), 0, 0);
+    while at < text.len() {
+        let Some((token, used)) = token(text, at, depth) else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        if run < at {
+            out.push(Token::Plain(&text[run..at]));
+        }
+        out.push(token);
+        at += used;
+        run = at;
+    }
+    if run < text.len() {
+        out.push(Token::Plain(&text[run..]));
+    }
+    out
 }
 
 /// A line's HTML, and its words as the editor shows them.
@@ -287,6 +348,10 @@ fn write_inline(text: &str, html: &mut String, plain: &mut String, depth: usize)
             html.push_str(&escape(&text[run..at]));
             plain.push_str(&text[run..at]);
             match token {
+                Token::Plain(words) => {
+                    html.push_str(&escape(words));
+                    plain.push_str(words);
+                }
                 Token::Code(code) => {
                     html.push_str(&format!("<code>{}</code>", escape(code)));
                     plain.push_str(code);

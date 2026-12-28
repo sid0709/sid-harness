@@ -189,11 +189,18 @@ fn a_table_becomes_a_workbook_and_a_workbook_a_table() {
     assert!(made.contains("costs.xlsx — Excel file") && made.ends_with("1: Item | Price\n2: Tea, green | 3.5"), "{made}");
     let back = bench.call(json!({"do": "convert", "file": "costs.xlsx", "to": "back.csv"}));
     assert!(back.ends_with("Read back, it says:\nItem,Price\n\"Tea, green\",3.5\n"), "{back}");
+    bench.call(json!({"do": "write", "file": "sums.md", "text": "# Costs\n| Item | Price |\n|---|---|\n| Tea | 3.5 |\n| Cake | 2 |\n| Total | =SUM(B2:B3) |\n\n# Plan\n| Twice | =Costs!B4*2 |\n|---|---|\n| Bad | =NOSUCH(1) |\n"}));
+    let made = bench.call(json!({"do": "convert", "file": "sums.md", "to": "xlsx"}));
+    assert!(made.contains("with 2 formulas; kept as words, for it is no formula that is taken here: Plan!B2") && made.contains("4: Total | 5.5") && made.contains("1: Twice | 11"), "{made}");
     let printed = bench.call(json!({"do": "convert", "file": "costs.xlsx", "to": "costs.pdf"}));
     assert!(printed.ends_with("Item | Price\nTea, green | 3.5"), "{printed}");
     bench.call(json!({"do": "write", "file": "notes.md", "text": "# One\n\n- two\n"}));
     let page = bench.call(json!({"do": "convert", "file": "notes.md", "to": "html"}));
     assert!(page.contains("notes.html — web page") && page.ends_with("# One\n- two"), "{page}");
+    bench.call(json!({"do": "write", "file": "talk.md", "text": "# Our team\nSpring 2027\n\n## What we do\n- Tea\n  - green\nNotes: Say hello.\n"}));
+    let deck = bench.call(json!({"do": "convert", "file": "talk.md", "to": "Team intro.pptx"}));
+    assert!(deck.starts_with("Made: Team intro.pptx — PowerPoint file") && ["Our team", "Spring 2027", "What we do", "green", "Say hello."].iter().all(|words| deck.contains(words)), "{deck}");
+    assert!(bench.call(json!({"do": "convert", "file": "costs.xlsx", "to": "costs.pptx"})).contains("Slides are made of words written as Markdown"));
     let picture = bench.call(json!({"do": "convert", "file": "notes.md", "to": "notes.jpg"}));
     assert!(picture.starts_with("Made: notes.jpg — JPEG picture"), "{picture}");
 }
@@ -207,7 +214,7 @@ fn what_cannot_be_done_is_said_with_what_can_be() {
     assert!(bench.call(json!({"do": "write", "file": "cv.pdf", "text": "x"})).contains("convert that to cv.pdf"));
     assert!(bench.call(json!({"do": "write", "file": "../x.txt", "text": "x"})).contains("goes out of the folder"));
     bench.call(json!({"do": "write", "file": "a.txt", "text": "one one"}));
-    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "a.key"})).contains("Files are made here as: pdf, docx, rtf, html, txt, csv, xlsx, png, jpg."));
+    assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "a.key"})).contains("Files are made here as: pdf, docx, rtf, pptx, html, txt, csv, xlsx, png, jpg."));
     assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "something nice"})).contains("does not say what kind"));
     assert!(bench.call(json!({"do": "convert", "file": "a.txt", "to": "b.txt"})).contains("a.txt is text already"));
     assert!(bench.call(json!({"do": "change", "file": "a.txt", "old": "one", "new": "two"})).contains("2 times"));
@@ -275,7 +282,7 @@ fn an_archive_is_listed_and_unpacked_and_no_file_of_it_gets_out_of_the_folder() 
 #[test]
 fn the_run_is_told_of_what_the_platform_does_and_of_nothing_else() {
     let full = tool(&Desk::default(), true).description;
-    assert!(full.contains("Files are made here as: pdf, docx, rtf, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
+    assert!(full.contains("Files are made here as: pdf, docx, rtf, pptx, html") && full.contains("ask: file, question") && full.contains("ask how it looks"));
     let bare = tool(&crate::work::Nothing, false).description;
     assert!(!bare.contains("pdf, ") && !bare.contains("ask: file") && !bare.contains("ask how it looks"), "{bare}");
     assert!(!tool(&Desk::default(), false).description.contains("ask how it looks"), "nobody looks where no model sees");

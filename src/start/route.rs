@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::ports::{Decider, Decision, Error, ErrorKind, Part, Question, Usage};
+use crate::ports::{Decider, Decision, Error, ErrorKind, Part, Question, Usage, Verdicts};
 use crate::thread::Prior;
 
 /// The key of the question.
@@ -35,6 +35,12 @@ const ASK_REFERS_BACK: &str = "refers_back";
 const ASK_DEEP: &str = "deep";
 /// How much weight on "it needs careful thought" has the deep model answer.
 pub const DEEP_AT_LEAST: f64 = 0.5;
+const ASK_SERVICE: &str = "service";
+/// The answer that the request needs no service of the person's.
+const NO_SERVICE: &str = "none";
+/// How sure the decision model must be that the request needs one of the services, in all; and of each it names, of two at most.
+const SERVICE_AT_LEAST: f64 = 0.5;
+const EACH_AT_LEAST: f64 = 0.25;
 /// How much weight on "it points back" makes a message a follow-up.
 pub const FOLLOW_UP_AT_LEAST: f64 = 0.5;
 /// What the agent can do with the two apps that were connected first, as the router is told (`classify_asking`); the runner offers
@@ -126,6 +132,12 @@ pub struct Routing {
     /// (`classify_asking`): the talk and apps routes then answer with the deep model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deep: Option<f64>,
+    /// The services of the person's that the request needs, the surest first, by the names they were offered by: skills that work on
+    /// a service with no page. The sheet names them too (`intake::Sheet::skills`), but as one line of a long form, and left them out of
+    /// three of fourteen requests about the calendar (2026-12-28), which then went to its pages. Asked by itself, beside the route,
+    /// the question costs no call.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<String>,
 }
 
 impl Routing {
@@ -194,14 +206,15 @@ pub fn classify_with(decider: &dyn Decider, request: &str, apps: &[String]) -> R
 /// router is not shown what others wrote). A message that points back to those turns is read with
 /// them, and the decision model is asked, in the same call, whether it does.
 pub fn classify_in(decider: &dyn Decider, request: &str, apps: &[String], brief: &str) -> Result<Routing, Error> {
-    classify_asking(decider, request, apps, brief, false, false)
+    classify_asking(decider, request, apps, brief, &[], false, false)
 }
 
 /// `classify_in`, asking in the same call, with `depth`, whether an answer in words needs careful thought (a comparison, a
 /// plan, a long piece of writing) rather than a quick reply: the choice between the quick model and the deep one costs no
 /// call of its own. A decision model that refuses more than one question is asked the route alone. With `images`, a picture
-/// to make is one of the routes.
-pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], brief: &str, depth: bool, images: bool) -> Result<Routing, Error> {
+/// to make is one of the routes. With `services`, each a name and what it is for, it is asked in the same call which of them the
+/// request needs.
+pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], brief: &str, services: &[(String, String)], depth: bool, images: bool) -> Result<Routing, Error> {
     let mut options = BTreeMap::new();
     options.insert(
         Route::Fact.key().to_string(),
@@ -221,7 +234,7 @@ pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], br
     );
     options.insert(
         Route::Talk.key().to_string(),
-        "It is conversation with the agent itself, with no page to open and nothing to look up or do: a greeting, thanks, a question about what the agent knows or remembers of the person (their details, notes, files, résumés, what they saved), or about how the agent works. A request to read, find or fill something in on a site or in an account is not this.".to_string(),
+        "It is conversation with the agent itself, with no page to open and nothing to look up or do: a greeting, thanks, a question about what the agent knows or remembers of the person (their details, notes, files, résumés, what they saved), or about Sid, which is the agent itself and the browser it is part of: what it is, what it can do, how it works, what it costs, where a setting of it is. A request to read, find or fill something in on a site or in an account is not this.".to_string(),
     );
     options.insert(
         Route::Work.key().to_string(),
@@ -279,6 +292,14 @@ pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], br
             Question::yes_no("If this is answered in words, with no page to open, does a good answer need careful thought (several steps of reasoning, a comparison, a plan, a long piece of writing, a careful reading of several messages) rather than a quick reply (a greeting, a fact the agent holds, a short look at one message)?"),
         );
     }
+    if !services.is_empty() {
+        let mut offered: BTreeMap<String, String> = services.iter().cloned().collect();
+        offered.insert(
+            NO_SERVICE.to_string(),
+            "None of these: it is about the public web, about another site, about files or a picture handed over, or it is conversation; or it asks to open a page, or to be shown one.".to_string(),
+        );
+        asked.insert(ASK_SERVICE.to_string(), Question::choice("Which of these does what the request asks for? Each works on one service where the person keeps things of their own (their mail, their events, their documents), and a request seldom names the service.", offered));
+    }
     let verdicts = if asked.len() > 1 {
         match decider.decide(Decision { state: state.clone(), questions: asked, rule: "route" }) {
             Ok(verdicts) => verdicts,
@@ -311,7 +332,24 @@ pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], br
         apps_offered: !apps.is_empty(),
         followed: false,
         deep: verdicts.yes(ASK_DEEP),
+        services: needed(&verdicts, services),
     })
+}
+
+/// The services the decision model is sure the request needs, of those `offered`.
+fn needed(verdicts: &Verdicts, offered: &[(String, String)]) -> Vec<String> {
+    let Some(answer) = verdicts.answers.get(ASK_SERVICE) else { return Vec::new() };
+    let known = |name: &str| offered.iter().any(|(offered, _)| offered == name);
+    let mut sure: Vec<(&String, f64)> = answer.probabilities.iter().filter(|(name, weight)| known(name) && **weight >= EACH_AT_LEAST).map(|(name, weight)| (name, *weight)).collect();
+    sure.sort_by(|a, b| b.1.total_cmp(&a.1));
+    sure.truncate(2);
+    if answer.probabilities.is_empty() {
+        return answer.choice.iter().filter(|name| known(name)).cloned().collect();
+    }
+    if sure.iter().map(|(_, weight)| weight).sum::<f64>() < SERVICE_AT_LEAST {
+        return Vec::new();
+    }
+    sure.into_iter().map(|(name, _)| name.clone()).collect()
 }
 
 #[cfg(test)]

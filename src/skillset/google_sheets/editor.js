@@ -51,8 +51,17 @@ async options => {
         return null;
     };
     const matches = () => id()===options.id && correctSheet() && selected();
+    // Sheets says in a box that it took no paste, as it does while a sheet's cells are still on their way (a sheet that is not the
+    // first, 2026-12-28): the box is closed, for it stands in the way, and the paste is tried again.
+    const refusal = () => [...(document.querySelectorAll?.(".jfk-alert,[role=alertdialog]") || [])]
+        .find(box => box.getClientRects?.().length);
+    const close = box => {
+        const button = [...box.querySelectorAll("button,[role=button]")].find(b => b.innerText?.trim());
+        for (const kind of ["mousedown","mouseup","click"])
+            button?.dispatchEvent(new MouseEvent(kind,{bubbles:true,cancelable:true,button:0}));
+    };
     let reason="document_missing";
-    while (performance.now()-start < 16000) {
+    while (performance.now()-start < (stats.refusals ? 24000 : 16000)) {
         stats.polls++;
         Object.assign(stats, {interactive:document.readyState!=="loading", complete:document.readyState==="complete",
             hidden:!!document.hidden, focused:!!document.hasFocus?.(), hasId:!!id(), gidMatch:correctSheet()});
@@ -85,9 +94,25 @@ async options => {
                 editor.focus({preventScroll:true});
                 if (!matches() || !editor.isConnected) return finish("selection_changed",{failed:"Selection changed. No paste sent."});
                 const event = new ClipboardEvent("paste", {clipboardData:data, bubbles:true, cancelable:true, composed:true});
+                // What the cell shows is how a paste that was taken is known: a refusal can take seconds to be said.
+                const shown = () => editor.textContent?.trim() || "";
+                const before = shown(), first = options.rows[0][0].trim();
+                const taken = () => shown() && (shown()===first || shown()!==before);
                 stats.sent=true;
                 stats.cancelled=editor.dispatchEvent(event)===false || !!event.defaultPrevented;
-                return finish("dispatched",{sent:true});
+                const sent = performance.now();
+                while (!refusal() && !taken() && performance.now()-sent < 5000) await pause(50);
+                stats.takenMs = Math.round(performance.now()-sent);
+                const box = refusal();
+                if (!box) return finish("dispatched",{sent:true});
+                const said = (box.innerText || "").replace(/\s+/g," ").trim().slice(0,160);
+                close(box);
+                stats.sent = false;
+                stats.refusals = (stats.refusals || 0) + 1;
+                if (performance.now()-start > 18000)
+                    return finish("refused",{failed:"Google Sheets took no paste ("+said+"). No paste sent."});
+                await pause(600);
+                continue;
             } catch {
                 return finish("dispatch_error",{failed:stats.sent?"Paste acknowledgement lost.":"Could not prepare clipboard. No paste sent."});
             }

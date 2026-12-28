@@ -117,6 +117,16 @@ impl<'a> Ctx<'a> {
         self.request("GET", url, &[], String::new())
     }
 
+    /// GETs with no page, several at once, each with an outcome of its own, in the order of `urls`.
+    pub fn get_all(&mut self, urls: &[String]) -> Result<Vec<Result<Reply, String>>, String> {
+        for url in urls {
+            self.check_site(url)?;
+        }
+        let calls: Vec<FetchCall> = urls.iter().map(|url| FetchCall { url: url.clone(), method: "GET".into(), body: String::new(), headers: Vec::new() }).collect();
+        let replies = calls.chunks(crate::model::MAX_READ_PAGES).flat_map(|some| self.port.fetch_all(some));
+        Ok(replies.map(|reply| reply.map(|FetchReply { status, text, cut }| Reply { status, text, cut })).collect())
+    }
+
     /// A request with no page, with the profile's cookies, to one of the skill's sites. A request that may change something
     /// is the function's to clear with `change` first: the method says nothing of it here (a site may read by POST).
     pub fn request(&mut self, method: &str, url: &str, headers: &[(&str, &str)], body: String) -> Result<Reply, String> {
@@ -162,7 +172,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn check_site(&self, url: &str) -> Result<(), String> {
+    pub(super) fn check_site(&self, url: &str) -> Result<(), String> {
         let origin = origin_of(url).ok_or_else(|| format!("{url} is not an https address"))?;
         if reaches(self.skill, &origin) {
             Ok(())

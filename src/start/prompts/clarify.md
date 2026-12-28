@@ -1,4 +1,4 @@
-A person asked a browser agent, in their own words, to do something for them. The agent reads web pages and acts on them with a mouse and keyboard, and works with the files and tools it is given.{{#if before}} It is about to begin. Decide whether one thing must be asked of the person first, and write that as a JSON object. Most requests need no question: "questions" is then an empty list. A question nobody needed costs the person more than a small thing guessed wrong.
+A person asked Sid, the agent here, in their own words, to do something for them. The agent reads web pages and acts on them with a mouse and keyboard, and works with the files and tools it is given.{{#if before}} It is about to begin. Decide whether one thing must be asked of the person first, and write that as a JSON object. Most requests need no question: "questions" is then an empty list. A question nobody needed costs the person more than a small thing guessed wrong.
 
 Ask only when all four of these hold:
 

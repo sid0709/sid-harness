@@ -173,6 +173,7 @@ fn conduct_in(
         &asked,
         &offer(&task.tools),
         &told.brief,
+        &intake::skills::offered(&task.skills),
         job.options.asks_depth(),
         // A picture to make is always a route: with no model to draw it, the person is told where
         // to choose one, rather than the browser looking for a way.
@@ -220,6 +221,7 @@ fn conduct_in(
     chat.said_with(&run_id, Via::Chat, &job.goal, &attached);
 
     let route = routing.as_ref().map(|routing| routing.route);
+    task.services = routing.as_ref().map(|routing| routing.services.clone()).unwrap_or_default();
     if matches!(route, Some(Route::Talk | Route::Image)) {
         asking.never_mind();
     }
@@ -294,6 +296,7 @@ fn conduct_in(
                 &job.files,
                 &told.full,
                 &job.options.language,
+                &task.skills,
             )
             .map_err(|why| phrase("The answer could not be written: {}", &[&why]));
             check(cancelled)?;
@@ -349,6 +352,8 @@ fn conduct_in(
     // The browser: the request read into the sheet the run works from.
     let mut understood = String::new();
     let mut stays = false;
+    // A skill works on the site the request is about, with no page.
+    let mut by_skill = false;
     if let Some(reading) = reading {
         let sheet = wait_for(&reading, Duration::MAX, cancelled)?
             .ok_or_else(|| t("The request could not be understood: the reading stopped").to_owned())
@@ -364,6 +369,7 @@ fn conduct_in(
         understood = sheet.summary.clone();
         stays = sheet.stays;
         intake::apply(&sheet, &mut task);
+        by_skill = intake::by_skill(&sheet, &task);
         // An answer about the page the request was about, with another one in front now: the run goes back to it.
         if stays && let Some(back) = about.back {
             task.start_url = Some(back);
@@ -377,8 +383,8 @@ fn conduct_in(
     task.conversation = conversation_for_browser(routing.as_ref(), &told.browser);
     let gathering = route == Some(Route::Gather);
     // A run that starts on the page the person has open stays there: no page of a web search takes
-    // its place.
-    let homeless = !stays && task.start_url.as_deref().is_none_or(search::is_home);
+    // its place. Nor is one opened for a run that a skill does with no page.
+    let homeless = !stays && !by_skill && task.start_url.as_deref().is_none_or(search::is_home);
     // The run waits a while for the search only when it needs it to start: to choose where a fact
     // starts, or to tell the model of the pages a gathering is to compare.
     let mut looking = looking;
@@ -421,6 +427,8 @@ fn conduct_in(
         );
     }
     let drafting = match (found, looking) {
+        // A draft is checked on its page, which would be opened for that; the skill reads the answer where it is.
+        _ if by_skill => None,
         (Some(online), _) => online.draft.map(Drafting::Ready),
         (None, Some(waiting)) => Some(Drafting::Coming(waiting)),
         (None, None) => None,

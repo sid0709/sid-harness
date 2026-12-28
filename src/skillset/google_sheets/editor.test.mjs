@@ -4,9 +4,12 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
 const script = await readFile(new URL('./editor.js', import.meta.url), 'utf8');
-function fixture({box={value:"A1"},grid=true,frame=false,ready="complete",activeId}={}) {
+function fixture({box={value:"A1"},grid=true,frame=false,ready="complete",activeId,refusals=0}={}) {
     const events = [];
-    const cell = {isConnected:true, focus() {}, dispatchEvent(e) {events.push(e);}};
+    // A box in which Sheets says that it took no paste, after each of the first `refusals`.
+    const alert = {shown:false, innerText:"There was a problem These cells are currently being loaded.", getClientRects:()=>alert.shown ? [{}] : [],
+        querySelectorAll:()=>[{innerText:"OK",dispatchEvent(e) {if (e.type==='click') alert.shown=false;}}]};
+    const cell = {isConnected:true, focus() {}, dispatchEvent(e) {events.push(e); alert.shown = events.length <= refusals;}};
     const location = new URL("https://docs.google.com/spreadsheets/d/test-id/edit#gid=17");
     let time = 0;
     const editor = vm.runInNewContext('(' + script + ')', {
@@ -14,11 +17,12 @@ function fixture({box={value:"A1"},grid=true,frame=false,ready="complete",active
         performance:{now:()=>time}, setTimeout(resolve,ms) {time += ms; resolve();},
         DataTransfer:class { setData(kind, data) {this[kind] = data;} },
         ClipboardEvent:class { constructor(type, fields) {Object.assign(this,fields,{type});} },
+        MouseEvent:class { constructor(type) {this.type=type;} },
         document:{
             readyState:ready,
             querySelector:selector=>selector.includes('sheet-tab') ? {id:activeId} :
                 selector.includes('#t-name-box') ? box : (grid ? cell : null),
-            querySelectorAll:()=>frame ? [{contentDocument:{querySelector:()=>cell}}] : [],
+            querySelectorAll:selector=>selector.includes('jfk-alert') ? [alert] : frame ? [{contentDocument:{querySelector:()=>cell}}] : [],
             createElement:()=>({insertRow:()=>({insertCell:()=>({style:{},setAttribute(){}})}),outerHTML:'<table/>'})
         }
     });
@@ -94,4 +98,17 @@ test("a matching URL cannot override a different active worksheet",async()=>{
     assert.equal(result.diagnostics.frames,0);
     assert.ok(result.diagnostics.maxFrameGapMs>=16000);
     assert.equal(events.length,0);
+});
+
+test('a paste that Sheets refuses while the cells load is made again, and one it goes on refusing is said to be none', async () => {
+    const table = {id:'test-id',gid:'17',first:'A1',rows:[['Day'],['x']]};
+    const late = fixture({refusals:2});
+    const result = await late.editor(table);
+    assert.equal(result.sent,true);
+    assert.equal(late.events.length,3);
+    assert.equal(result.diagnostics.refusals,2);
+    const never = fixture({refusals:1000});
+    const refused = await never.editor(table);
+    assert.match(refused.failed,/being loaded.*No paste sent/);
+    assert.equal(refused.diagnostics.reason,'refused');
 });

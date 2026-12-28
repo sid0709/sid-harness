@@ -135,7 +135,7 @@ fn the_skills_a_task_was_given_are_listed_and_a_task_with_none_is_told_nothing_o
         let with = system_prompt(&task, &Profile::default(), &Config::default(), false);
         assert!(with.contains("# Skills") && with.contains("- skill: \"name\""), "{with}");
         assert!(with.contains("- captcha: Read this when a check that they are human"), "{with}");
-        assert!(with.contains("at most 2 in a run") && !with.contains("{{"), "{with}");
+        assert!(with.contains(&format!("at most {} in a run", crate::skill::MAX_READ)) && !with.contains("{{"), "{with}");
     }
 }
 
@@ -432,10 +432,10 @@ fn a_verification_skill_in_auto_mode_tells_the_model_to_solve_the_check_itself()
 
 /// What every step of every run is told is what every step needs. It had grown by a half in twenty days, one case at a time, until it left
 /// no room for what the run itself had seen (`Config::history_tokens`). A rule that only some pages need goes into a guide; one that a note
-/// can say when it happens goes into the note.
+/// can say when it happens goes into the note. What Sid is, which no part of it said until 2026-12-28, is what every step needs.
 #[test]
 fn what_every_step_is_told_stays_short() {
-    for (mode, most) in [(crate::task::Mode::Hybrid, 22_000), (crate::task::Mode::Dom, 21_000), (crate::task::Mode::Image, 24_000)] {
+    for (mode, most) in [(crate::task::Mode::Hybrid, 22_000), (crate::task::Mode::Dom, 21_300), (crate::task::Mode::Image, 24_000)] {
         for autonomy in [Autonomy::Ask, Autonomy::Auto] {
             let mut task = Task::new("Find the hours.").with_autonomy(autonomy);
             task.mode = mode;

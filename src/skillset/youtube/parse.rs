@@ -2,6 +2,7 @@
 //! tracks and transcript, and its comments. YouTube draws the same thing in more than one shape (a video as a renderer or a
 //! view model, a comment as a renderer or an entity): each is read.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 
 pub(super) use crate::skillset::text::every;
@@ -102,9 +103,13 @@ pub(super) fn metadata(id: &str, player: &Value) -> Result<Value, String> {
 
 /// A caption track the player lists.
 pub(super) struct Track {
+    /// What YouTube's own pages call the track by: `.en`, or `a.en` for an automatic one.
+    pub(super) id: String,
     pub(super) code: String,
     pub(super) name: String,
     pub(super) asr: bool,
+    /// The one YouTube shows when none was chosen.
+    pub(super) default: bool,
     pub(super) url: String,
 }
 
@@ -114,45 +119,70 @@ impl Track {
     }
 }
 
+/// The caption tracks of a video, the one to read first: those written by a person before the automatic one, and of them the one in the
+/// language the video is spoken in, then YouTube's own choice. YouTube lists them by the alphabet, and its first is often a translation.
 pub(super) fn tracks(player: &Value) -> Vec<Track> {
-    player
-        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
-        .and_then(Value::as_array)
+    let listed = &player["captions"]["playerCaptionsTracklistRenderer"];
+    let sound = listed["defaultAudioTrackIndex"].as_u64().unwrap_or(0) as usize;
+    let default = listed["audioTracks"][sound]["defaultCaptionTrackIndex"].as_u64().map(|at| at as usize);
+    let mut tracks: Vec<Track> = listed["captionTracks"]
+        .as_array()
         .map(|tracks| {
             tracks
                 .iter()
-                .filter_map(|track| {
+                .enumerate()
+                .filter_map(|(at, track)| {
+                    let code = track.get("languageCode")?.as_str()?;
+                    let asr = track.get("kind").and_then(Value::as_str) == Some("asr");
                     Some(Track {
-                        code: track.get("languageCode")?.as_str()?.to_string(),
+                        id: track.get("vssId").and_then(Value::as_str).map_or_else(|| format!("{}.{code}", if asr { "a" } else { "" }), str::to_string),
+                        code: code.to_string(),
                         name: words(&track["name"]),
-                        asr: track.get("kind").and_then(Value::as_str) == Some("asr"),
+                        asr,
+                        default: default == Some(at),
                         url: track.get("baseUrl")?.as_str()?.to_string(),
                     })
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let base = |track: &Track| track.code.split('-').next().unwrap_or_default().to_lowercase();
+    // The automatic track is what is said, written down.
+    let spoken = tracks.iter().find(|track| track.asr).map(base);
+    tracks.sort_by_key(|track| (track.asr, spoken != Some(base(track)), !track.default));
+    tracks
 }
 
-/// The track asked for: by language and kind, a manual one before the automatic one, else the first.
+/// The first of the tracks that is in the language and of the kind asked for.
 pub(super) fn choose_track<'t>(tracks: &'t [Track], lang: Option<&str>, kind: Option<&str>) -> Result<&'t Track, String> {
     let fits = |track: &&Track| {
         lang.is_none_or(|lang| track.code.eq_ignore_ascii_case(lang) || track.code.split('-').next().is_some_and(|base| base.eq_ignore_ascii_case(lang)))
             && kind.is_none_or(|kind| (kind == "asr") == track.asr)
     };
-    let mut fitting: Vec<&Track> = tracks.iter().filter(fits).collect();
-    fitting.sort_by_key(|track| track.asr);
-    fitting.first().copied().ok_or_else(|| {
+    tracks.iter().find(fits).ok_or_else(|| {
         let listed: Vec<String> = tracks.iter().map(|track| format!("{} ({}{})", track.name, track.code, if track.asr { ", automatic" } else { "" })).collect();
         format!("There is no such transcript; YouTube lists: {}", listed.join(", "))
     })
 }
 
-/// The params the watch page gives its "Show transcript" panel.
-pub(super) fn transcript_params(data: &Value) -> Option<String> {
-    let mut endpoints = Vec::new();
-    every(data, "getTranscriptEndpoint", &mut endpoints);
-    endpoints.into_iter().find_map(|endpoint| endpoint.get("params").and_then(Value::as_str).map(str::to_string))
+/// The panel YouTube's watch page shows a transcript in.
+pub(super) const PANEL: &str = "PAmodern_transcript_view";
+
+/// What that panel is asked for with: the params the watch page gives its "Show transcript" button, or, with none there, the
+/// same made for the video (a message holding its id and the view).
+pub(super) fn panel_params(data: &Value, id: &str) -> String {
+    let mut shows = Vec::new();
+    every(data, "showEngagementPanelEndpoint", &mut shows);
+    shows
+        .into_iter()
+        .filter(|show| show.pointer("/identifier/tag").and_then(Value::as_str) == Some(PANEL))
+        .find_map(|show| show.pointer("/globalConfiguration/params").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| {
+            let mut message = vec![0xaa, 0x09, id.len() as u8 + 4, 0x0a, id.len() as u8];
+            message.extend_from_slice(id.as_bytes());
+            message.extend_from_slice(&[0x18, 0x04]);
+            BASE64.encode(message)
+        })
 }
 
 /// A part of a transcript, with its times.
@@ -162,34 +192,31 @@ pub(super) struct Segment {
     pub(super) text: String,
 }
 
-/// A language the transcript panel offers.
-pub(super) struct Language {
-    pub(super) title: String,
-    pub(super) selected: bool,
-    pub(super) params: String,
-}
-
-/// The parts of the transcript the panel shows, and the languages its menu offers.
-pub(super) fn transcript(answer: &Value) -> (Vec<Segment>, Vec<Language>) {
-    let mut found = Vec::new();
-    every(answer, "transcriptSegmentRenderer", &mut found);
-    let number = |value: &Value| value.as_str().and_then(|n| n.parse().ok()).or_else(|| value.as_u64()).unwrap_or(0);
-    let segments = found.into_iter().map(|segment| Segment { start_ms: number(&segment["startMs"]), end_ms: number(&segment["endMs"]), text: words(&segment["snippet"]) }).collect();
-    let mut menus = Vec::new();
-    every(answer, "subMenuItems", &mut menus);
-    let languages = menus
+/// The parts of the transcript the panel shows. Each says when it begins, and lasts until the next one; the last until the
+/// video's end.
+pub(super) fn transcript(answer: &Value, video_ms: u64) -> Vec<Segment> {
+    let mut items = Vec::new();
+    every(answer, "timelineItemViewModel", &mut items);
+    let mut parts: Vec<Segment> = items
         .into_iter()
-        .filter_map(Value::as_array)
-        .flatten()
         .filter_map(|item| {
-            Some(Language {
-                title: item.get("title")?.as_str()?.to_string(),
-                selected: item.get("selected").and_then(Value::as_bool).unwrap_or(false),
-                params: item.pointer("/continuation/reloadContinuationData/continuation")?.as_str()?.to_string(),
-            })
+            let start = seconds(item.get("timestamp")?.as_str()?)? * 1000;
+            let mut held = Vec::new();
+            every(item, "transcriptSegmentViewModel", &mut held);
+            let text = held.iter().map(|part| words(part)).filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ");
+            Some(Segment { start_ms: start, end_ms: start, text: text.split_whitespace().collect::<Vec<_>>().join(" ") })
         })
         .collect();
-    (segments, languages)
+    let ends: Vec<u64> = parts.iter().skip(1).map(|part| part.start_ms).chain([video_ms]).collect();
+    for (part, end) in parts.iter_mut().zip(ends) {
+        part.end_ms = end.max(part.start_ms);
+    }
+    parts
+}
+
+/// The seconds of a time as YouTube writes it: `4:05`, `1:02:03`.
+fn seconds(clock: &str) -> Option<u64> {
+    clock.trim().split(':').try_fold(0, |sum, part| Some(sum * 60 + part.parse::<u64>().ok()?))
 }
 
 /// The parts of a caption track in YouTube's `json3` form.

@@ -20,7 +20,7 @@ use crate::{
 /// What the run's own tools work with: the chat's files, what the platform does with files, and the model that looks at them.
 pub(super) struct Bench {
     pub(super) files: Workspace,
-    shop: Arc<dyn Workshop>,
+    pub(super) shop: Arc<dyn Workshop>,
     eyes: Option<Box<dyn Model + Send + Sync>>,
     /// Set when the person stops the run, which ends the program that runs then.
     stopped: Arc<AtomicBool>,

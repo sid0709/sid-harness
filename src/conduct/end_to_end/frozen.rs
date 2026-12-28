@@ -253,7 +253,8 @@ fn words_said_while_the_run_works(kept: &Kept) {
 }
 
 fn work_on_files(kept: &Kept) {
-    let clients = Scripted::new("work", "{}", &Arc::default());
+    let mut clients = Scripted::new("work", "{}", &Arc::default());
+    clients.after_sheet = Some(Arc::default());
     let call = json!({"id": "files", "argumentsJson": json!({"do": "write", "file": "names.md", "text": "- Ada\n- Bob\n", "note": "The guests"}).to_string()});
     clients.before.lock().unwrap().push_back(json!({"status": "working", "message": "Writing the list.", "actions": [], "tool": null, "tools": [call]}).to_string());
     let scene = Scene::new("files", "Make a list of the guests Ada and Bob", clients, kept);

@@ -1,4 +1,4 @@
-A person asked a browser agent, in their own words, for something it will look for on the web:
+A person asked Sid, the assistant built into their browser, in their own words, for something it will look for on the web:
 
 {{request}}
 {{#if done_when}}
