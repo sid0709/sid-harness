@@ -89,9 +89,24 @@ fn account(doc: &Doc) -> String {
     doc.uid.map_or_else(|| "the default account".to_string(), |uid| format!("uid {uid}"))
 }
 
+/// The waits before a page is asked for again, in milliseconds, while Google says that it was asked too often: it gives a person's
+/// documents only so many times in a few seconds (HTTP 429, 2026-12-28).
+const PATIENCE: [u64; 2] = [2500, 6000];
+const TOO_MANY: u16 = 429;
+
 /// A page of Sheets' own for the spreadsheet, refused in words the run can act on.
 fn fetch(ctx: &mut Ctx<'_>, doc: &Doc, rest: &str) -> Result<String, String> {
-    let reply = ctx.get(&address(KIND, doc, rest))?;
+    let mut reply = ctx.get(&address(KIND, doc, rest))?;
+    for wait in PATIENCE {
+        if reply.status != TOO_MANY {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(if cfg!(test) { 0 } else { wait }));
+        reply = ctx.get(&address(KIND, doc, rest))?;
+    }
+    if reply.status == TOO_MANY {
+        return Err(format!("Google Sheets was asked too often in a short time (HTTP {TOO_MANY}), and gives this spreadsheet to nobody for the moment: wait some seconds, and then ask once"));
+    }
     if matches!(reply.status, 401 | 403 | 404) || (reply.ok() && refused(&reply.text)) {
         if let Some(signed_out) = super::google_accounts::signed_out(ctx, doc.uid) {
             return Err(ctx.signed_out(&format!("Google Sheets did not give spreadsheet {}: {signed_out}", doc.id)));

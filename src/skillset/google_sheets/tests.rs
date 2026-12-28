@@ -274,3 +274,20 @@ fn a_sheet_is_added_once_and_renamed_and_the_plain_view_is_the_proof() {
     // An answer that was lost: the plain view says that it was done.
     assert_eq!(call(&SKILL, "addSheet", &[url, json!("Lost")], &mut tabs(&names, false)).unwrap()["verified"], true);
 }
+
+/// Google refuses for some seconds what it was asked for too often: a read waits, and goes on.
+#[test]
+fn a_read_that_google_puts_off_is_asked_for_again() {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let count = asked.clone();
+    let mut site = FakeSite::new().with(move |_| {
+        let mut count = count.lock().unwrap();
+        *count += 1;
+        Some(crate::repl::FetchReply { status: if *count < 3 { 429 } else { 200 }, text: if *count < 3 { "<!DOCTYPE html>".into() } else { "a,b\n".into() }, cut: false })
+    });
+    let url = json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=0"));
+    assert_eq!(call(&SKILL, "readCell", &[url.clone(), json!("B1")], &mut site).unwrap(), json!("b"));
+    assert_eq!(*asked.lock().unwrap(), 3);
+    let error = call(&SKILL, "readCell", &[url, json!("B1")], &mut FakeSite::new().get("https://docs.google.com/", 429, "")).unwrap_err();
+    assert!(error.contains("too often") && error.contains("wait some seconds"), "{error}");
+}
