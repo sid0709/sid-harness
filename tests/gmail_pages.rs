@@ -21,26 +21,32 @@ use chromium::Chromium;
 
 const MAIL: &str = "https://mail.google.com";
 
-/// What the page keeps of the messages it sent, asked of it as a skill asks.
+/// What the page keeps of the messages it sent, and the draft that stands in it, asked of it as a skill asks.
 const SENT: &str = "async () => JSON.parse(document.documentElement.dataset.sent || '[]')";
+const DRAFT: &str = "async () => document.documentElement.dataset.draft || null";
 
 struct Gmail<'a>(&'a Chromium);
 
 impl Gmail<'_> {
+    fn kept(&self, what: &str) -> Value {
+        let ask = SitePage { origin: MAIL.into(), path: "/mail/u/0/".into(), function: what.into(), argument: Value::Null, timeout_ms: 5_000 };
+        self.0.site_page(ask).unwrap()
+    }
+
     fn sent(&self) -> Vec<Value> {
-        let ask = SitePage { origin: MAIL.into(), path: "/mail/u/0/".into(), function: SENT.into(), argument: Value::Null, timeout_ms: 5_000 };
-        self.0.site_page(ask).unwrap().as_array().cloned().unwrap_or_default()
+        self.kept(SENT).as_array().cloned().unwrap_or_default()
     }
 }
 
 impl SessionPort for Gmail<'_> {
     /// Gmail's page for its key, and the print view: the first message, and those that were sent since.
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {
-        let message = |who: &str, words: &str| format!("<table class=\"message\"><tr><td><font class=\"recipient\"><div>To: {who}</div></font><div style=\"overflow: hidden;\"><font>{words}</font></div></td></tr></table>");
+        let message = |who: &str, words: &str| format!("<table class=\"message\"><tr><td><font class=\"recipient\"><div>{who}</div></font><div style=\"overflow: hidden;\"><font>{words}</font></div></td></tr></table>");
         let text = match call.url.contains("view=pt") {
             true => {
-                let sent: String = self.sent().iter().map(|sent| message(sent["to"][0].as_str().unwrap_or_default(), &sent["body"].as_str().unwrap_or_default().replace('\n', "<br>"))).collect();
-                format!("<title>Gmail - Lunch plans</title>{}{sent}", message("me@example.com", "Shall we meet?"))
+                let sent: String = self.sent().iter().map(|sent| message(&format!("To: {}", sent["to"][0].as_str().unwrap_or_default()), &sent["body"].as_str().unwrap_or_default().replace('\n', "<br>"))).collect();
+                let draft = self.kept(DRAFT).as_str().map(|words| message("Draft To: ana@example.com", &words.replace('\n', "<br>"))).unwrap_or_default();
+                format!("<title>Gmail - Lunch plans</title>{}{sent}{draft}", message("To: me@example.com", "Shall we meet?"))
             }
             false => r#"["/mail/u/0",2,"0123abcdef"]"#.into(),
         };
@@ -97,6 +103,19 @@ fn mail_is_answered_passed_on_and_sorted_on_gmails_own_page() {
     let went = Gmail(&chromium).sent();
     assert_eq!((went.len(), went[2]["subject"].as_str()), (3, Some("Re: Report")));
     assert!(went[2]["body"].as_str().unwrap().starts_with("Here it is.") && !went[2]["body"].as_str().unwrap().contains("My own words"), "{went:?}");
+
+    // An answer kept as a draft is a draft like any other, in the page that wrote it too: other words are not written into it.
+    let kept = run(&chromium, r#"return await gmail.reply(0, "18c9e1d2a3b4c501", "First words.", { draft: true });"#).expect("the draft is kept");
+    assert_eq!((kept["verified"].as_bool(), Gmail(&chromium).sent().len()), (Some(true), 3), "{kept}");
+    let held = run(&chromium, r#"return await gmail.reply(0, "18c9e1d2a3b4c501", "Other words.");"#).unwrap_err();
+    assert!(held.contains("Nothing was sent") && held.contains("First words.") && held.contains("over: true"), "{held}");
+    // Words the draft only begins with are not the draft: the rest of it would go out with them.
+    let held = run(&chromium, r#"return await gmail.reply(0, "18c9e1d2a3b4c501", "First");"#).unwrap_err();
+    assert!(held.contains("already holds a draft"), "{held}");
+    run(&chromium, r#"return await gmail.reply(0, "18c9e1d2a3b4c501", "Other words.", { over: true });"#).expect("the draft is written over and sent");
+    run(&chromium, r#"await gmail.reply(0, "18c9e1d2a3b4c501", "As it stands.", { draft: true }); return await gmail.reply(0, "18c9e1d2a3b4c501", "As it stands.");"#).expect("the draft is sent as it stands");
+    let went: Vec<String> = Gmail(&chromium).sent().iter().skip(3).map(|sent| sent["body"].as_str().unwrap().trim().to_owned()).collect();
+    assert_eq!(went, ["Other words.", "As it stands."]);
 
     // Rows sorted all at once, each thing proved by a search that finds them so; a label that is not there is said so.
     let list = run(&chromium, r#"return await gmail.change(0, [{ threadId: "thread-a:r-12", legacyId: "18c9e1d2a3b4c501", subject: "Lunch plans" }, { threadId: "thread-f:1786000000000000002", subject: "Report" }], { read: true, star: true, label: "Family", archive: true });"#).expect("the mail is sorted");

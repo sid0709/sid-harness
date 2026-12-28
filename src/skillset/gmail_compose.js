@@ -40,6 +40,23 @@ async (argument) => {
   const subject = () => within('input[name="subjectbox"]');
   const body = () => within('[g_editable="true"]') || within('[contenteditable="true"]');
   const words = () => squeeze(document.body.innerText).slice(0, 300);
+  // The message's own words: what stands before the mail it quotes, without the signature. They are compared by their letters, for
+  // the page draws spaces and lines its own way.
+  const letters = (text) => (text || '').replace(/[\s\u200b\u00a0]+/g, '');
+  const quote = () => [...body().children].find((node) => node.matches('.gmail_quote, .gmail_quote_container') || node.querySelector('.gmail_quote'));
+  const before = () => {
+    const part = document.createRange();
+    part.setStart(body(), 0);
+    if (quote()) part.setEndBefore(quote());
+    else part.setEnd(body(), body().childNodes.length);
+    return part;
+  };
+  const mine = () => {
+    const part = before().cloneContents();
+    for (const node of part.querySelectorAll('.gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]')) node.remove();
+    return letters(part.textContent);
+  };
+  const asked = letters(argument.body);
 
   // Who stands in each field: the people in Gmail's boxes named to, cc and bcc. The line that sums them up while the boxes are
   // folded (`span[email]`) does not say which field a person is in.
@@ -74,7 +91,9 @@ async (argument) => {
       return still >= 4;
     }, 6000);
   };
-  // The page bears the thread's sign once an answer was asked for in it: the box that comes is this message's own, however late.
+  // The page bears the thread's sign once an answer was asked for in it: the box that comes is this message's own, however late. The
+  // sign goes when the message is done: what stands there from then on is a draft like any other, and a later answer is not written
+  // into it. (Two answers of one run went out as one mail, 2026-12-28.)
   const own = (sign) => (sign === undefined ? document.body.getAttribute('data-sid-answer') === argument.thread : document.body.setAttribute('data-sid-answer', sign));
   // Puts people into a field of the box as a hand does: the address, then Enter, which makes a name of it.
   const address = async (field, list) => {
@@ -130,7 +149,7 @@ async (argument) => {
     }
     await until(() => box() || link('reply') || link('forward'), 5000);
     // A draft that stands there is the person's, unless it holds the very words that are asked for.
-    if (box() && !own() && !argument.over && !squeeze(body().innerText).startsWith(squeeze(argument.body))) {
+    if (box() && !own() && !argument.over && mine() && mine() !== asked) {
       return { failed: `${not}: this conversation already holds a draft of an answer, which begins ${JSON.stringify(squeeze(body().innerText).slice(0, 120))}. To send or keep other words in its place, call again with over: true.` };
     }
     if (!box()) {
@@ -173,8 +192,7 @@ async (argument) => {
     return { given: argument.files.length };
   }
   if (argument.op === 'attached') {
-    const asked = argument.names;
-    const up = () => asked.every((name) => files().some((file) => file.up && file.name === squeeze(name)));
+    const up = () => argument.names.every((name) => files().some((file) => file.up && file.name === squeeze(name)));
     await until(up, 20000);
     return { all: up(), there: files().map((file) => file.name) };
   }
@@ -189,7 +207,6 @@ async (argument) => {
     return { failed: `${not}: ${why}` };
   };
   if (squeeze(subject().value) !== squeeze(argument.subject)) return back('the subject on Gmail\u2019s page is not the one asked for.');
-  const text = squeeze(argument.body);
   const write = (what) => {
     body().focus();
     getSelection().collapse(body(), 0);
@@ -222,25 +239,21 @@ async (argument) => {
   };
   if (argument.op === 'again') return { kept: await saved(touch, 7000) };
 
-  const already = squeeze(body().innerText).startsWith(text);
+  const already = mine() === asked;
   // The words of a draft that stood there make room: everything before the mail it quotes, which then begins on a line of its own.
   let end = '';
   if (!already && argument.over && !own()) {
-    const quote = [...body().children].find((node) => node.matches('.gmail_quote, .gmail_quote_container') || node.querySelector('.gmail_quote'));
-    const old = document.createRange();
-    old.setStart(body(), 0);
-    if (quote) old.setEndBefore(quote);
-    else old.setEnd(body(), body().childNodes.length);
+    const old = before();
     body().focus();
     getSelection().removeAllRanges();
     getSelection().addRange(old);
     document.execCommand('delete');
-    if (quote) end = '\n';
+    if (quote()) end = '\n';
   }
   let kept = already;
   if (!already && argument.op === 'draft') kept = await saved(() => write(argument.body + end), 9000);
   else if (!already) write(argument.body + end);
-  if (!(await until(() => squeeze(body().innerText).startsWith(text), 4000))) return back('Gmail did not take the message\u2019s text.');
+  if (!(await until(() => mine() === asked, 4000))) return back('what stands in Gmail\u2019s box is not the text that was asked for, and nothing else.');
   // A page that was still starting may miss the change: it is told again.
   if (argument.op === 'draft' && !kept) kept = await saved(touch, 7000);
   if (!same()) return back(`Gmail\u2019s recipients are not the ones asked for (${counted()}).`);
@@ -252,6 +265,7 @@ async (argument) => {
   const found = people();
   const holds = { to: [...(found.to.size ? found.to : found.other)], cc: [...found.cc], bcc: [...found.bcc], subject: subject().value, body: body().innerText.trim().slice(0, 4000), files: hanging };
 
+  if (argument.answer) own('');
   if (argument.op === 'draft') return { already, kept, holds };
   press(sends(scope()));
   // Gmail says that it went with links to undo it and to see it, which it names itself; the box of an answer goes away.

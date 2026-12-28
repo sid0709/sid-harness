@@ -97,13 +97,13 @@ const box = (thread, sign, to, words = '') => {
   for (const input of $('people').querySelectorAll('input')) input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && input.value) { input.insertAdjacentHTML('beforebegin', person(input.value)); input.value = ''; } });
   const said = at('.oG');
   let saving;
-  at('[contenteditable]').addEventListener('input', () => { said.textContent = 'Saving'; clearTimeout(saving); saving = setTimeout(() => { said.textContent = 'Saved'; if ($('box')) thread.draft = at('[contenteditable]').innerText.trim(); }, 300); });
+  at('[contenteditable]').addEventListener('input', () => { said.textContent = 'Saving'; clearTimeout(saving); saving = setTimeout(() => { said.textContent = 'Saved'; if ($('box')) { thread.draft = at('[contenteditable]').innerText.trim(); document.documentElement.dataset.draft = thread.draft; } }, 300); });
   at('[type="file"]').addEventListener('change', (event) => { for (const file of event.target.files) { const chip = document.createElement('div'); chip.className = 'dL'; chip.innerHTML = `<div class="vI">${file.name}</div><div role="progressbar"></div>`; $('hang').append(chip); file.text().then((words) => { chip.title = words; setTimeout(() => { chip.lastElementChild.remove(); chip.insertAdjacentHTML('beforeend', '<a class="dO">open</a>'); }, 400); }); } });
-  at('.oh').addEventListener('click', () => { delete thread.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); });
+  at('.oh').addEventListener('click', () => { delete thread.draft; delete document.documentElement.dataset.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); });
   $('go').addEventListener('click', () => {
     const who = (field) => [...$('box').querySelectorAll(`[name="${field}"] [data-hovercard-id]`)].map((node) => node.dataset.hovercardId);
     document.documentElement.dataset.sent = JSON.stringify([...JSON.parse(document.documentElement.dataset.sent || '[]'), { to: who('to'), cc: who('cc'), subject: at('[name="subjectbox"]').value, body: at('[contenteditable]').innerText, files: [...$('hang').children].map((chip) => chip.title) }]);
-    delete thread.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); $('link_undo').classList.remove('away');
+    delete thread.draft; delete document.documentElement.dataset.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); $('link_undo').classList.remove('away');
   });
 };
 route();
