@@ -221,7 +221,7 @@ pub fn classify_asking(decider: &dyn Decider, request: &str, apps: &[String], br
     );
     options.insert(
         Route::Talk.key().to_string(),
-        "It is conversation with the agent itself, with no page to open and nothing to look up or do: a greeting, thanks, a question about what the agent knows or remembers of the person (their details, notes, files, résumés, what they saved), or about how the agent works. A request to read, find or fill something in on a site or in an account is not this.".to_string(),
+        "It is conversation with the agent itself, with no page to open and nothing to look up or do: a greeting, thanks, a question about what the agent knows or remembers of the person (their details, notes, files, résumés, what they saved), or about Sid, which is the agent itself and the browser it is part of: what it is, what it can do, how it works, what it costs, where a setting of it is. A request to read, find or fill something in on a site or in an account is not this.".to_string(),
     );
     options.insert(
         Route::Work.key().to_string(),

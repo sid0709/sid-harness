@@ -32,7 +32,7 @@ use crate::task::{Allowance, Autonomy, By, Irreversible, Milestone, Persistence,
 use crate::thread::Carried;
 use crate::tools::Tool;
 
-const INTAKE_TEMPLATE: &str = include_str!("prompts/intake.md");
+const INTAKE_TEMPLATE: &str = concat!(include_str!("../llm/prompts/shared/sid.md"), include_str!("prompts/intake.md"));
 
 /// What the model read from the request.
 #[derive(Clone, Debug, Default, PartialEq)]

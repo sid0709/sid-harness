@@ -294,6 +294,7 @@ fn conduct_in(
                 &job.files,
                 &told.full,
                 &job.options.language,
+                &task.skills,
             )
             .map_err(|why| phrase("The answer could not be written: {}", &[&why]));
             check(cancelled)?;

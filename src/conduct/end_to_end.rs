@@ -70,11 +70,14 @@ pub(super) struct Scripted {
     reads: &'static [(&'static str, &'static [&'static str])],
     /// The router reads the request as one that points back to the turns before it.
     follows: bool,
+    /// The router answers when the request's sheet has been read (it is set then). The two are asked side by side, and which of them
+    /// answers first is the computer's load to say.
+    after_sheet: Option<Arc<AtomicBool>>,
 }
 
 impl Scripted {
     pub(super) fn new(route: &'static str, reply: &'static str, asked: &Arc<Mutex<Vec<String>>>) -> Self {
-        Self { route, sheet: SHEET, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[], reads: &[], follows: false }
+        Self { route, sheet: SHEET, reply, step: DONE, asked: asked.clone(), before: Arc::default(), shown: Arc::default(), instructions: Arc::default(), sure: &[], reads: &[], follows: false, after_sheet: None }
     }
 }
 
@@ -101,7 +104,7 @@ impl Model for Driving {
 impl Clients for Scripted {
     fn client(&self, model: &str) -> Box<dyn Model + Send + Sync> {
         // The reading of a request and the answer in words are asked of the same model; each is told apart by its prompt.
-        Box::new(ByPrompt { name: model.to_owned(), sheet: self.sheet, reply: self.reply })
+        Box::new(ByPrompt { name: model.to_owned(), sheet: self.sheet, reply: self.reply, read: self.after_sheet.clone() })
     }
     fn driver(&self, _model: &str) -> Box<dyn Model + Send + Sync> {
         Box::new(Driving { before: self.before.clone(), then: self.step, shown: self.shown.clone(), instructions: self.instructions.clone() })
@@ -128,7 +131,10 @@ impl Clients for Scripted {
         if self.follows {
             return Reads::of(&[("route", &[self.route]), ("refers_back", &["0.97"])]).0;
         }
-        Chooses::of(self.route)
+        match &self.after_sheet {
+            Some(read) => Box::new(AfterSheet { read: read.clone(), then: Chooses::of(self.route) }),
+            None => Chooses::of(self.route),
+        }
     }
     fn drawer(&self) -> Result<Drawer, String> {
         Err("no model draws here".into())
@@ -140,12 +146,37 @@ struct ByPrompt {
     name: String,
     sheet: &'static str,
     reply: &'static str,
+    /// Set when the sheet has been read.
+    read: Option<Arc<AtomicBool>>,
+}
+
+/// A router that waits for the request's sheet (`Scripted::after_sheet`), and a moment more for the run to be handed it.
+struct AfterSheet {
+    read: Arc<AtomicBool>,
+    then: Box<dyn Decider + Send + Sync>,
+}
+
+impl Decider for AfterSheet {
+    fn decide(&self, decision: crate::ports::Decision) -> Result<crate::ports::Verdicts, Error> {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !self.read.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis(60));
+        self.then.decide(decision)
+    }
+    fn name(&self) -> &str {
+        self.then.name()
+    }
 }
 
 impl Model for ByPrompt {
     fn complete(&self, request: crate::ports::ModelRequest) -> Result<crate::ports::ModelResponse, Error> {
         let asked: String = request.messages.iter().map(|message| message.text.as_str()).collect::<Vec<_>>().join("\n");
         let sheet = asked.contains("done_when") && asked.contains("start_url");
+        if let Some(read) = self.read.as_ref().filter(|_| sheet) {
+            read.store(true, Ordering::SeqCst);
+        }
         Ok(crate::ports::ModelResponse {
             content: if sheet { self.sheet } else { self.reply }.into(),
             usage: crate::ports::Usage { cost: PRICE, ..Default::default() },

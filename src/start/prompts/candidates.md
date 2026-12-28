@@ -1,4 +1,4 @@
-A browser agent is looking into a request on the web:
+Sid, the assistant built into a person's browser, is looking into a request of theirs on the web:
 
 {{request}}
 {{#if clues}}

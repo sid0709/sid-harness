@@ -17,6 +17,8 @@ use crate::task::{Allowance, Autonomy, Irreversible, Resource, StopReason, Task}
 /// stays only when the key has a value. One for each way of seeing the page, of parts that both share. It holds what every step
 /// needs, and nothing of one site or one kind of task; what only some pages need comes with them (`Guide`).
 const SYSTEM_TEMPLATE: &str = concat!(
+    "You are Sid, and do one task for the person who uses you; the task is at the end of these instructions. ",
+    include_str!("prompts/shared/sid.md"),
     include_str!("prompts/image/intro.md"),
     include_str!("prompts/shared/done.md"),
     include_str!("prompts/shared/fastest.md"),
@@ -26,6 +28,8 @@ const SYSTEM_TEMPLATE: &str = concat!(
     include_str!("prompts/shared/task.md"),
 );
 const SYSTEM_DOM_TEMPLATE: &str = concat!(
+    "You are Sid, and do one task for the person who uses you; the task is at the end of these instructions. ",
+    include_str!("prompts/shared/sid.md"),
     include_str!("prompts/dom/intro.md"),
     include_str!("prompts/shared/done.md"),
     include_str!("prompts/shared/fastest.md"),
