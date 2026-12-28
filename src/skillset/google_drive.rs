@@ -2,10 +2,14 @@
 //! Drive's own page holds for its first view: a JavaScript text of JSON, `window['_DRIVE_ivd']`, whose first item holds a
 //! row for each file (its id, its folders, its name, its kind, when it was made and changed). A folder's files, My Drive and
 //! the recent files each have such a page, as the account the call names (`/drive/u/N/`). The page of a search comes with no
-//! list, so a search is asked of Drive's service (`google_service.rs`). A file is read
+//! list, so a search is asked of Drive's service (`google_service.rs`). The same service puts the files in order
+//! (`google_drive/tidy.rs`) and says and changes who a file is shared with (`google_drive/share.rs`). A file is read
 //! with the skill of its kind (Docs, Sheets, Slides); the list gives each its address.
 
+mod api;
 mod query;
+mod share;
+mod tidy;
 
 use std::sync::Mutex;
 
@@ -24,17 +28,26 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://drive.google.com", "https://clients6.google.com", "https://accounts.google.com"],
     pages: &["drive.google.com"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise&continue=https://drive.google.com/drive/",
-    changes: None,
+    changes: Some("move, rename, copy and share your Google Drive files, make folders, and put files in Drive's bin"),
     functions: &[
         Function { name: "search", run: search },
         Function { name: "listFolder", run: list_folder },
         Function { name: "myDrive", run: my_drive },
         Function { name: "recent", run: recent },
+        Function { name: "info", run: share::info },
+        Function { name: "createFolder", run: tidy::create_folder },
+        Function { name: "move", run: tidy::move_to },
+        Function { name: "rename", run: tidy::rename },
+        Function { name: "copy", run: tidy::copy },
+        Function { name: "trash", run: tidy::trash },
+        Function { name: "restore", run: tidy::restore },
+        Function { name: "share", run: share::share },
+        Function { name: "unshare", run: share::unshare },
     ],
     prelude: "",
     app: Some(App {
         title: "Google Drive",
-        summary: "Find your files, and read them.",
+        summary: "Find, move, share and tidy your files.",
         group: Group::Google,
         category: Category::Google,
         icon: "https://drive.google.com/",
@@ -55,21 +68,24 @@ static SERVICE: Service = Service {
     found: Mutex::new(None),
 };
 pub(super) const WEB_KEY: &str = "AIzaSyD_InbmSFufIEps5UAt2NmB_3LvBH3Sz_8";
-/// What is asked of each file found, and how many are.
-const FIELDS: &str = "nextPageToken,items(id,title,mimeType,parents(id),createdDate,modifiedDate)";
-const MOST: usize = 50;
+/// What is asked of each file found, and how many are, unless the call says how many, up to the most Drive gives at once.
+const FIELDS: &str = "nextPageToken,incompleteSearch,items(id,title,mimeType,parents(id),createdDate,modifiedDate,ownedByMe,owners(emailAddress))";
+const SHOWN: u64 = 50;
+const MOST: u64 = 500;
 
-/// `googleDrive.search(query, uid)`, or `({query, uid})` as a script writes as readily: the files Drive finds, with the words its
-/// search box takes (`type:pdf`, `owner:me`).
+/// `googleDrive.search(query, uid)`, or `({query, uid, limit})` as a script writes as readily: the files Drive finds, with the words
+/// its search box takes (`type:pdf`, `owner:me`, `created:2026-12`). What it finds nothing for is said with what was looked through:
+/// a run asked six more ways when no spreadsheet was there, for it could not tell an empty Drive from a search that failed.
 fn search(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let (words, uid) = match args.first() {
-        Some(options @ Value::Object(_)) => (options.get("query"), options.get("uid")),
-        words => (words, args.get(1)),
+    let (words, options) = match args.first() {
+        Some(options @ Value::Object(_)) => (options.get("query").or_else(|| options.get("q")), Some(options)),
+        words => (words, args.get(1).filter(|options| options.is_object())),
     };
     let words = text_arg(words, "the search words").map_err(|error| format!("{error}: googleDrive.search(\"budget type:spreadsheet\", uid)"))?;
-    let uid = number_arg(uid, "uid", 0)?;
-    let asked = query::asked(words)?;
-    let mut path = format!("/files?q={}&fields={}&maxResults={MOST}&spaces=drive", encode(&asked.query), encode(FIELDS));
+    let uid = number_arg(options.map_or_else(|| args.get(1), |options| options.get("uid")), "uid", 0)?;
+    let most = number_arg(options.and_then(|options| options.get("limit")), "limit", SHOWN)?.clamp(1, MOST);
+    let asked = query::asked(words, &offset())?;
+    let mut path = format!("/files?q={}&fields={}&maxResults={most}&spaces=drive", encode(&asked.query), encode(FIELDS));
     path.push_str("&corpora=allDrives&includeItemsFromAllDrives=true&supportsAllDrives=true");
     if !asked.words {
         path.push_str("&orderBy=modifiedDate%20desc");
@@ -88,7 +104,32 @@ fn search(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     }
     let found = parse_json(text)?;
     let files: Vec<Value> = found["items"].as_array().into_iter().flatten().filter_map(|item| found_file(item, uid)).collect();
-    Ok(json!({"count": files.len(), "files": files, "hasMore": found["nextPageToken"].is_string()}))
+    let mut notes = Vec::new();
+    if files.is_empty() {
+        let place = if asked.bin { "" } else { ", but not the bin (is:trashed)" };
+        notes.push(match asked.words {
+            true => format!("No file has all of these words in its name or its text. The whole Drive of uid {uid} was asked{place}. Fewer words may find more."),
+            false => format!("No file fits, and this is the whole answer: all of uid {uid}'s Drive was asked, with what is shared with them{place}. Asking again in other words gives nothing else."),
+        });
+    }
+    if asked.changed {
+        notes.push("after: and before: go by a file's last change; created:2026-12 goes by when it was made.".into());
+    }
+    if found["incompleteSearch"] == true {
+        notes.push("Drive says that it did not get through every shared drive.".into());
+    }
+    let mut answer = json!({"count": files.len(), "files": files, "hasMore": found["nextPageToken"].is_string()});
+    if !notes.is_empty() {
+        answer["asked"] = json!(asked.query);
+        answer["note"] = json!(notes.join(" "));
+    }
+    Ok(answer)
+}
+
+/// How far the computer's clock is from UTC, as Drive's queries write it: a day the person names is a day of theirs.
+fn offset() -> String {
+    let (hours, minutes, _) = crate::tools::clock::local_now().offset().as_hms();
+    format!("{}{:02}:{:02}", if hours < 0 || minutes < 0 { '-' } else { '+' }, hours.abs(), minutes.abs())
 }
 
 /// A file as Drive's service gives it, in the shape of the lists.
@@ -105,6 +146,7 @@ fn found_file(item: &Value, uid: u64) -> Option<Value> {
         "folders": folders,
         "created": item["createdDate"],
         "modified": item["modifiedDate"],
+        "owner": if item["ownedByMe"] == true { json!("me") } else { item["owners"][0]["emailAddress"].clone() },
         "url": url,
     }))
 }

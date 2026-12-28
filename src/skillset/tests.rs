@@ -32,7 +32,7 @@ fn a_value_is_taken_for_a_promise_and_stays_as_it_is() {
 #[test]
 fn a_script_can_list_the_functions_a_skill_has() {
     let answer = run_script(&script("return Object.keys(googleDrive).join() + ' ' + Object.keys(notion).includes('__call');", &["google-drive", "notion"]), &mut FakeSite::new()).unwrap();
-    assert_eq!(answer, "search,listFolder,myDrive,recent false");
+    assert!(answer.starts_with("search,listFolder,myDrive,recent,") && answer.ends_with(" false"), "{answer}");
 }
 
 /// A run of 2026-12-14 began its script with the accounts' list, and Google's refusal of it ended the script before the

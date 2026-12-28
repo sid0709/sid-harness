@@ -109,6 +109,69 @@ impl Service {
     }
 }
 
+/// One of several requests that do not wait for one another (`Service::ask_all`): what is sent with it is JSON.
+pub(super) struct Call {
+    pub(super) method: &'static str,
+    pub(super) path: String,
+    pub(super) body: Option<Value>,
+}
+
+impl Call {
+    pub(super) fn get(path: impl Into<String>) -> Self {
+        Call { method: "GET", path: path.into(), body: None }
+    }
+}
+
+/// How many requests go to the page at a time: it asks some side by side, and has to be through before the platform gives it up.
+const AT_ONCE: usize = 60;
+
+impl Service {
+    /// The service's answers to `calls`, in their order. One the network broke off has the status 0.
+    pub(super) fn ask_all(&self, ctx: &mut Ctx<'_>, uid: u64, calls: &[Call]) -> Result<Vec<Reply>, String> {
+        let mut replies = Vec::with_capacity(calls.len());
+        for some in calls.chunks(AT_ONCE) {
+            replies.extend(self.send_all(ctx, uid, &some.iter().collect::<Vec<_>>())?);
+        }
+        let refused: Vec<usize> = (0..calls.len()).filter(|at| key_refused(&replies[*at])).collect();
+        // The first that a key kept out looks for the one that is taken now; what was refused for its key was not done.
+        let Some((first, rest)) = refused.split_first() else { return Ok(replies) };
+        let call = &calls[*first];
+        let body = call.body.as_ref().map(|body| ("application/json", body.to_string()));
+        replies[*first] = self.ask(ctx, &Ask { uid, method: call.method, path: &call.path, body, own_zone: None })?;
+        if !rest.is_empty() && !key_refused(&replies[*first]) {
+            let again = self.send_all(ctx, uid, &rest.iter().map(|at| &calls[*at]).collect::<Vec<_>>())?;
+            rest.iter().zip(again).for_each(|(at, reply)| replies[*at] = reply);
+        }
+        Ok(replies)
+    }
+
+    fn send_all(&self, ctx: &mut Ctx<'_>, uid: u64, calls: &[&Call]) -> Result<Vec<Reply>, String> {
+        if calls.is_empty() {
+            return Ok(Vec::new());
+        }
+        let key = self.found.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_else(|| self.key.to_string());
+        let all: Vec<Value> = calls
+            .iter()
+            .map(|call| {
+                let join = if call.path.contains('?') { '&' } else { '?' };
+                let mut one = json!({"method": call.method, "url": format!("{}{}{join}key={key}", self.base, call.path)});
+                if let Some(body) = &call.body {
+                    one["type"] = json!("application/json");
+                    one["body"] = json!(body.to_string());
+                }
+                one
+            })
+            .collect();
+        let mut argument = json!({"host": self.origin.trim_start_matches("https://"), "uid": uid, "all": all});
+        if calls.iter().any(|call| call.method != "GET") {
+            argument["singleDispatch"] = json!(true);
+        }
+        let answer = ctx.in_page(self.origin, PATH, PAGE, argument)?;
+        let given = answer["all"].as_array().filter(|given| given.len() == calls.len()).ok_or("Google's page did not say what came of each request")?;
+        Ok(given.iter().map(|one| Reply { status: one["status"].as_u64().and_then(|status| u16::try_from(status).ok()).unwrap_or(0), text: one["text"].as_str().unwrap_or_default().to_string(), cut: false }).collect())
+    }
+}
+
 /// Whether Google refused the key and not the person: the key is not valid, or not one for this service.
 fn key_refused(reply: &Reply) -> bool {
     matches!(reply.status, 400 | 403) && ["API key not valid", "API_KEY_", "are blocked", "SERVICE_DISABLED", "has not been used in project"].iter().any(|sign| reply.text.contains(sign))
@@ -154,6 +217,29 @@ mod tests {
         assert_eq!((reply.status, site.pages_run().len(), site.sent().len()), (200, 3, 1), "the old key, the blocked one, the good one");
         service.ask(&mut Ctx::new(&mut site, &SKILL, true, false), &ask).unwrap();
         assert_eq!((site.pages_run().len(), site.sent().len()), (4, 1), "the key that was taken is asked with first from then on");
+    }
+
+    #[test]
+    fn several_requests_go_side_by_side_and_those_a_key_kept_out_go_again_with_the_one_that_is_taken() {
+        let good = format!("AIza{}", "g".repeat(35));
+        let taken = good.clone();
+        let mut site = FakeSite::new().get("https://drive.google.com/drive/u/1/my-drive", 200, &format!("\"{good}\"")).page("https://drive.google.com", move |call| {
+            let answer = |one: &Value| match one["url"].as_str().unwrap().ends_with(&format!("key={taken}")) {
+                true => json!({"status": 200, "text": one["url"].as_str().unwrap().contains("/files/a").to_string()}),
+                false => json!({"status": 403, "text": "API_KEY_INVALID"}),
+            };
+            Ok(match call.argument["all"].as_array() {
+                Some(all) => json!({"all": all.iter().map(answer).collect::<Vec<_>>()}),
+                None => answer(&call.argument),
+            })
+        });
+        let service = service();
+        let calls = [Call::get("/files/a"), Call { method: "POST", path: "/files/b/trash?x=1".into(), body: Some(json!({"a": 1})) }];
+        let replies = service.ask_all(&mut Ctx::new(&mut site, &SKILL, true, false), 1, &calls).unwrap();
+        assert_eq!(replies.iter().map(|reply| (reply.status, reply.text.as_str())).collect::<Vec<_>>(), [(200, "true"), (200, "false")]);
+        let all = &site.pages_run()[0].argument;
+        assert_eq!((all["all"][1]["method"].as_str(), all["all"][1]["body"].as_str(), all["singleDispatch"].as_bool()), (Some("POST"), Some("{\"a\":1}"), Some(true)));
+        assert!(service.ask_all(&mut Ctx::new(&mut site, &SKILL, true, false), 1, &[]).unwrap().is_empty());
     }
 
     #[test]

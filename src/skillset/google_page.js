@@ -36,21 +36,38 @@ async (argument) => {
     }
     if (!same) return { failed: `The person's computer is in ${zone}, and ${argument.ownZone} is another time. Nothing was done. Leave timeZone out: times are the computer's, whatever language the person writes in. Only when they named another place's time themselves, give timeZone with elsewhere: true.` };
   }
-  const headers = { authorization: authorization.join(' '), 'x-goog-authuser': String(argument.uid) };
-  if (argument.type) headers['content-type'] = argument.type;
-  let body = argument.type ? argument.body.replaceAll('{zone}', zone) : undefined;
-  if (argument.file) {
-    const line = `sid-part-${crypto.randomUUID()}`;
-    const bytes = Uint8Array.from(atob(argument.file.data), (letter) => letter.charCodeAt(0));
-    body = new Blob([`--${line}\r\ncontent-type: ${argument.type}\r\n\r\n${body}\r\n--${line}\r\ncontent-type: ${argument.file.type}\r\n\r\n`, bytes, `\r\n--${line}--`]);
-    headers['content-type'] = `multipart/related; boundary=${line}`;
-  }
-  const response = await fetch(argument.url.replaceAll('{zone}', encodeURIComponent(zone)), {
-    method: argument.method,
-    headers,
-    body,
-    credentials: 'include',
-    cache: 'no-store',
-  });
-  return { status: response.status, text: await response.text(), zone };
+  const send = async (one) => {
+    const headers = { authorization: authorization.join(' '), 'x-goog-authuser': String(argument.uid) };
+    if (one.type) headers['content-type'] = one.type;
+    let body = one.type ? one.body.replaceAll('{zone}', zone) : undefined;
+    if (one.file) {
+      const line = `sid-part-${crypto.randomUUID()}`;
+      const bytes = Uint8Array.from(atob(one.file.data), (letter) => letter.charCodeAt(0));
+      body = new Blob([`--${line}\r\ncontent-type: ${one.type}\r\n\r\n${body}\r\n--${line}\r\ncontent-type: ${one.file.type}\r\n\r\n`, bytes, `\r\n--${line}--`]);
+      headers['content-type'] = `multipart/related; boundary=${line}`;
+    }
+    const response = await fetch(one.url.replaceAll('{zone}', encodeURIComponent(zone)), {
+      method: one.method,
+      headers,
+      body,
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    return { status: response.status, text: await response.text() };
+  };
+  if (!argument.all) return { ...(await send(argument)), zone };
+  // Several requests that do not wait for one another, some at a time; one that breaks off leaves the others their answers.
+  const all = argument.all.map(() => null);
+  let next = 0;
+  const some = async () => {
+    for (let at = next++; at < all.length; at = next++) {
+      try {
+        all[at] = await send(argument.all[at]);
+      } catch (error) {
+        all[at] = { status: 0, text: String(error) };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, some));
+  return { all, zone };
 }
