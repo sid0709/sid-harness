@@ -106,13 +106,16 @@ pub struct Skill {
     /// Words that point to it, for the page that lists skills; the run does not read them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<String>,
+    /// What people call the thing it is for, beside its name and title: a request with one of these names the skill (`named`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub called: Vec<String>,
     /// What it says, as a procedure: read only when the model asks for it.
     pub body: String,
 }
 
 impl Skill {
     /// Reads the text of a `SKILL.md`: a header between two lines of `---` with `name`, `description` and, as it likes,
-    /// `keywords` (a value may be in double quotes), then the instructions.
+    /// `keywords` and `called` (a value may be in double quotes), then the instructions.
     pub fn parse(text: &str) -> Result<Skill, String> {
         let mut lines = text.trim_start_matches('\u{feff}').lines();
         if lines.next().map(str::trim) != Some("---") {
@@ -134,10 +137,12 @@ impl Skill {
         }
         let body = lines.collect::<Vec<_>>().join("\n").trim().to_string();
         let field = |key: &str| header.iter().find(|(known, _)| known == key).map(|(_, value)| value.trim().to_string()).unwrap_or_default();
+        let list = |key: &str| field(key).split(',').map(|word| word.trim().trim_matches(['[', ']']).trim().to_string()).filter(|word| !word.is_empty()).collect();
         let skill = Skill {
             name: field("name"),
             description: field("description"),
-            keywords: field("keywords").split(',').map(|word| word.trim().trim_matches(['[', ']']).trim().to_string()).filter(|word| !word.is_empty()).collect(),
+            keywords: list("keywords"),
+            called: list("called"),
             body,
         };
         skill.check()?;

@@ -12,7 +12,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-search",
     global: "googleSearch",
     sites: &[ORIGIN],
-    pages: &[],
+    pages: &["www.google.com/search"],
     sign_in: "",
     changes: None,
     functions: &[Function { name: "search", run: search }],

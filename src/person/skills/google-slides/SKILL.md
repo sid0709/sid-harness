@@ -2,6 +2,7 @@
 name: google-slides
 description: For a Google Slides presentation: read it, make a new one, and change its slides, with no tab.
 keywords: google slides, slides, presentation, deck, slide deck, speaker notes, docs.google.com/presentation
+called: google presentation
 ---
 Use the `googleSlides` functions in an eval with origin null: they work with the person's own login, and no tab opens. Which account: keep the /u/N/ of the address, or pass `{presentationId, uid}` with the uid googleAccounts.list gives (google-accounts skill). A presentation known only by its name: `(await googleDrive.search("its name type:presentation", uid)).files[0].url`.
 

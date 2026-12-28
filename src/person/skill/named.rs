@@ -4,8 +4,9 @@
 
 use super::{Skill, title};
 
-/// The skills of `skills` that `request` names, by the skill's name or by the title the settings screen gives it, as whole words in
-/// any case ("notion" or "Notion's" for `notion`, "Google Docs" for `google-docs`), in the order the request first names them.
+/// The skills of `skills` that `request` names, by the skill's name, by the title the settings screen gives it, or by what its file
+/// says people call it (`Skill::called`), as whole words in any case ("notion" or "Notion's" for `notion`, "Google Docs" for
+/// `google-docs`), in the order the request first names them.
 pub fn named<'a>(request: &str, skills: &'a [Skill]) -> Vec<&'a Skill> {
     let words = words_of(request);
     let mut found: Vec<(usize, &Skill)> = skills
@@ -13,6 +14,7 @@ pub fn named<'a>(request: &str, skills: &'a [Skill]) -> Vec<&'a Skill> {
         .filter_map(|skill| {
             [skill.name.replace(['-', '_'], " "), title(&skill.name)]
                 .iter()
+                .chain(&skill.called)
                 .filter_map(|phrase| first_at(&words, &words_of(phrase)))
                 .min()
                 .map(|at| (at, skill))
@@ -76,5 +78,21 @@ mod tests {
         assert_eq!(names("Can you read most recent gmails?"), ["gmail"]);
         assert_eq!(names("the google doc I shared"), ["google-docs"]);
         assert!(names("ノーションのページを読んで").is_empty());
+    }
+
+    /// Nobody calls a kind of file by the end of its name: a run asked for a file by its program's name began with no word of how one
+    /// is made here, and wrote the file's bytes by hand for a minute (2026-12-28).
+    #[test]
+    fn a_kind_of_file_is_named_by_what_people_call_it() {
+        let skills: Vec<Skill> = ["docx", "xlsx", "pptx", "pdf", "google-drive"].into_iter().map(|name| built_in(name).unwrap()).collect();
+        for skill in ["docx", "xlsx", "pptx"] {
+            let called = &built_in(skill).unwrap().called;
+            assert!(!called.is_empty(), "{skill}");
+            for words in called {
+                let names: Vec<String> = named(&format!("Make a {words} called Costs and put it in my Google Drive"), &skills).into_iter().map(|skill| skill.name.clone()).collect();
+                assert_eq!(names, [skill, "google-drive"], "{words}");
+            }
+        }
+        assert!(named("Look up the word of the day and give me a power bank to buy", &skills).is_empty());
     }
 }

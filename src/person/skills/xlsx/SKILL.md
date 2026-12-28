@@ -2,6 +2,7 @@
 name: xlsx
 description: For an Excel (.xlsx) workbook or a CSV table to be read, made or changed.
 keywords: excel, xlsx, workbook, spreadsheet, formulas, csv
+called: excel
 ---
 Work on the file itself, with the files tool and python, not in a page.
 

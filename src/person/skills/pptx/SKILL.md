@@ -2,6 +2,7 @@
 name: pptx
 description: For a PowerPoint (.pptx) deck to be read, made or changed.
 keywords: powerpoint, pptx, slides, deck, presentation, slide deck
+called: powerpoint, power point
 ---
 Work on the file itself, with the files tool, not in a page. For a deck in Google Slides, the google-slides skill makes one there.
 

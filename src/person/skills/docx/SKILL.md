@@ -2,6 +2,7 @@
 name: docx
 description: For a Word (.docx) document to be read, made, changed or attached.
 keywords: word, docx, document, .docx, letter, report, resume, cv
+called: word document, word doc, word file, microsoft word, ms word
 ---
 Work on the file itself, with the files tool and python, not in a page.
 

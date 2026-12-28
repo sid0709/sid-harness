@@ -2,6 +2,7 @@
 name: google-sheets
 description: For a Google Sheet: make one, read it, write a table, add rows, add or name sheets, with no tab.
 keywords: google sheets, spreadsheet, sheet, cells, add a row, docs.google.com/spreadsheets
+called: google spreadsheet
 ---
 Which account: keep the /u/N/ of the address, or pass `{spreadsheetId, uid}` with the uid googleAccounts.list gives (google-accounts skill). A spreadsheet known by its name alone is found with googleDrive.search("type:spreadsheet title:\"...\"").
 
