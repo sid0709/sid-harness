@@ -85,6 +85,13 @@ impl Decisions {
         }
     }
 
+    /// The same client over a transport of a test's own.
+    #[cfg(test)]
+    pub(crate) fn over(mut self, transport: impl Transport + Send + Sync + 'static) -> Self {
+        self.transport = Arc::new(transport);
+        self
+    }
+
     /// The same client, each answer's cost added to `meter` (`crate::meter`).
     pub fn metered(mut self, meter: Meter) -> Self {
         self.meter = Some(meter);

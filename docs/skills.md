@@ -27,7 +27,9 @@ opens no tab for it.
   (`conduct/unattended.rs`). The sheet a request is read into is told of the skills that are on and names those it needs
   (`Sheet::skills`), so that "send a mail to Bo" finds its skill with no word of the service, and their texts come with the
   first look (`Task::skills_first`). A run of 2026-12-14 asked for the "most recent gmails" and began on Gmail
-  before its first step. The rule names no site: the pages are each skill's own to declare, and a test fails when a skill's
+  before its first step. No page that a web search found is opened for such a run either (`intake::by_skill`), neither to
+  begin on nor to check the search's draft on: runs of 2026-12-28 asked what a video says went to another site's page
+  about it, and to the video's own. The rule names no site: the pages are each skill's own to declare, and a test fails when a skill's
   host is named in the agent's logic (`no_skill_site_in_the_agents_logic`). A request names a skill in the plural too
   ("gmails", "docs"), so the skill's text comes with the first look.
 - **No login is the person's to fix, and the run asks at once.** Each skill says where the person signs in to its site

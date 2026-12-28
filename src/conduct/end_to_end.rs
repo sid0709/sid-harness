@@ -3,6 +3,7 @@
 //! the person was told and the chat's thread come out as on any platform. No model, browser or window is real.
 
 mod files;
+mod found;
 mod frozen;
 mod heard;
 mod in_private;
