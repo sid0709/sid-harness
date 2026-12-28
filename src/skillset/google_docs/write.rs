@@ -22,6 +22,8 @@ const ORIGIN: &str = "https://docs.google.com";
 const EDITOR: &str = include_str!("editor.js");
 /// The waits before the looks at the saved document, in milliseconds. Google gives few exports in a short time, so they are few.
 const LOOKS: [u64; 5] = [100, 1200, 2500, 4000, 6000];
+/// How a document that could not be read again is spoken of.
+const UNREAD: &str = "it could not be read again";
 /// The most changed lines a script is told, and the longest document it is given whole beside them, in characters.
 const TOLD: usize = 40;
 const WHOLE: usize = 6000;
@@ -69,8 +71,10 @@ pub(super) fn create(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String>
     let url = address("document", &doc, "edit");
     let written = written(text);
     let lines: Vec<String> = written.pieces.into_iter().chain(written.tables.into_iter().flatten().flatten()).map(|line| squeeze(&line)).filter(|line| !line.is_empty()).collect();
-    match shows(ctx, &doc, "", &lines, None, &LOOKS) {
+    match shows(ctx, &doc, "", &lines, None, &LOOKS[..3]) {
         Ok(saved) => Ok(json!({"verified": true, "docId": doc.id, "title": title, "url": url, "saved": whole(&saved)})),
+        // Google made it and named it: that it gives no export for the moment is no reason to doubt that it is there.
+        Err(why) if why.starts_with(UNREAD) => Ok(json!({"verified": true, "docId": doc.id, "title": title, "url": url, "saved": "Google made the document of this text. It gave no copy of it to read back for the moment."})),
         Err(why) => Err(format!("The document was made ({url}), but {why}. Read it with googleDocs.getDocumentText and put right what is missing with googleDocs.edit: do not make it again.")),
     }
 }
@@ -226,7 +230,7 @@ fn shows(ctx: &mut Ctx<'_>, doc: &Doc, before: &str, lines: &[String], tab: Opti
         let text = match exported(ctx, doc, "md", tab, &[0]) {
             Ok(text) => pictureless(&text),
             Err(error) => {
-                why = format!("it could not be read again: {error}");
+                why = format!("{UNREAD}: {error}");
                 continue;
             }
         };

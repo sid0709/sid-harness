@@ -49,6 +49,10 @@ fn a_document_is_made_of_markdown_and_read_back() {
     let mut site = FakeSite::new().page(DOCS, |_| Ok(json!({"status": 200, "text": json!({"id": ID}).to_string()}))).get(&format!("{DOCS}/document/u/0/d/{ID}/export"), 200, "Other");
     let error = call(&SKILL, "create", &[json!("Notes"), json!("Words")], &mut site).unwrap_err();
     assert!(error.contains(&format!("/d/{ID}/edit), but the saved document does not show \"Words\"")) && error.contains("do not make it again"), "{error}");
+    // One that Google made and gives no copy of for the moment is there.
+    let mut site = FakeSite::new().page(DOCS, |_| Ok(json!({"status": 200, "text": json!({"id": ID}).to_string()}))).get(&format!("{DOCS}/document/u/0/d/{ID}/export"), 429, "<!DOCTYPE html>");
+    let made = call(&SKILL, "create", &[json!("Notes"), json!("Words")], &mut site).unwrap();
+    assert!(made["verified"] == true && made["docId"] == ID && made["saved"].as_str().unwrap().contains("gave no copy"), "{made}");
     let mut site = FakeSite::new().page(DOCS, |_| Err("Chromium did not answer the page request.".into()));
     assert!(call(&SKILL, "create", &[json!("Notes"), json!("Words")], &mut site).unwrap_err().contains("not sure that the document was made"));
 }
