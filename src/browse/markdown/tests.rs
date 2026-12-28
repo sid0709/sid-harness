@@ -94,3 +94,12 @@ fn code_a_divider_and_a_pipe_inside_a_cell_are_kept() {
         "<p>| not | a table |</p>"
     );
 }
+
+#[test]
+fn lines_that_are_paragraphs_are_set_apart_and_lists_tables_and_code_stay_together() {
+    assert_eq!(
+        spaced("# Title\nOne\nTwo\n- a\n  - b\nAfter\n| x | y |\n|---|---|\n| 1 | 2 |\nEnd\n> q\n> r\n```\ncode\n\nmore\n```\nLast"),
+        "# Title\n\nOne\n\nTwo\n\n- a\n  - b\n\nAfter\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nEnd\n\n> q\n> r\n\n```\ncode\n\nmore\n```\n\nLast\n"
+    );
+    assert_eq!(spaced("One\n\nTwo"), "One\n\nTwo\n", "what is apart already stays as it is");
+}

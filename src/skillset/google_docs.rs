@@ -1,28 +1,33 @@
-//! google-docs (`googleDocs`): a Google Doc read with the person's own login and no tab, through Docs' own export of it (as
-//! plain text or as HTML), for the account the address names (`/u/N/`). Editing is the tab's: the skill gives the address of
-//! the editor, and its text says how to work it.
+//! google-docs (`googleDocs`): a Google Doc with the person's own login and no tab: read through Docs' own export of it (as plain
+//! text or as HTML), for the account the address names (`/u/N/`), made of Markdown, and changed in Docs' own editor on a page out of
+//! sight (`google_docs/write.rs`).
+
+mod looks;
+mod write;
 
 use serde_json::{Value, json};
 
-use super::{App, Category, Ctx, Function, Group, SiteSkill};
+use super::{App, Category, Ctx, Function, Group, Reply, SiteSkill};
 
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-docs",
     global: "googleDocs",
-    sites: &["https://docs.google.com", "https://accounts.google.com"],
+    sites: &["https://docs.google.com", "https://drive.google.com", "https://accounts.google.com"],
     pages: &["docs.google.com/document"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=writely",
-    changes: None,
+    changes: Some("make documents and change the text of yours"),
     functions: &[
         Function { name: "parseUrl", run: parse_url },
         Function { name: "getDocumentText", run: get_text },
         Function { name: "getDocumentHTML", run: get_html },
+        Function { name: "create", run: write::create },
+        Function { name: "edit", run: write::edit },
         Function { name: "editUrl", run: edit_url },
     ],
     prelude: "",
     app: Some(App {
         title: "Google Docs",
-        summary: "Read your documents.",
+        summary: "Read, make and change your documents.",
         group: Group::Google,
         category: Category::Google,
         icon: "https://docs.google.com/document/",
@@ -80,12 +85,33 @@ pub(super) fn refused(text: &str) -> bool {
     start.contains("accounts.google.com/servicelogin") || start.contains("<title>google docs: sign-in") || start.contains("you need access") || start.contains("af-error-container")
 }
 
-/// Docs' export of a document, refused in words the run can act on.
+/// The waits before an export is asked for again, in milliseconds: Google gives a document only so many in a few seconds (HTTP 429).
+const PATIENCE: [u64; 3] = [0, 2500, 6000];
+const TOO_MANY: u16 = 429;
+
+/// Docs' export of the document a script names.
 fn export(ctx: &mut Ctx<'_>, target: Option<&Value>, format: &str) -> Result<String, String> {
-    let doc = doc_of(target, "document")?;
-    let reply = ctx.get(&address("document", &doc, &format!("export?format={format}")))?;
+    exported(ctx, &doc_of(target, "document")?, format, None, &PATIENCE)
+}
+
+/// Docs' export of a document, or of one of its tabs, refused in words the run can act on. It is asked for once for each of `waits`,
+/// while Google says that it was asked too often.
+fn exported(ctx: &mut Ctx<'_>, doc: &Doc, format: &str, tab: Option<&str>, waits: &[u64]) -> Result<String, String> {
+    let tab = tab.map(|tab| format!("&tab={}", super::text::encode(tab))).unwrap_or_default();
+    let address = address("document", doc, &format!("export?format={format}{tab}"));
+    let mut reply = Reply { status: TOO_MANY, ..Reply::default() };
+    for wait in waits {
+        std::thread::sleep(std::time::Duration::from_millis(if cfg!(test) { 0 } else { *wait }));
+        reply = ctx.get(&address)?;
+        if reply.status != TOO_MANY {
+            break;
+        }
+    }
+    if reply.status == TOO_MANY {
+        return Err(format!("{BUSY} (HTTP {TOO_MANY}): wait some seconds and read it again, once"));
+    }
     let account = doc.uid.map_or_else(|| "the default account".to_string(), |uid| format!("uid {uid}"));
-    if matches!(reply.status, 401 | 403 | 404) || (reply.ok() && refused(&reply.text)) || (format == "txt" && reply.text.trim_start().starts_with("<!DOCTYPE")) {
+    if matches!(reply.status, 401 | 403 | 404) || (reply.ok() && refused(&reply.text)) || (format != "html" && reply.text.trim_start().starts_with("<!DOCTYPE")) {
         if let Some(signed_out) = super::google_accounts::signed_out(ctx, doc.uid) {
             return Err(ctx.signed_out(&format!("Google Docs did not give document {}: {signed_out}", doc.id)));
         }
@@ -96,6 +122,9 @@ fn export(ctx: &mut Ctx<'_>, target: Option<&Value>, format: &str) -> Result<Str
     }
     Ok(reply.expect_ok("Google Docs' export")?.text.trim_start_matches('\u{feff}').to_string())
 }
+
+/// How the refusal of an export that was asked for too often begins.
+const BUSY: &str = "Google gave no export of the document, since it was asked for too many in a short time";
 
 /// `googleDocs.parseUrl(url)`: `{docId, uid}`.
 fn parse_url(_ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
@@ -154,6 +183,20 @@ mod tests {
         assert!(error.contains("another uid") && error.contains("the default account"), "{error}");
         let mut site = FakeSite::new().get("https://docs.google.com/document/u/2/", 404, "Not found");
         assert!(call(&SKILL, "getDocumentHTML", &[json!({"docId": ID, "uid": 2})], &mut site).unwrap_err().contains("uid 2 (HTTP 404)"));
+    }
+
+    #[test]
+    fn a_read_that_google_puts_off_is_asked_for_again() {
+        let mut asked = 0;
+        let mut site = FakeSite::new().with(move |request| {
+            asked += 1;
+            request.url.contains("/export").then(|| crate::repl::FetchReply { status: if asked < 3 { 429 } else { 200 }, text: "Body".into(), cut: false })
+        });
+        assert_eq!(call(&SKILL, "getDocumentText", &[json!(ID)], &mut site).unwrap(), json!("Body"));
+        assert_eq!(site.sent().len(), 3);
+        let mut site = FakeSite::new().get("https://docs.google.com/document/d/", 429, "<!DOCTYPE html>");
+        let error = call(&SKILL, "getDocumentText", &[json!(ID)], &mut site).unwrap_err();
+        assert!(error.contains("too many in a short time") && !error.contains("another uid"), "{error}");
     }
 
     const SIGN_IN_PAGE: &str = "<!DOCTYPE html><html><head><title>Google Docs: Sign-in</title>";

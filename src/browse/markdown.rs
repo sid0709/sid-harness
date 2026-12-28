@@ -75,6 +75,43 @@ fn block(lines: &[&str], at: usize, out: &mut Written) -> usize {
     at + 1
 }
 
+/// The Markdown with a blank line between its blocks, for a reader that takes lines standing together for one paragraph: here a line
+/// is a paragraph of its own (`written`). The lines of a list, a table, a quote or of code stay together.
+pub fn spaced(markdown: &str) -> String {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Of {
+        Line,
+        List,
+        Table,
+        Quote,
+        Code,
+    }
+    let mut out = String::with_capacity(markdown.len() + 64);
+    let (mut before, mut fenced) = (None, false);
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        let fence = trimmed.starts_with("```");
+        let of = match trimmed {
+            _ if fence || fenced => Some(Of::Code),
+            "" => None,
+            _ if list_item(line).is_some() || (before == Some(Of::List) && line.starts_with([' ', '\t'])) => Some(Of::List),
+            _ if trimmed.starts_with('|') => Some(Of::Table),
+            _ if trimmed.starts_with('>') => Some(Of::Quote),
+            _ => Some(Of::Line),
+        };
+        if before.is_some() && of.is_some() && (before != of || of == Some(Of::Line)) {
+            out.push('\n');
+        }
+        out.push_str(line);
+        out.push('\n');
+        if fence {
+            fenced = !fenced;
+        }
+        before = of;
+    }
+    out
+}
+
 fn piece(out: &mut Written, plain: String) {
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     if !plain.is_empty() {
