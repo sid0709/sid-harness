@@ -42,6 +42,9 @@ fn a_search_is_asked_of_drives_service_in_its_page_for_the_account() {
         "id": "1SheetSheetSheet", "name": "Budget", "kind": "spreadsheet", "mimeType": "application/vnd.google-apps.spreadsheet", "folders": ["root"],
         "created": "2026-12-01T09:00:00.000Z", "modified": "2026-12-02T09:00:00.000Z", "url": "https://docs.google.com/spreadsheets/u/1/d/1SheetSheetSheet/edit",
     }]}));
+    // The words among the options, as a script writes them as readily; and with none, how to call it.
+    assert_eq!(call(&SKILL, "search", &[json!({"query": "type:pdf", "uid": 1})], &mut site).unwrap()["count"], 1);
+    assert!(call(&SKILL, "search", &[json!({"title": "Budget"})], &mut site).unwrap_err().contains("googleDrive.search(\"budget"));
     let mut site = FakeSite::new().page("https://drive.google.com", |_| Ok(json!({"status": 400, "text": "{\"error\": \"Invalid query\"}"})));
     let error = call(&SKILL, "search", &[json!("plan")], &mut site).unwrap_err();
     assert!(error.contains("HTTP 400") && error.contains("Invalid query"), "{error}");

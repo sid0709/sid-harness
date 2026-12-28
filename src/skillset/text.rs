@@ -174,6 +174,29 @@ pub fn text_arg<'v>(value: Option<&'v Value>, name: &str) -> Result<&'v str, Str
     value.and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).ok_or_else(|| format!("{name} is missing: pass it as text"))
 }
 
+/// The addresses of a field: one, several with commas, or a list.
+pub fn addresses(value: Option<&Value>, field: &str) -> Result<Vec<String>, String> {
+    let given: Vec<&str> = match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(text)) => text.split(',').collect(),
+        Some(Value::Array(items)) => items.iter().map(|item| item.as_str().ok_or(format!("{field} must hold addresses"))).collect::<Result<_, _>>()?,
+        Some(_) => return Err(format!("{field} must be an address or a list of them")),
+    };
+    given
+        .into_iter()
+        .map(str::trim)
+        .filter(|one| !one.is_empty())
+        .map(|one| {
+            let plain = one.split_once('@').is_some_and(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('@'));
+            if plain && !one.contains(|c: char| c.is_whitespace() || "<>\",;".contains(c)) {
+                Ok(one.to_string())
+            } else {
+                Err(format!("{one:?} is not an address: give name@example.com alone"))
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

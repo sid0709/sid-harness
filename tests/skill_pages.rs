@@ -147,6 +147,28 @@ fn the_skills_page_scripts_work_in_real_chromium() {
     assert!(time.parse::<u64>().is_ok() && digest.len() == 40 && digest.chars().all(|c| c.is_ascii_hexdigit()), "{authorization}");
     assert!(!authorization.contains("sapi-555"), "the cookie itself never goes out");
     assert_eq!(looked["headers"]["x-goog-authuser"], "1");
+
+    // An event saved with Google's own service: sent once, with the authorization made in the page, the kind of what is sent, and
+    // the name of the computer's time zone in place of the word that stands for it; then read again.
+    let service = "https://clients6.google.com/calendar/v3/calendars/primary/events";
+    let kept = r#"{"id":"x","status":"confirmed","summary":"Lunch","start":{"dateTime":"2026-12-24T12:30:00Z"},"end":{"dateTime":"2026-12-24T13:30:00Z"}}"#;
+    chromium.fixture("GET", "https://calendar.google.com/robots.txt", 200, "<script>document.cookie = 'SAPISID=sapi-556; domain=.google.com; path=/; secure';</script>", "text/html").unwrap();
+    chromium.fixture("POST", service, 200, kept, "application/json").unwrap();
+    chromium.fixture("GET", service, 200, kept, "application/json").unwrap();
+    let made = run(&chromium, "return await googleCalendar.createEvent({ title: 'Lunch', start: '2026-12-24T12:30', uid: 2 });", &["google-calendar"]).expect("the event is saved");
+    assert_eq!((made["verified"].clone(), made["event"]["time"].clone()), (json!(true), json!("12:30pm")), "{made}");
+    let asked: Vec<Value> = chromium.served().into_iter().filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).collect();
+    let saves: Vec<&Value> = asked.iter().filter(|request| request["method"] == "POST").collect();
+    assert_eq!((saves.len(), saves[0]["headers"]["content-type"].as_str(), saves[0]["headers"]["x-goog-authuser"].as_str()), (1, Some("application/json"), Some("2")));
+    let body = saves[0]["body"].as_str().unwrap();
+    assert!(body.contains("\"timeZone\":\"") && !body.contains("{zone}") && saves[0]["headers"]["authorization"].as_str().unwrap().starts_with("SAPISIDHASH "), "{body}");
+    assert!(asked.iter().any(|request| request["method"] == "GET" && !request["url"].as_str().unwrap().contains("zone}")), "{asked:?}");
+    // A zone that is not the computer's is refused in the page, before anything is sent, unless it is said to be meant.
+    let guessed = "{ title: 'Lunch', start: '2026-12-24T12:30', timeZone: 'Pacific/Kiritimati' }";
+    let sent = chromium.served().len();
+    let error = run(&chromium, &format!("return await googleCalendar.createEvent({guessed});"), &["google-calendar"]).expect_err("a guessed zone is no place to save for");
+    assert!(error.contains("Pacific/Kiritimati is another time") && error.contains("Nothing was done"), "{error}");
+    assert_eq!(chromium.served().iter().skip(sent).filter(|request| request["url"].as_str().unwrap_or_default().starts_with(service)).count(), 0);
 }
 
 #[test]

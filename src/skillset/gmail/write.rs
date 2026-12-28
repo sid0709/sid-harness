@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::super::Ctx;
-use super::super::text::encode;
+use super::super::text::{addresses, encode};
 use super::{ORIGIN, list, mailbox, uid};
 
 const COMPOSE: &str = include_str!("../gmail_compose.js");
@@ -33,29 +33,6 @@ pub(super) fn send(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     write(ctx, args, "send")
 }
 
-/// The addresses of a field: one, several with commas, or a list.
-fn addresses(opts: &Value, field: &str) -> Result<Vec<String>, String> {
-    let given: Vec<&str> = match opts.get(field) {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::String(text)) => text.split(',').collect(),
-        Some(Value::Array(items)) => items.iter().map(|item| item.as_str().ok_or(format!("{field} must hold addresses"))).collect::<Result<_, _>>()?,
-        Some(_) => return Err(format!("{field} must be an address or a list of them")),
-    };
-    given
-        .into_iter()
-        .map(str::trim)
-        .filter(|one| !one.is_empty())
-        .map(|one| {
-            let plain = one.split_once('@').is_some_and(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('@'));
-            if plain && !one.contains(|c: char| c.is_whitespace() || "<>\",;".contains(c)) {
-                Ok(one.to_string())
-            } else {
-                Err(format!("{one:?} is not an address: give name@example.com alone"))
-            }
-        })
-        .collect()
-}
-
 fn squeeze(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -74,7 +51,7 @@ fn write(ctx: &mut Ctx<'_>, args: &[Value], kind: &str) -> Result<Value, String>
     let opts = args.get(1).cloned().unwrap_or(Value::Null);
     let words = |field: &str| opts.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
     let (subject, body) = (squeeze(&words("subject")), words("body"));
-    let (to, cc, bcc) = (addresses(&opts, "to")?, addresses(&opts, "cc")?, addresses(&opts, "bcc")?);
+    let (to, cc, bcc) = (addresses(opts.get("to"), "to")?, addresses(opts.get("cc"), "cc")?, addresses(opts.get("bcc"), "bcc")?);
     if subject.is_empty() || body.trim().is_empty() {
         return Err("a message needs a subject and a body".into());
     }

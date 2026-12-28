@@ -2,16 +2,19 @@
 //! Drive's own page holds for its first view: a JavaScript text of JSON, `window['_DRIVE_ivd']`, whose first item holds a
 //! row for each file (its id, its folders, its name, its kind, when it was made and changed). A folder's files, My Drive and
 //! the recent files each have such a page, as the account the call names (`/drive/u/N/`). The page of a search comes with no
-//! list, so a search is asked of Drive's service, from a page of Drive's kept out of sight (`drive_page.js`). A file is read
+//! list, so a search is asked of Drive's service (`google_service.rs`). A file is read
 //! with the skill of its kind (Docs, Sheets, Slides); the list gives each its address.
 
 mod query;
+
+use std::sync::Mutex;
 
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::ctx::{brief, parse_json};
 use super::google_docs::refused;
+use super::google_service::{Ask, Service};
 use super::text::{encode, number_arg, text_arg};
 use super::{App, Category, Ctx, Function, Group, SiteSkill};
 
@@ -43,29 +46,36 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
 const ORIGIN: &str = "https://drive.google.com";
 /// Where the page sets its list.
 const MARK: &str = "window['_DRIVE_ivd'] = '";
-/// A small page of Drive's, which has the session's cookies and nothing to load.
-const PATH: &str = "/robots.txt";
-const PAGE: &str = include_str!("drive_page.js");
-/// Drive's service for lists of files, and the key Drive's web app asks it with, which its page carries for every visitor.
-const FILES: &str = "https://clients6.google.com/drive/v2internal/files";
-const WEB_KEY: &str = "AIzaSyD_InbmSFufIEps5UAt2NmB_3LvBH3Sz_8";
+/// Drive's service, and the key Drive's web app asks it with.
+static SERVICE: Service = Service {
+    origin: ORIGIN,
+    base: "https://clients6.google.com/drive/v2internal",
+    key: WEB_KEY,
+    app: "https://drive.google.com/drive/u/{uid}/my-drive",
+    found: Mutex::new(None),
+};
+pub(super) const WEB_KEY: &str = "AIzaSyD_InbmSFufIEps5UAt2NmB_3LvBH3Sz_8";
 /// What is asked of each file found, and how many are.
 const FIELDS: &str = "nextPageToken,items(id,title,mimeType,parents(id),createdDate,modifiedDate)";
 const MOST: usize = 50;
 
-/// `googleDrive.search(query, uid)`: the files Drive finds, with the words its search box takes (`type:pdf`, `owner:me`).
+/// `googleDrive.search(query, uid)`, or `({query, uid})` as a script writes as readily: the files Drive finds, with the words its
+/// search box takes (`type:pdf`, `owner:me`).
 fn search(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let words = text_arg(args.first(), "the search words")?;
-    let uid = number_arg(args.get(1), "uid", 0)?;
+    let (words, uid) = match args.first() {
+        Some(options @ Value::Object(_)) => (options.get("query"), options.get("uid")),
+        words => (words, args.get(1)),
+    };
+    let words = text_arg(words, "the search words").map_err(|error| format!("{error}: googleDrive.search(\"budget type:spreadsheet\", uid)"))?;
+    let uid = number_arg(uid, "uid", 0)?;
     let asked = query::asked(words)?;
-    let mut url = format!("{FILES}?q={}&fields={}&maxResults={MOST}&spaces=drive&key={WEB_KEY}", encode(&asked.query), encode(FIELDS));
-    url.push_str("&corpora=allDrives&includeItemsFromAllDrives=true&supportsAllDrives=true");
+    let mut path = format!("/files?q={}&fields={}&maxResults={MOST}&spaces=drive", encode(&asked.query), encode(FIELDS));
+    path.push_str("&corpora=allDrives&includeItemsFromAllDrives=true&supportsAllDrives=true");
     if !asked.words {
-        url.push_str("&orderBy=modifiedDate%20desc");
+        path.push_str("&orderBy=modifiedDate%20desc");
     }
-    let answer = ctx.in_page(ORIGIN, PATH, PAGE, json!({"uid": uid, "url": url}))?;
-    let status = answer["status"].as_u64().unwrap_or(0);
-    let text = answer["text"].as_str().unwrap_or_default();
+    let answer = SERVICE.ask(ctx, &Ask { uid, method: "GET", path: &path, body: None, own_zone: None })?;
+    let (status, text) = (answer.status, answer.text.as_str());
     match status {
         200 => {}
         401 | 403 => {

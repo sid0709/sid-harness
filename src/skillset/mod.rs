@@ -25,6 +25,7 @@ pub(crate) mod google_calendar;
 mod google_docs;
 mod google_drive;
 mod google_people;
+mod google_service;
 mod google_sheets;
 mod google_slides;
 mod image_search;
