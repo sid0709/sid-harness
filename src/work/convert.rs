@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use image::ImageFormat;
 
 use super::{
-    Origin, Shape, WorkFile, Workspace, docx,
+    Origin, Shape, WorkFile, Workspace, deck, docx,
     kind::{self, extension},
     office::{self, Office},
     read, sheets, text,
@@ -67,6 +67,15 @@ pub(super) fn convert(files: &Workspace, shop: &dyn Workshop, file: &WorkFile, t
             let made = docx::written(&page, &|name| named_beside(files, file, name), &|picture, end, size| as_png(shop, &from, picture, end, size).ok());
             files.write(&to, &made.bytes, Origin::Made, &without(note, &made.missing))
         }
+        "pptx" => {
+            if shape.shape != Shape::Words {
+                return Err(format!("Slides are made of words written as Markdown (.md), not of {}. {}", shape.called, deck::SHAPES));
+            }
+            let words = std::fs::read(&from).map(|words| text::decode(&words)).map_err(|error| error.to_string())?;
+            let name = to.rsplit('/').next().unwrap_or(&to);
+            let title = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+            files.write(&to, &deck::pptx(title, &words)?, Origin::Made, &note)
+        }
         _ if shop.offers().writes.contains(&end) => {
             let (name, document) = files.place(&to)?;
             on_page(files, shop, file, |page| shop.rewrite(page, &document))?;
@@ -85,7 +94,7 @@ pub(super) fn ways(shop: &dyn Workshop) -> String {
     }
     ends.push("docx");
     ends.extend(offers.writes.iter().map(String::as_str).filter(|end| *end != "docx"));
-    ends.extend(["html", "txt", "csv", "xlsx", "png", "jpg"]);
+    ends.extend(["pptx", "html", "txt", "csv", "xlsx", "png", "jpg"]);
     format!("Files are made here as: {}.", ends.join(", "))
 }
 
