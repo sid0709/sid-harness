@@ -30,6 +30,10 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 const HEADERS_OF_THE_BROWSER: [&str; 4] = ["cookie", "cookie2", "host", "content-length"];
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
+/// What a request or a skill's function gives is there when it returns, and is no promise. A script writes `await f().catch(…)` for it as
+/// readily as for one, and ended there with "not a callable function"; so a value takes the call and stays as it is.
+const NO_PROMISE: &str = "Object.defineProperties(Object.prototype, { catch: { value() { return this.valueOf(); }, writable: true, configurable: true }, finally: { value(then) { then && then(); return this.valueOf(); }, writable: true, configurable: true } });";
+
 thread_local! {
     static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
 }
@@ -169,6 +173,7 @@ fn evaluate(context: &mut Context, source: &str, skills: &[String], research: &[
         .register_global_builtin_callable(js_string!("sessionFetch"), 2, NativeFunction::from_fn_ptr(session_fetch))
         .map_err(shown)?;
     context.register_global_builtin_callable(js_string!("sessionFetchAll"), 1, NativeFunction::from_fn_ptr(fetch_all)).map_err(shown)?;
+    context.eval(Source::from_bytes(NO_PROMISE.as_bytes())).map_err(shown)?;
     if !context.global_object().has_own_property(js_string!("sid"), context).map_err(shown)? {
         context.eval(Source::from_bytes(include_bytes!("workspace.js"))).map_err(shown)?;
     }

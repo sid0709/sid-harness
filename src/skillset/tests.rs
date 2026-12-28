@@ -21,6 +21,20 @@ fn a_script_calls_a_skill_by_its_global_and_reads_the_answer_as_a_value() {
     assert_eq!(answer, "uid 0: Ana Kim <ana@example.com>\nana@example.com");
 }
 
+#[test]
+fn a_value_is_taken_for_a_promise_and_stays_as_it_is() {
+    let mut site = FakeSite::new().on("POST", "https://accounts.google.com/ListAccounts", 200, ACCOUNTS);
+    let source = "const accounts = await googleAccounts.list({}).catch((e) => String(e)); const word = await 'as it was'.catch(() => 'other').finally(() => console.log('then')); return [accounts[0].email, word, JSON.stringify({ a: 1 }), Object.keys({}).length].join(' ');";
+    assert_eq!(run_script(&script(source, &["google-accounts"]), &mut site).unwrap(), "then\nana@example.com as it was {\"a\":1} 0");
+}
+
+/// A script that does not know what a skill has asks for the names: two runs of 2026-12-28 did, and were given none.
+#[test]
+fn a_script_can_list_the_functions_a_skill_has() {
+    let answer = run_script(&script("return Object.keys(googleDrive).join() + ' ' + Object.keys(notion).includes('__call');", &["google-drive", "notion"]), &mut FakeSite::new()).unwrap();
+    assert_eq!(answer, "search,listFolder,myDrive,recent false");
+}
+
 /// A run of 2026-12-14 began its script with the accounts' list, and Google's refusal of it ended the script before the
 /// inbox it was for: printing the list says what went wrong and lets the script go on with uid 0.
 #[test]

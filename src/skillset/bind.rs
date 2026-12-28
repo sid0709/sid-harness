@@ -2,7 +2,7 @@
 //! arguments as JSON, runs the skill's code with the script's port and leave, and hands its answer back as a value. A skill
 //! the script names that the person turned off is a global that says so.
 
-use boa_engine::object::ObjectInitializer;
+use boa_engine::object::{FunctionObjectBuilder, ObjectInitializer};
 use boa_engine::property::Attribute;
 use boa_engine::{Context, JsResult, JsString, JsValue, NativeFunction, Source, js_string};
 use serde_json::Value;
@@ -20,6 +20,7 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
         if !on && !used_in(source).contains(&skill.name) {
             continue;
         }
+        let realm = context.realm().clone();
         let mut object = ObjectInitializer::new(context);
         for (index, function) in skill.functions.iter().enumerate() {
             let native = if on {
@@ -27,7 +28,10 @@ pub(crate) fn register(context: &mut Context, given: &[String], source: &str) ->
             } else {
                 NativeFunction::from_copy_closure(move |_this, _args, _context| Err(js::error(off(SKILLS[at]))))
             };
-            object.function(native, JsString::from(function.name), 0);
+            // `Object.keys` names the functions, for a script that does not know what a skill has.
+            let seen = if function.name.starts_with("__") { Attribute::WRITABLE } else { Attribute::all() };
+            let name = JsString::from(function.name);
+            object.property(name.clone(), FunctionObjectBuilder::new(&realm, native).name(name).constructor(false).build(), seen);
         }
         // A prelude's way to say the site showed it no login, in the words the run hears (`sign_in.rs`).
         let signed_out = NativeFunction::from_copy_closure(move |_this, args, context| {
