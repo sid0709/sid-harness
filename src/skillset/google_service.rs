@@ -4,6 +4,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
 use super::ctx::{Ctx, Reply, brief};
@@ -38,17 +39,29 @@ pub(super) struct Ask<'a> {
     pub(super) own_zone: Option<&'a str>,
 }
 
+/// A file that goes with a request, as its bytes are.
+pub(super) struct File<'a> {
+    pub(super) kind: &'a str,
+    pub(super) bytes: &'a [u8],
+}
+
 impl Service {
     /// The service's answer to `ask`. A key it does not take is a request it did not do, so another key asks again.
     pub(super) fn ask(&self, ctx: &mut Ctx<'_>, ask: &Ask<'_>) -> Result<Reply, String> {
+        self.ask_with(ctx, ask, None)
+    }
+
+    /// As `ask`, with a file behind the request's own body, which says what the file is to be (`uploadType=multipart`). The page
+    /// puts the two together, for a file is bytes and what goes to the page is text.
+    pub(super) fn ask_with(&self, ctx: &mut Ctx<'_>, ask: &Ask<'_>, file: Option<&File<'_>>) -> Result<Reply, String> {
         let known = self.found.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_else(|| self.key.to_string());
-        let reply = self.send(ctx, ask, &known)?;
+        let reply = self.send(ctx, ask, file, &known)?;
         if !key_refused(&reply) {
             return Ok(reply);
         }
         let page = ctx.get(&self.app.replace("{uid}", &ask.uid.to_string()))?;
         for key in keys(&page.text).into_iter().filter(|key| *key != known) {
-            let other = self.send(ctx, ask, &key)?;
+            let other = self.send(ctx, ask, file, &key)?;
             if !key_refused(&other) {
                 *self.found.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
                 return Ok(other);
@@ -57,7 +70,7 @@ impl Service {
         Ok(reply)
     }
 
-    fn send(&self, ctx: &mut Ctx<'_>, ask: &Ask<'_>, key: &str) -> Result<Reply, String> {
+    fn send(&self, ctx: &mut Ctx<'_>, ask: &Ask<'_>, file: Option<&File<'_>>, key: &str) -> Result<Reply, String> {
         let join = if ask.path.contains('?') { '&' } else { '?' };
         let mut argument = json!({
             "host": self.origin.trim_start_matches("https://"),
@@ -68,6 +81,9 @@ impl Service {
         if let Some((kind, body)) = &ask.body {
             argument["type"] = json!(kind);
             argument["body"] = json!(body);
+        }
+        if let Some(file) = file {
+            argument["file"] = json!({"type": file.kind, "data": STANDARD.encode(file.bytes)});
         }
         if let Some(zone) = ask.own_zone {
             argument["ownZone"] = json!(zone);
@@ -138,6 +154,19 @@ mod tests {
         assert_eq!((reply.status, site.pages_run().len(), site.sent().len()), (200, 3, 1), "the old key, the blocked one, the good one");
         service.ask(&mut Ctx::new(&mut site, &SKILL, true, false), &ask).unwrap();
         assert_eq!((site.pages_run().len(), site.sent().len()), (4, 1), "the key that was taken is asked with first from then on");
+    }
+
+    #[test]
+    fn a_file_goes_to_the_page_beside_the_words_about_it_and_no_other_request_has_one() {
+        let mut site = FakeSite::new().page("https://drive.google.com", |_| Ok(json!({"status": 200, "text": "{\"id\":\"f1\"}"})));
+        let service = service();
+        let mut ctx = Ctx::new(&mut site, &SKILL, true, false);
+        let ask = Ask { uid: 0, method: "POST", path: "/files?uploadType=multipart", body: Some(("application/json", "{\"title\":\"A\"}".into())), own_zone: None };
+        service.ask_with(&mut ctx, &ask, Some(&File { kind: "image/png", bytes: &[0, 159, 146, 150] })).unwrap();
+        service.ask(&mut ctx, &ask).unwrap();
+        let [with, without] = site.pages_run() else { panic!("two requests") };
+        assert_eq!((&with.argument["file"], with.argument["body"].as_str()), (&json!({"type": "image/png", "data": "AJ+Slg=="}), Some("{\"title\":\"A\"}")));
+        assert!(without.argument.get("file").is_none());
     }
 
     #[test]

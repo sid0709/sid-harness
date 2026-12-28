@@ -4,7 +4,8 @@
 // (`Page::site_page`); the cookie is read here and hashed here, and only the service's answer leaves the page. Where the request
 // says `{zone}`, the page puts the name of the computer's time zone, which it knows and the harness does not; and a zone that was
 // given as the computer's own (`ownZone`) and is another is refused before anything is asked: a model takes the language a person
-// writes in for the place they are at, and their event stood hours away from the time they said (2026-12-28).
+// writes in for the place they are at, and their event stood hours away from the time they said (2026-12-28). A file (`file`, its
+// bytes in base64) goes behind the request's body, each a part of its own, as Google takes a new file with the words about it.
 async (argument) => {
   if (location.hostname !== argument.host) {
     return { signedOut: `Google sent its page to ${location.hostname}, as it does with no login` };
@@ -37,10 +38,17 @@ async (argument) => {
   }
   const headers = { authorization: authorization.join(' '), 'x-goog-authuser': String(argument.uid) };
   if (argument.type) headers['content-type'] = argument.type;
+  let body = argument.type ? argument.body.replaceAll('{zone}', zone) : undefined;
+  if (argument.file) {
+    const line = `sid-part-${crypto.randomUUID()}`;
+    const bytes = Uint8Array.from(atob(argument.file.data), (letter) => letter.charCodeAt(0));
+    body = new Blob([`--${line}\r\ncontent-type: ${argument.type}\r\n\r\n${body}\r\n--${line}\r\ncontent-type: ${argument.file.type}\r\n\r\n`, bytes, `\r\n--${line}--`]);
+    headers['content-type'] = `multipart/related; boundary=${line}`;
+  }
   const response = await fetch(argument.url.replaceAll('{zone}', encodeURIComponent(zone)), {
     method: argument.method,
     headers,
-    body: argument.type ? argument.body.replaceAll('{zone}', zone) : undefined,
+    body,
     credentials: 'include',
     cache: 'no-store',
   });
