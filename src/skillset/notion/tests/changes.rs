@@ -152,6 +152,7 @@ fn a_call_on_notion_itself_goes_to_the_workspace_that_holds_the_page() {
     assert_eq!(given(&notion, "return (await notion.search('Plan')).map((page) => page.title + ' in ' + page.workspace);"), json!(["Plan in Acme"]));
     let changed = given(&notion, &format!("return (await notion.edit({id}, {{ append: 'Two' }})).saved;"));
     assert_eq!(changed, "One\nTwo");
+    assert_eq!(given(&notion, &format!("return [(await notion.trash({id})).inTrash, (await notion.restore({id})).inTrash];")), json!([true, false]));
     let error = refused(&notion, &format!("const n = await notion.getClient('another'); return await n.trash({id});"));
     assert!(error.contains("Notion shows no page") && error.contains("in Another"), "{error}");
 }

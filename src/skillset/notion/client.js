@@ -6,7 +6,13 @@
   const ORIGINS = ["https://app.notion.com", "https://www.notion.so"];
   const text = parts.words();
   let origin = null;
-  const val = (r) => (r && r.value && r.value.value !== undefined ? r.value.value : r && r.value);
+  // What a record holds. Asked for in a workspace that does not have it, Notion gives a record with the person's role alone ("none"): a
+  // page was looked for in the first of two workspaces, and taken for a block there.
+  const val = (r) => {
+    const held = r && r.value;
+    if (held && held.value !== undefined) return held.value;
+    return held && Object.keys(held).some((key) => key !== "role") ? held : undefined;
+  };
   const dashed = (hex) => hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
   const newId = () => "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => ((Math.random() * 16) | 0).toString(16));
   // A page's id from an address (its last 32 hex digits before ? and #), from an id with or without dashes, or from what a

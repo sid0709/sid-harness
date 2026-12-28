@@ -95,8 +95,10 @@ impl Kept {
                 let mut map = Map::new();
                 for ask in body["requests"].as_array().unwrap() {
                     let (table, id) = (ask["pointer"]["table"].as_str().unwrap(), ask["pointer"]["id"].as_str().unwrap());
-                    if let Some(value) = self.records.get(&(table.to_string(), id.to_string())).filter(|_| ask["pointer"]["spaceId"] == SPACE) {
-                        map.entry(table).or_insert_with(|| json!({}))[id] = record(value.clone());
+                    if let Some(value) = self.records.get(&(table.to_string(), id.to_string())) {
+                        // Asked for in a workspace that does not hold it, a record comes all the same, with no more in it than that (2026-12-28).
+                        let shown = if ask["pointer"]["spaceId"] == SPACE { record(value.clone()) } else { json!({"spaceId": ask["pointer"]["spaceId"], "value": {"role": "none"}}) };
+                        map.entry(table).or_insert_with(|| json!({}))[id] = shown;
                     }
                 }
                 json!({"recordMap": map})
