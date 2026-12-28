@@ -81,12 +81,13 @@ const open = (thread) => {
     if (thread.draft) box(thread, 'Re: ', ['ana@example.com'], thread.draft);
   }, 200);
 };
+let made = 0;
 const person = (mail) => `<div data-hovercard-id="${mail}">${mail}</div>`;
 const box = (thread, sign, to, words = '') => {
   $('links').classList.add('away');
   $('place').innerHTML = `<div id="box"><div class="aoD hl" tabindex="0"><span email="${to[0] || ''}">${to[0] || 'Recipients'}</span></div>
     <div id="people" class="away"><div name="to">${to.map(person).join('')}<input></div><span class="gQ pE">Cc</span><span class="gQ pB">Bcc</span><div name="cc" class="away"><input></div><div name="bcc" class="away"><input></div></div>
-    <input name="subjectbox" value="${sign}${thread.subject}"><div contenteditable="true" g_editable="true">${words}<br>${sign === 'Fwd: ' ? '<div class="gmail_quote">Forwarded: Shall we meet?</div>' : ''}</div>
+    <input type="hidden" name="draft" value="#msg-a:r${made += 1}"><input name="subjectbox" value="${sign}${thread.subject}"><div contenteditable="true" g_editable="true">${words || '<span class="jKzJCd">Press / for Help me write</span>'}<br>${sign === 'Fwd: ' ? '<div class="gmail_quote">Forwarded: Shall we meet?</div>' : ''}</div>
     <div id="hang"></div><input type="file" name="Filedata" multiple class="away"><span class="oG"></span><div role="button" data-tooltip="Send (Ctrl-Enter)" id="go">Send</div><div class="oh" role="button">Bin</div></div>`;
   const at = (selector) => $('box').querySelector(selector);
   const unfold = () => { at('.aoD').classList.add('away'); $('people').classList.remove('away'); };
@@ -97,7 +98,7 @@ const box = (thread, sign, to, words = '') => {
   for (const input of $('people').querySelectorAll('input')) input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && input.value) { input.insertAdjacentHTML('beforebegin', person(input.value)); input.value = ''; } });
   const said = at('.oG');
   let saving;
-  at('[contenteditable]').addEventListener('input', () => { said.textContent = 'Saving'; clearTimeout(saving); saving = setTimeout(() => { said.textContent = 'Saved'; if ($('box')) { thread.draft = at('[contenteditable]').innerText.trim(); document.documentElement.dataset.draft = thread.draft; } }, 300); });
+  at('[contenteditable]').addEventListener('input', () => { at('.jKzJCd')?.remove(); said.textContent = 'Saving'; clearTimeout(saving); saving = setTimeout(() => { said.textContent = 'Saved'; if ($('box')) { thread.draft = at('[contenteditable]').innerText.trim(); document.documentElement.dataset.draft = thread.draft; } }, 300); });
   at('[type="file"]').addEventListener('change', (event) => { for (const file of event.target.files) { const chip = document.createElement('div'); chip.className = 'dL'; chip.innerHTML = `<div class="vI">${file.name}</div><div role="progressbar"></div>`; $('hang').append(chip); file.text().then((words) => { chip.title = words; setTimeout(() => { chip.lastElementChild.remove(); chip.insertAdjacentHTML('beforeend', '<a class="dO">open</a>'); }, 400); }); } });
   at('.oh').addEventListener('click', () => { delete thread.draft; delete document.documentElement.dataset.draft; clearTimeout(saving); $('box').remove(); $('links').classList.remove('away'); });
   $('go').addEventListener('click', () => {

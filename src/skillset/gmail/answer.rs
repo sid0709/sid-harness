@@ -18,8 +18,9 @@ use super::{ORIGIN, PAGE, given_thread, mailbox, subject_query, uid};
 const PROVE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 75 });
 /// How often the box is asked for: Gmail fetches what it needs the first time, which may take longer than one call has.
 const TRIES: u32 = 3;
-/// How many letters of an answer tell it from another.
+/// How many letters of an answer tell it from another, and how much of a draft the page is told to know it by.
 const TOLD: usize = 300;
+const DRAFT: usize = 2_000;
 
 /// `gmail.reply(uid, thread, body, {all, draft, files, cc, over})`.
 pub(super) fn reply(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
@@ -171,13 +172,16 @@ fn answer(ctx: &mut Ctx<'_>, given: Given, how: &str) -> Result<Value, String> {
     if over {
         known.drafts = 0;
     }
+    // The words the page knows a standing draft by, those of any message that may be one.
+    let drafts: Vec<String> = before.messages.iter().skip(1).filter(|message| stands(&before, message) != Stands::Sent).map(|message| message.words.chars().take(DRAFT).collect()).collect();
     let query = format!("in:anywhere {}", subject_query(&before.subject));
     let mut argument = json!({
         "op": "ready", "kind": kind, "answer": how, "uid": uid, "thread": named.id, "ids": named.ids, "query": query,
-        "over": over, "standing": !standing.is_empty(), "to": to, "cc": cc, "bcc": bcc, "body": body,
+        "over": over, "standing": !standing.is_empty(), "drafts": drafts, "first": true, "to": to, "cc": cc, "bcc": bcc, "body": body,
     });
     let path = mailbox(uid);
     let mut ready = ctx.in_page(ORIGIN, &path, COMPOSE, argument.clone());
+    argument["first"] = json!(false);
     for _ in 1..TRIES {
         // Nothing is written yet, so what was late may be asked for again.
         if !ready.as_ref().is_err_and(|why| why.contains("yet.") || why.contains("did not show")) {

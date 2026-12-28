@@ -51,12 +51,23 @@ async (argument) => {
     else part.setEnd(body(), body().childNodes.length);
     return part;
   };
+  const signature = '.gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]';
   const mine = () => {
     const part = before().cloneContents();
-    for (const node of part.querySelectorAll('.gmail_signature, .gmail_signature_prefix, [data-smartmail="gmail_signature"]')) node.remove();
+    for (const node of part.querySelectorAll(signature)) node.remove();
     return letters(part.textContent);
   };
   const asked = letters(argument.body);
+  // Whether the box holds a draft that stands in the conversation, by the words the print view has of those (`drafts`). Gmail puts words
+  // of its own into an empty box ("Press / for Help me write"), which go when something is written there: they are no draft's.
+  const drafts = argument.drafts || [];
+  const stands = () => {
+    const plain = (text) => text.replace(/[^\p{L}\p{N}]+/gu, '');
+    const has = mine();
+    return !!has && (!plain(has) || (drafts.length > 0 && has.length > 60) || drafts.some((words) => plain(words).includes(plain(has).slice(0, 200))));
+  };
+  // Gmail's own number for what is written in the box: the box that was made ready is the one that is written into and sent.
+  const number = () => within('input[name="draft"]')?.value || '';
 
   // Who stands in each field: the people in Gmail's boxes named to, cc and bcc. The line that sums them up while the boxes are
   // folded (`span[email]`) does not say which field a person is in.
@@ -118,6 +129,15 @@ async (argument) => {
     }
   };
 
+  // An answer that was opened here and did not go out is taken away again: no half of it stays in the conversation.
+  const back = async (why) => {
+    const bin = within('.oh');
+    if (argument.answer && own() && shown(bin)) {
+      press(bin);
+      await until(() => !box(), 3000);
+    }
+    return { failed: `${not}: ${why}` };
+  };
   if (argument.op === 'ready' && argument.answer) {
     // The links Gmail puts under the last message of a thread, by its classes for them: they stand there when no answer is open.
     const links = { reply: '.ams.bkH', all: '.ams.bkI', forward: '.ams.bkG' };
@@ -152,11 +172,14 @@ async (argument) => {
     // holds the very words asked for is taken as it stands, one that is given up (`over`) is thrown away first, and any other is the
     // person's. It may show later than the links under the mail.
     let stood = false;
+    // A box that an earlier call opened and did not finish has that call's people in it.
+    if (argument.first && box() && own() && !stands()) await back('');
     for (let round = 0; ; round += 1) {
       await until(() => box() || (!(argument.standing && !round) && (link('reply') || link('forward'))), argument.standing && !round ? 12000 : 5000);
-      if (box() && own() && !mine()) break;
+      if (box() && own() && !stands()) break;
       if (box()) {
         own('');
+
         if (!argument.over && asked && mine() === asked) {
           stood = true;
           break;
@@ -181,9 +204,10 @@ async (argument) => {
     for (const field of fields) if ((argument[field] || []).length) await address(field, argument[field]);
     const found = people();
     const missing = fields.flatMap((field) => (argument[field] || []).filter((one) => !found[field].has(one.toLowerCase())));
-    if (missing.length) return { failed: `${not}: Gmail did not take ${missing.join(', ')} as an address.` };
-    if (!fields.some((field) => found[field].size)) return { failed: `${not}: Gmail names nobody the answer goes to.` };
+    if (missing.length) return back(`Gmail did not take ${missing.join(', ')} as an address.`);
+    if (!fields.some((field) => found[field].size)) return back('Gmail names nobody the answer goes to.');
     await rest();
+    document.body.setAttribute('data-sid-box', number());
     return { ready: true, stood, ...JSON.parse(document.body.getAttribute('data-sid-row') || '{}'), ...Object.fromEntries(fields.map((field) => [field, [...found[field]]])), subject: subject().value, files: files().map((file) => file.name) };
   }
 
@@ -198,6 +222,7 @@ async (argument) => {
   }
 
   if (!box()) return { failed: `${not}: Gmail's compose page went away.` };
+  if (argument.answer && document.body.getAttribute('data-sid-box') !== number()) return { failed: `${not}: another draft stands in Gmail's page now than the one that was made ready.` };
 
   if (argument.op === 'attach') {
     const input = within('input[type="file"]');
@@ -214,15 +239,6 @@ async (argument) => {
     return { all: up(), there: files().map((file) => file.name) };
   }
 
-  // An answer that was opened here and did not go out is taken away again: no half of it stays in the conversation.
-  const back = async (why) => {
-    const bin = within('.oh');
-    if (argument.answer && own() && shown(bin)) {
-      press(bin);
-      await until(() => !box(), 3000);
-    }
-    return { failed: `${not}: ${why}` };
-  };
   if (squeeze(subject().value) !== squeeze(argument.subject)) return back('the subject on Gmail\u2019s page is not the one asked for.');
   const write = (what) => {
     body().focus();
@@ -256,11 +272,15 @@ async (argument) => {
   };
   if (argument.op === 'again') return { kept: await saved(touch, 7000) };
 
-  const already = mine() === asked;
+  const already = !asked || mine() === asked;
+  // Gmail's words in an empty box go once something is written, and may take along what was put beside them: they go first.
+  if (!already && (own() || !argument.answer)) {
+    for (const node of [...body().childNodes]) if (node !== quote() && letters(node.textContent) && !(node.nodeType === 1 && (node.matches(signature) || node.querySelector(signature)))) node.remove();
+  }
   let kept = already;
   if (!already && argument.op === 'draft') kept = await saved(() => write(argument.body), 9000);
   else if (!already) write(argument.body);
-  if (!(await until(() => mine() === asked, 4000))) return back('what stands in Gmail\u2019s box is not the text that was asked for, and nothing else.');
+  if (!(await until(() => !asked || mine() === asked, 4000))) return back('what stands in Gmail\u2019s box is not the text that was asked for, and nothing else.');
   // A page that was still starting may miss the change: it is told again.
   if (argument.op === 'draft' && !kept) kept = await saved(touch, 7000);
   if (!same()) return back(`Gmail\u2019s recipients are not the ones asked for (${counted()}).`);
