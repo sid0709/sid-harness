@@ -196,6 +196,8 @@ fn my_drive_recent_and_a_folder_are_drives_own_pages_for_the_account() {
     assert_eq!(call(&SKILL, "recent", &[json!(0)], &mut site).unwrap()["count"], 2);
     let folder = call(&SKILL, "listFolder", &[json!("https://drive.google.com/drive/u/2/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl?usp=sharing")], &mut site).unwrap();
     assert_eq!(folder["count"], 2);
+    let found = json!({"id": "15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl", "name": "Trip", "kind": "folder", "url": "https://drive.google.com/drive/u/2/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl"});
+    assert_eq!(call(&SKILL, "listFolder", &[found], &mut site).unwrap()["count"], 2, "a folder as a search gave it");
     assert!(site.sent().iter().all(|call| call.method == "GET"));
 }
 

@@ -43,16 +43,22 @@ pub(super) struct Doc {
     pub(super) uid: Option<u64>,
 }
 
-/// The id and the account of `/document/(u/N/)d/<id>/…` in a Docs address, or of `{docId, uid}`, or a bare id.
+/// The id and the account of `/document/(u/N/)d/<id>/…` in a Docs address, or of `{docId, uid}`, or a bare id; or of a file as a search
+/// of the drive gave it, which holds its address.
 pub(super) fn doc_of(target: Option<&Value>, kind: &str) -> Result<Doc, String> {
     let valid = |id: &str| id.len() >= 20 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     match target {
         Some(Value::Object(fields)) => {
-            let id = ["docId", "spreadsheetId", "presentationId", "fileId"].iter().find_map(|key| fields.get(*key)).and_then(Value::as_str).unwrap_or_default();
+            let id = ["docId", "spreadsheetId", "presentationId", "fileId"].iter().find_map(|key| fields.get(*key)).and_then(Value::as_str);
+            let uid = fields.get("uid").and_then(|uid| uid.as_u64().or_else(|| uid.as_str().and_then(|n| n.parse().ok())));
+            if let (None, Some(url)) = (id, fields.get("url").filter(|url| url.is_string())) {
+                let doc = doc_of(Some(url), kind)?;
+                return Ok(Doc { uid: uid.or(doc.uid), ..doc });
+            }
+            let id = id.unwrap_or_default();
             if !valid(id) {
                 return Err(format!("{id:?} is not a document's id"));
             }
-            let uid = fields.get("uid").and_then(|uid| uid.as_u64().or_else(|| uid.as_str().and_then(|n| n.parse().ok())));
             Ok(Doc { id: id.to_string(), uid })
         }
         Some(Value::String(text)) => {

@@ -27,6 +27,8 @@ fn a_sheet_is_named_by_its_address_with_its_account_and_its_gid() {
     let mut site = FakeSite::new();
     let parsed = call(&SKILL, "parseUrl", &[json!(format!("https://docs.google.com/spreadsheets/u/2/d/{ID}/edit#gid=987654"))], &mut site).unwrap();
     assert_eq!(parsed, json!({"spreadsheetId": ID, "uid": 2, "gid": "987654"}));
+    let found = json!({"id": ID, "name": "Budget", "url": format!("https://docs.google.com/spreadsheets/u/2/d/{ID}/edit")});
+    assert_eq!(call(&SKILL, "parseUrl", &[found], &mut site).unwrap()["uid"], 2, "a file as a search of the drive gave it");
     let edit = call(&SKILL, "editUrl", &[json!(format!("https://docs.google.com/spreadsheets/d/{ID}/edit?gid=5"))], &mut site).unwrap();
     assert_eq!(edit["url"], format!("https://docs.google.com/spreadsheets/d/{ID}/edit#gid=5"));
 }

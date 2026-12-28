@@ -155,10 +155,13 @@ fn found_file(item: &Value, uid: u64) -> Option<Value> {
     }))
 }
 
-/// `googleDrive.listFolder(folder, uid)`: a folder's files; the folder is its address (with its `/u/N/`) or its id.
+/// `googleDrive.listFolder(folder, uid)`: a folder's files; the folder is its address (with its `/u/N/`), its id, or as a search gave
+/// it.
 fn list_folder(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let target = text_arg(args.first(), "the folder")?;
-    let (id, uid) = folder_of(target)?;
+    let (id, uid) = match args.first() {
+        Some(folder @ Value::Object(_)) => api::named(folder).map(|folder| (folder.id, folder.uid))?,
+        folder => folder_of(text_arg(folder, "the folder")?)?,
+    };
     let uid = match uid {
         Some(uid) => uid,
         None => number_arg(args.get(1), "uid", 0)?,
