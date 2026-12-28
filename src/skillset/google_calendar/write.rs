@@ -243,19 +243,20 @@ fn rules(repeat: &Value) -> Result<Vec<String>, String> {
 }
 
 /// An event is for a day to come unless the call says that a past one is meant: "January 15", asked for in December, was saved for the
-/// January before (2026-12-28).
+/// January before (2026-12-28). It says so with the day itself, which only the refusal asks for: told of a `past: true` beforehand, a
+/// run gave it along with the wrong year, and the day it was to stop at went through.
 fn still_to_come(start: &Moment, options: &Map<String, Value>) -> Result<(), String> {
     let today = crate::tools::clock::local_now().date();
     let day = match start {
         Moment::Day(day) => *day,
         Moment::At(at) => at.date(),
     };
-    if day >= today || options.get("past") == Some(&json!(true)) {
+    if day >= today || options.get("past").and_then(Value::as_str).is_some_and(|said| said.trim() == iso(day)) {
         return Ok(());
     }
     let next = (today.year()..=today.year() + 1).filter_map(|year| Date::from_calendar_date(year, day.month(), day.day()).ok()).find(|day| *day >= today);
     let next = next.map(|day| format!(" A day said with no year is the next one to come, {}.", iso(day))).unwrap_or_default();
-    Err(format!("{} has passed: today is {}. Nothing was saved.{next} Only when the person means a day that has passed, give past: true.", iso(day), iso(today)))
+    Err(format!("{} has passed: today is {}. Nothing was saved.{next} Only when the person named that year, or spoke of something that has happened, call again with past: \"{}\".", iso(day), iso(today), iso(day)))
 }
 
 /// The end of an event that names none: as long after `start` as the event was, or an hour, or the day.

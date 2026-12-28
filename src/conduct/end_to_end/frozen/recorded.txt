@@ -5913,7 +5913,7 @@ person/skills/docx/SKILL.md: 1615 characters, d9ac749fcdb8d709
 person/skills/draft-preview/SKILL.md: 1574 characters, 65c39f92210a458f
 person/skills/gmail/SKILL.md: 5860 characters, 30732f6f71865e12
 person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
-person/skills/google-calendar/SKILL.md: 3863 characters, 4bae5a8fcd51e126
+person/skills/google-calendar/SKILL.md: 3876 characters, a9824e87cfc3ba6c
 person/skills/google-docs/SKILL.md: 3225 characters, f77a0666376ba55f
 person/skills/google-drive/SKILL.md: 5188 characters, f569de82c2f6b670
 person/skills/google-people/SKILL.md: 1454 characters, 58c7c0a5ee783285

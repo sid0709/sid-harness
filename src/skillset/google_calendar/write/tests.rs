@@ -209,10 +209,14 @@ fn an_event_for_a_day_that_has_passed_has_to_be_meant() {
     let wrong = json!({"title": "Lunch", "start": format!("{}T12:00", day(300))});
     let (error, held) = call_with(&SKILL, "createEvent", &[wrong.clone()], &mut site, false, false);
     let error = error.unwrap_err();
-    assert!(!held && error.contains("has passed") && error.contains("the next one to come") && error.contains("past: true"), "{error}");
+    assert!(!held && error.contains("has passed") && error.contains("the next one to come") && error.contains(&format!("past: \"{}\"", day(300))), "{error}");
+    // Said beforehand, it says nothing of the day: the refusal is read first.
+    let mut hasty = wrong.clone();
+    hasty["past"] = json!(true);
+    assert!(call(&SKILL, "createEvent", &[hasty], &mut site).unwrap_err().contains("has passed"));
     assert!(asked.lock().unwrap().is_empty(), "nothing is asked, neither of the person nor of Calendar");
     let mut meant = wrong;
-    meant["past"] = json!(true);
+    meant["past"] = json!(day(300));
     assert_eq!(call(&SKILL, "createEvent", &[meant], &mut site).unwrap()["verified"], true);
     assert_eq!(call(&SKILL, "createEvent", &[json!({"title": "Now", "start": day(0)})], &mut site).unwrap()["verified"], true, "today is no past day");
     // One that is to come is not moved into the past; one that has passed may be put right.

@@ -111,7 +111,7 @@ pub(super) fn events(ctx: &mut Ctx<'_>, place: &Place, (from, to): (Date, Date),
     // The days of a wrong year read as empty ones.
     let today = crate::tools::clock::local_now().date();
     if to < today {
-        found["note"] = json!(format!("These days have passed: today is {}.", iso(today)));
+        found["note"] = json!(format!("These days have passed: today is {}. A day said with no year is the next one to come.", iso(today)));
     }
     if read["nextPageToken"].is_string() {
         found["more"] = json!("There are more events than these: ask for fewer days.");
