@@ -28,7 +28,7 @@ return await gmail.forward(0, "thread-f:123", "bo@example.com", "See below.");  
 return await gmail.send(0, { to: "ana@example.com", cc, bcc, subject, body, files: ["report.pdf"] });   // a new message
 ```
 - The thread is named by the id gmail.read gives behind its subject, or a row's legacyId, else its threadId. Gmail itself makes the subject, the quoted mail and the people of a reply: the sender alone, everybody with all: true; cc adds people. Start a new message only when there is no conversation to answer.
-- To keep a draft instead: `{ draft: true }` with reply and forward, `gmail.saveDraft(0, {...})` for a new message. When the conversation holds a draft already, the call says how it begins; `over: true` writes over it, and so sends a draft you kept before.
+- To keep a draft instead: `{ draft: true }` with reply and forward, `gmail.saveDraft(0, {...})` for a new message. When the conversation holds a draft already, nothing is written and the call says how it begins. The same words in reply send that draft as it stands, with its files; `over: true` throws it away and writes anew: only when it is your own or they said so.
 - Addresses alone (one or a list), the body plain text, files by the names the files tool gives them.
 - Send only when the person asked for the mail to be sent, once for each message. `verified: true` is the proof: Gmail shows the message, and `message` is what stands in it (to, cc, subject, body, files). Answer with it in your next reply and look nothing up again. When it is not sure that a message went out, look as the error says and never just send again.
 - Not possible here: formatting, and a file of the person's vault. `gmail.composeUrl(uid, {...})` gives a compose window with the fields filled, for new_tab.

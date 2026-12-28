@@ -134,3 +134,50 @@ fn a_call_that_cannot_be_meant_is_refused_before_the_person_is_asked() {
     assert!(call_with(&SKILL, "forward", &[json!(0), json!(HEX), json!("cy@example.com")], &mut site, true, true).0.is_err());
     assert!(site.sent().is_empty() && site.pages_run().is_empty());
 }
+
+/// A Gmail whose conversation holds a draft already, `words` to somebody; `to` are those the page finds in its box.
+fn with_a_draft(words: &str, to: &'static str) -> (FakeSite, Arc<Mutex<Vec<Value>>>) {
+    let (asked, draft) = (Arc::new(Mutex::new(Vec::new())), message("Draft To", words));
+    let heard = asked.clone();
+    let site = FakeSite::new()
+        .with(move |call| {
+            let text = if call.url.contains("view=pt") { format!("<title>Gmail - Lunch plans</title>{}{draft}", message("To", "Shall we meet?")) } else { r#"["/mail/u/0",2,"0123abcdef"]"#.into() };
+            Some(FetchReply { status: 200, text, cut: false })
+        })
+        .page(ORIGIN, move |call| {
+            heard.lock().unwrap().push(call.argument.clone());
+            match call.argument["op"].as_str() {
+                Some("ready") => Ok(json!({"ready": true, "stood": call.argument["over"] != true, "legacy": HEX, "newest": "a1", "to": [to], "cc": [], "bcc": [], "subject": if to.starts_with("dee") { "Fwd: Lunch plans" } else { "Re: Lunch plans" }, "files": []})),
+                step => Ok(json!({"failed": format!("Nothing was sent: the step {step:?} was asked for")})),
+            }
+        });
+    (site, asked)
+}
+
+/// A reply was written over a forward that stood in the conversation, and went where that was to go (2026-12-28).
+#[test]
+fn a_draft_that_stands_in_the_conversation_is_no_place_for_another_answer() {
+    let reply = |words: &str, options: Value, site: &mut FakeSite| call(&SKILL, "reply", &[json!(0), json!(HEX), json!(words), options], site).unwrap_err();
+    // Other words: said from the print view, and Gmail's page is not touched.
+    let (mut site, asked) = with_a_draft("For you, Cy.", "cy@example.com");
+    let error = reply("Noon works.", json!({}), &mut site);
+    assert!(error.contains("already holds a draft") && error.contains("For you, Cy.") && error.contains("over: true") && asked.lock().unwrap().is_empty(), "{error}");
+    // The same words to somebody who is not of the conversation.
+    let (mut site, asked) = with_a_draft("Noon works.", "cy@example.com");
+    let error = reply("Noon works.", json!({}), &mut site);
+    assert!(error.contains("goes to cy@example.com, who was not asked for"), "{error}");
+    assert_eq!(asked.lock().unwrap().iter().map(|step| step["op"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), ["ready"], "nothing is sent");
+    // The same words, passed on to somebody.
+    let (mut site, _) = with_a_draft("Noon works.", "dee@example.com");
+    assert!(reply("Noon works.", json!({}), &mut site).contains("is a forward to dee@example.com"));
+    // The same words to those of the conversation are that answer; given up, the page hears that one stands there.
+    let (mut site, asked) = with_a_draft("Noon works.", "ana@example.com");
+    assert!(reply("Noon works.", json!({}), &mut site).contains("Some(\"send\")"));
+    let (mut other, over) = with_a_draft("For you, Cy.", "ana@example.com");
+    assert!(reply("Noon works.", json!({"over": true}), &mut other).contains("Some(\"send\")"));
+    let told = |asked: &Arc<Mutex<Vec<Value>>>| {
+        let first = asked.lock().unwrap()[0].clone();
+        (first["over"].clone(), first["standing"].clone())
+    };
+    assert_eq!((told(&asked), told(&over)), ((json!(false), json!(true)), (json!(true), json!(true))));
+}

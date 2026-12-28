@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::super::Ctx;
 use super::super::text::addresses;
-use super::view::{Printed, Views};
+use super::view::{Message, Printed, Views};
 use super::write::{COMPOSE, MOST_FILES, attach, squeeze};
 use super::{ORIGIN, PAGE, given_thread, mailbox, subject_query, uid};
 
@@ -80,21 +80,58 @@ struct Holding {
     unclear: usize,
 }
 
-/// Gmail's print view names a draft's people with a word more than a message's ("Draft To"), in any language. The first message, which
-/// is never the draft of an answer, has the plain word, unless it named nobody or only a hidden copy. Letters and numbers alone are
-/// compared, for a page draws spaces and signs its own way.
-fn holding(thread: &Printed, body: &str) -> Holding {
+/// How a message of a thread stands. Gmail's print view names a draft's people with a word more than a message's ("Draft To"), in any
+/// language. The first message, which is never the draft of an answer, has the plain word, unless it named nobody or only a hidden
+/// copy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    Sent,
+    Draft,
+    Unclear,
+}
+
+fn stands(thread: &Printed, message: &Message) -> Stands {
+    let label = thread.messages.first().map(|first| first.label.as_str()).unwrap_or_default();
+    match &message.label {
+        known if known == label => Stands::Sent,
+        longer if !label.is_empty() && longer.contains(label) => Stands::Draft,
+        _ => Stands::Unclear,
+    }
+}
+
+/// Whether what a message says begins with `body`. Letters and numbers alone are compared, for a page draws spaces and signs its own way.
+fn begins(message: &Message, body: &str) -> bool {
     let plain = |words: &str| words.chars().filter(|c| c.is_alphanumeric()).take(TOLD).collect::<String>();
-    let (asked, label) = (plain(body), thread.messages.first().map(|first| first.label.as_str()).unwrap_or_default());
+    plain(&message.words).starts_with(&plain(body))
+}
+
+fn holding(thread: &Printed, body: &str) -> Holding {
     let mut found = Holding::default();
-    for message in thread.messages.iter().skip(1).filter(|message| plain(&message.words).starts_with(&asked)) {
-        match &message.label {
-            known if known == label => found.sent += 1,
-            longer if !label.is_empty() && longer.contains(label) => found.drafts += 1,
-            _ => found.unclear += 1,
+    for message in thread.messages.iter().skip(1).filter(|message| begins(message, body)) {
+        match stands(thread, message) {
+            Stands::Sent => found.sent += 1,
+            Stands::Draft => found.drafts += 1,
+            Stands::Unclear => found.unclear += 1,
         }
     }
     found
+}
+
+/// Why the draft that stands in the thread, with the very words of the answer, is another answer all the same: it passes the mail on
+/// where a reply was asked for (Gmail's subject says so, in every language), or it goes to somebody who is neither of the conversation
+/// nor asked for.
+fn another(thread: &Printed, ready: &Value, how: &str, asked: &[&[String]]) -> Option<String> {
+    let passed_on = |subject: &str| subject.trim_start().get(..4).is_some_and(|start| start.eq_ignore_ascii_case("fwd:"));
+    let forward = how == "forward";
+    let subject = ready["subject"].as_str().unwrap_or_default();
+    let people = |field: &&str| ready[*field].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>();
+    if passed_on(subject) != forward && !passed_on(&thread.subject) {
+        return Some(format!("is {} to {}", if forward { "a reply" } else { "a forward" }, people(&"to").join(", ")));
+    }
+    let said: String = thread.messages.iter().filter(|message| stands(thread, message) != Stands::Draft).map(|message| message.text.to_lowercase()).collect();
+    let known = |one: &str| asked.iter().any(|list| list.iter().any(|asked| asked.eq_ignore_ascii_case(one))) || (!forward && said.contains(&one.to_lowercase()));
+    let strangers: Vec<&str> = ["to", "cc", "bcc"].iter().flat_map(people).filter(|one| !known(one)).collect();
+    (!strangers.is_empty()).then(|| format!("goes to {}, who was not asked for", strangers.join(", ")))
 }
 
 /// The newest message of the thread that is no draft, by the id Gmail's list has for it.
@@ -123,11 +160,21 @@ fn answer(ctx: &mut Ctx<'_>, given: Given, how: &str) -> Result<Value, String> {
 
     let views = Views::of(ctx, uid)?;
     let before = views.thread(ctx, &named.id).map_err(|why| format!("{not}: the conversation could not be read ({why}). It may be another account's (googleAccounts.list), or gone."))?;
-    let known = holding(&before, body);
+    let mut known = holding(&before, body);
+    // A draft that stands there is the person's: it is given up when that is asked for, and is this answer when it holds its words.
+    let over = given.yes("over");
+    let standing: Vec<&Message> = before.messages.iter().skip(1).filter(|message| stands(&before, message) == Stands::Draft).collect();
+    if let Some(other) = standing.iter().find(|draft| !over && (body.trim().is_empty() || !begins(draft, body))) {
+        let says: String = squeeze(&other.words).chars().take(120).collect();
+        return Err(format!("{not}: this conversation already holds a draft of an answer, which begins {says:?}. To throw it away and write this one, call again with over: true."));
+    }
+    if over {
+        known.drafts = 0;
+    }
     let query = format!("in:anywhere {}", subject_query(&before.subject));
     let mut argument = json!({
         "op": "ready", "kind": kind, "answer": how, "uid": uid, "thread": named.id, "ids": named.ids, "query": query,
-        "over": given.yes("over"), "to": to, "cc": cc, "bcc": bcc, "body": body,
+        "over": over, "standing": !standing.is_empty(), "to": to, "cc": cc, "bcc": bcc, "body": body,
     });
     let path = mailbox(uid);
     let mut ready = ctx.in_page(ORIGIN, &path, COMPOSE, argument.clone());
@@ -139,6 +186,11 @@ fn answer(ctx: &mut Ctx<'_>, given: Given, how: &str) -> Result<Value, String> {
         ready = ctx.in_page(ORIGIN, &path, COMPOSE, argument.clone());
     }
     let ready = ready?;
+    if ready["stood"] == true
+        && let Some(why) = another(&before, &ready, how, &[&to, &cc, &bcc])
+    {
+        return Err(format!("{not}: the draft that stands in this conversation has these words and {why}. To throw it away and write this one, call again with over: true."));
+    }
     // From here on those Gmail named are the ones asked for: the page checks them once more before it sends.
     for field in ["to", "cc", "bcc", "subject"] {
         argument[field] = ready[field].clone();
@@ -158,7 +210,7 @@ fn answer(ctx: &mut Ctx<'_>, given: Given, how: &str) -> Result<Value, String> {
     };
 
     // The thread shows one more of these words than before, where it was to stand; what it leaves open, Gmail's list tells.
-    let stands = |ctx: &mut Ctx<'_>, now: &Holding| match draft {
+    let there = |ctx: &mut Ctx<'_>, now: &Holding| match draft {
         true if now.drafts > known.drafts || (already && now.drafts + now.unclear > 0) => true,
         false if now.sent > known.sent => true,
         _ if now.unclear > known.unclear => ready["newest"].as_str().is_some_and(|old| newest(ctx, uid, &query, &named.ids).is_some_and(|new| (new == old) == draft)),
@@ -178,7 +230,7 @@ fn answer(ctx: &mut Ctx<'_>, given: Given, how: &str) -> Result<Value, String> {
             let _ = ctx.in_page(ORIGIN, &path, COMPOSE, again);
         }
         match views.thread(ctx, &named.id) {
-            Ok(thread) if stands(ctx, &holding(&thread, body)) => {
+            Ok(thread) if there(ctx, &holding(&thread, body)) => {
                 let mut message = done.as_ref().map(|done| done["holds"].clone()).unwrap_or_else(|_| json!({"to": argument["to"], "cc": argument["cc"], "subject": argument["subject"]}));
                 // The mail that is passed on or quoted is no word of the answer.
                 message["body"] = json!(body);

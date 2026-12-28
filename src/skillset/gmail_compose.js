@@ -147,12 +147,29 @@ async (argument) => {
       document.body.setAttribute('data-sid-thread', `${argument.thread} ${location.hash}`);
       document.body.setAttribute('data-sid-row', JSON.stringify(known));
     }
-    await until(() => box() || link('reply') || link('forward'), 5000);
-    // A draft that stands there is the person's, unless it holds the very words that are asked for.
-    if (box() && !own() && !argument.over && mine() && mine() !== asked) {
-      return { failed: `${not}: this conversation already holds a draft of an answer, which begins ${JSON.stringify(squeeze(body().innerText).slice(0, 120))}. To send or keep other words in its place, call again with over: true.` };
-    }
-    if (!box()) {
+    // An answer is written into a box that Gmail opens for it and into no other: a draft that stands in the conversation may be one to
+    // somebody else, with files of its own (a reply was written over a forward, and went where that was to go, 2026-12-28). One that
+    // holds the very words asked for is taken as it stands, one that is given up (`over`) is thrown away first, and any other is the
+    // person's. It may show later than the links under the mail.
+    let stood = false;
+    for (let round = 0; ; round += 1) {
+      await until(() => box() || (!(argument.standing && !round) && (link('reply') || link('forward'))), argument.standing && !round ? 12000 : 5000);
+      if (box() && own() && !mine()) break;
+      if (box()) {
+        own('');
+        if (!argument.over && asked && mine() === asked) {
+          stood = true;
+          break;
+        }
+        const says = JSON.stringify(squeeze(before().toString()).slice(0, 120));
+        if (!argument.over) return { failed: `${not}: this conversation already holds a draft of an answer, which begins ${says}. To throw it away and write this one, call again with over: true.` };
+        const bin = within('.oh');
+        if (round > 3 || !shown(bin)) return { failed: `${not}: the draft that stands in this conversation, which begins ${says}, could not be taken away.` };
+        press(bin);
+        await until(() => !box(), 4000);
+        await sleep(300);
+        continue;
+      }
       const button = link(argument.answer) || (argument.answer === 'all' ? link('reply') : null);
       if (!button) return { failed: `${not}: Gmail offers no such answer to this conversation.` };
       // Gmail fetches what the box needs at the first press: on a busy computer that takes a while, and a press may go by unheard.
@@ -167,7 +184,7 @@ async (argument) => {
     if (missing.length) return { failed: `${not}: Gmail did not take ${missing.join(', ')} as an address.` };
     if (!fields.some((field) => found[field].size)) return { failed: `${not}: Gmail names nobody the answer goes to.` };
     await rest();
-    return { ready: true, ...JSON.parse(document.body.getAttribute('data-sid-row') || '{}'), ...Object.fromEntries(fields.map((field) => [field, [...found[field]]])), subject: subject().value, files: files().map((file) => file.name) };
+    return { ready: true, stood, ...JSON.parse(document.body.getAttribute('data-sid-row') || '{}'), ...Object.fromEntries(fields.map((field) => [field, [...found[field]]])), subject: subject().value, files: files().map((file) => file.name) };
   }
 
   if (argument.op === 'ready') {
@@ -240,19 +257,9 @@ async (argument) => {
   if (argument.op === 'again') return { kept: await saved(touch, 7000) };
 
   const already = mine() === asked;
-  // The words of a draft that stood there make room: everything before the mail it quotes, which then begins on a line of its own.
-  let end = '';
-  if (!already && argument.over && !own()) {
-    const old = before();
-    body().focus();
-    getSelection().removeAllRanges();
-    getSelection().addRange(old);
-    document.execCommand('delete');
-    if (quote()) end = '\n';
-  }
   let kept = already;
-  if (!already && argument.op === 'draft') kept = await saved(() => write(argument.body + end), 9000);
-  else if (!already) write(argument.body + end);
+  if (!already && argument.op === 'draft') kept = await saved(() => write(argument.body), 9000);
+  else if (!already) write(argument.body);
   if (!(await until(() => mine() === asked, 4000))) return back('what stands in Gmail\u2019s box is not the text that was asked for, and nothing else.');
   // A page that was still starting may miss the change: it is told again.
   if (argument.op === 'draft' && !kept) kept = await saved(touch, 7000);

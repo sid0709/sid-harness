@@ -41,7 +41,7 @@ impl Gmail<'_> {
 impl SessionPort for Gmail<'_> {
     /// Gmail's page for its key, and the print view: the first message, and those that were sent since.
     fn fetch(&mut self, call: &FetchCall) -> Result<FetchReply, String> {
-        let message = |who: &str, words: &str| format!("<table class=\"message\"><tr><td><font class=\"recipient\"><div>{who}</div></font><div style=\"overflow: hidden;\"><font>{words}</font></div></td></tr></table>");
+        let message = |who: &str, words: &str| format!("<table class=\"message\"><tr><td><b>Ana</b> &lt;ana@example.com&gt;</td></tr><tr><td><font class=\"recipient\"><div>{who}</div></font><div style=\"overflow: hidden;\"><font>{words}</font></div></td></tr></table>");
         let text = match call.url.contains("view=pt") {
             true => {
                 let sent: String = self.sent().iter().map(|sent| message(&format!("To: {}", sent["to"][0].as_str().unwrap_or_default()), &sent["body"].as_str().unwrap_or_default().replace('\n', "<br>"))).collect();
@@ -116,6 +116,14 @@ fn mail_is_answered_passed_on_and_sorted_on_gmails_own_page() {
     run(&chromium, r#"await gmail.reply(0, "18c9e1d2a3b4c501", "As it stands.", { draft: true }); return await gmail.reply(0, "18c9e1d2a3b4c501", "As it stands.");"#).expect("the draft is sent as it stands");
     let went: Vec<String> = Gmail(&chromium).sent().iter().skip(3).map(|sent| sent["body"].as_str().unwrap().trim().to_owned()).collect();
     assert_eq!(went, ["Other words.", "As it stands."]);
+
+    // A draft that passes the mail on to somebody else is no place for an answer: neither its people nor its file go with one.
+    let forward = r#"await gmail.forward(0, "18c9e1d2a3b4c501", "cy@example.com", "For you.", { draft: true, files: ["menu.txt"] });"#;
+    let held = run(&chromium, &format!(r#"{forward} return await gmail.reply(0, "18c9e1d2a3b4c501", "For you.");"#)).unwrap_err();
+    assert!(held.contains("Nothing was sent") && held.contains("is a forward to cy@example.com"), "{held}");
+    run(&chromium, r#"return await gmail.reply(0, "18c9e1d2a3b4c501", "Noon is fine.", { over: true });"#).expect("the forward is thrown away and the answer goes out");
+    let went = Gmail(&chromium).sent();
+    assert_eq!((went.len(), &went[5]["to"], went[5]["subject"].as_str(), &went[5]["files"], went[5]["body"].as_str().unwrap().trim()), (6, &json!(["ana@example.com"]), Some("Re: Lunch plans"), &json!([]), "Noon is fine."));
 
     // Rows sorted all at once, each thing proved by a search that finds them so; a label that is not there is said so.
     let list = run(&chromium, r#"return await gmail.change(0, [{ threadId: "thread-a:r-12", legacyId: "18c9e1d2a3b4c501", subject: "Lunch plans" }, { threadId: "thread-f:1786000000000000002", subject: "Report" }], { read: true, star: true, label: "Family", archive: true });"#).expect("the mail is sorted");
