@@ -1,6 +1,6 @@
 ---
 name: google-people
-description: To find whose an e-mail address is (name, photo), or what somebody's address is, as the person's Google account knows it.
+description: To find whose an e-mail address is (name, photo), or somebody's address by their name.
 keywords: google contacts, contact lookup, who is, whose email, name of
 ---
 Use the `googlePeople` functions in an eval (no origin needed). They ask Google's people lookup with the person's own Google session in Sid, from a Google page Sid keeps out of sight: no tab, no cookie seen.

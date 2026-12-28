@@ -19,7 +19,7 @@ return found.files.map((f) => `${f.kind} ${f.name} ${f.url}`).join("\n");
 - search takes the words of Drive's own search box: type:document (spreadsheet, presentation, form, folder, pdf, image, video, audio), owner:me or owner:ana@example.com, to:, title:"the plan", is:starred, is:shared, is:trashed, "an exact phrase", -without. By time: created:2026-12 (a month, a day, or 2026-12-01..2026-12-24), modified: the same; after:2026-12-01 and before: go by the last change.
 - It looks through the account's whole Drive with what is shared with them, but never the bin: is:trashed looks there. With words the best match comes first, without any the last changed. 50 files at most, `{query, uid, limit: 500}` for more; hasMore says that there are others.
 - No file found is an answer: its `note` says what was looked through. Believe it; do not ask the same again in other words. With words, fewer of them may find more.
-- To read a file, use the skill of its kind with its `url`: googleDocs.getDocumentText, googleSheets.readAllSheets, googleSlides.getPresentationText. A PDF, an image or another file comes into the chat with googleDrive.download, and the files tool reads it there.
+- To read a file, use the skill of its kind with its `url`: googleDocs.getDocumentText, googleSheets.readAllSheets, googleSlides.getSlides. A PDF, an image or another file comes into the chat with googleDrive.download, and the files tool reads it there.
 
 Putting in order, only what the person asked for. A file is one that a search gave, its address or its id; `files` is one or a list, in one call.
 ```js

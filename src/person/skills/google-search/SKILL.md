@@ -1,6 +1,6 @@
 ---
 name: google-search
-description: For Google's own results or news with its filters (past week, a country, an exact phrase, one site), when the search action is not enough.
+description: For Google's own results or news with its filters (past week, a country, one site), when the search action is not enough.
 keywords: google search, serp, search operators, news search, site:, exact phrase
 ---
 The search action answers most questions in seconds. Use `googleSearch.search` in an eval (no origin needed) for what it cannot give: Google's filters, its news, an exact phrase, the list of results itself. No tab opens.
