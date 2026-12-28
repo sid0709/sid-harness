@@ -293,7 +293,7 @@ fn notes_text(site_notes: &[String]) -> String {
 pub fn apply(sheet: &Sheet, task: &mut Task) {
     // The tools that reach the site the request is about: the run's way in to it, so that it does not begin on the site.
     let way_in = tools_first(&tools_reaching(task, sheet.start_url.as_deref()));
-    let skills_way_in = skills::way_in(task, sheet.start_url.as_deref(), &sheet.skills);
+    let skills_way_in = skills::way_in(task, sheet.start_url.as_deref(), &skills::needed(task, &sheet.skills));
     // A site a skill stands in for is worked on through the skill: the sheet's steps and stages are its pages', so the run gets the way in alone, as on the tool route (`apply_checks`).
     let by_skill = by_skill(sheet, task);
     if let Some(way) = &skills_way_in {
@@ -338,10 +338,10 @@ pub fn apply(sheet: &Sheet, task: &mut Task) {
     set_writes_with(sheet, task);
 }
 
-/// Whether a skill the person turned on works on the site the request is about with no page (`skills.rs`): such a run is given no page to
-/// begin on, and none is opened for it that a web search found.
+/// Whether a skill the person turned on works on the site the request is about with no page (`skills.rs`), or on the service it needs,
+/// where the sheet did not know that: such a run is given no page to begin on, and none is opened for it that a web search found.
 pub fn by_skill(sheet: &Sheet, task: &Task) -> bool {
-    skills::way_in(task, sheet.start_url.as_deref(), &[]).is_some_and(|way| way.whole)
+    skills::missed(task, &sheet.skills) || skills::way_in(task, sheet.start_url.as_deref(), &[]).is_some_and(|way| way.whole)
 }
 
 /// The tools the request is to write with: when it asks to write, those that reach the site it is about (`Task::writes_with`).

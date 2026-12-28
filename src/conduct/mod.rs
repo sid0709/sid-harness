@@ -173,6 +173,7 @@ fn conduct_in(
         &asked,
         &offer(&task.tools),
         &told.brief,
+        &intake::skills::offered(&task.skills),
         job.options.asks_depth(),
         // A picture to make is always a route: with no model to draw it, the person is told where
         // to choose one, rather than the browser looking for a way.
@@ -220,6 +221,7 @@ fn conduct_in(
     chat.said_with(&run_id, Via::Chat, &job.goal, &attached);
 
     let route = routing.as_ref().map(|routing| routing.route);
+    task.services = routing.as_ref().map(|routing| routing.services.clone()).unwrap_or_default();
     if matches!(route, Some(Route::Talk | Route::Image)) {
         asking.never_mind();
     }

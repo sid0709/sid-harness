@@ -199,7 +199,7 @@ fn whether_an_answer_needs_depth_is_asked_in_the_same_call_only_when_wanted() {
         answered.answers.insert(ASK_DEEP.to_string(), Answer { probability: Some(0.8), ..Default::default() });
         Ok(answered)
     });
-    let routing = classify_asking(&decider, "compare these two plans for me", &[], "", true, false).unwrap();
+    let routing = classify_asking(&decider, "compare these two plans for me", &[], "", &[], true, false).unwrap();
     assert!(routing.wants_depth());
     assert_eq!(decider.seen.lock().unwrap()[0].questions.keys().map(String::as_str).collect::<Vec<_>>(), vec![ASK_DEEP, ASK_ROUTE]);
     let plain = classify_in(&decider, "hi", &[], "").unwrap();
@@ -264,4 +264,42 @@ fn a_message_after_the_apps_turn_stays_with_the_apps_when_the_router_took_it_for
     let mut routing = classify_in(&decider, "x", &apps(), BRIEF).unwrap();
     routing.follow(Some(&prior("apps", "apps", 10)));
     assert_eq!(routing.route, Route::Fact);
+}
+
+/// Says which service it is, with the weights given; it refuses more than one question when `one` is set.
+struct Serves {
+    weights: &'static [(&'static str, f64)],
+    one: bool,
+}
+
+impl Decider for Serves {
+    fn decide(&self, decision: Decision) -> Result<Verdicts, Error> {
+        if self.one && decision.questions.len() > 1 {
+            return Err(Error::new(ErrorKind::BadRequest, "one question at a time"));
+        }
+        let mut answers = BTreeMap::from([(ASK_ROUTE.to_string(), Answer { choice: Some("personal".into()), ..Default::default() })]);
+        if let Some(question) = decision.questions.get(ASK_SERVICE) {
+            assert_eq!(question.options.keys().map(String::as_str).collect::<Vec<_>>(), ["events", "letters", "none"]);
+            assert_eq!(question.options["events"], "For the person's events.");
+            answers.insert(ASK_SERVICE.to_string(), Answer { probabilities: self.weights.iter().map(|(name, weight)| (name.to_string(), *weight)).collect(), ..Default::default() });
+        }
+        Ok(Verdicts { answers, ..Default::default() })
+    }
+    fn name(&self) -> &str {
+        "serves"
+    }
+}
+
+/// "Put the review off by an hour" names no service: which one it needs is asked beside the route, of the skills that are on.
+#[test]
+fn the_services_a_request_needs_are_asked_beside_its_route() {
+    let offered = [("events", "For the person's events."), ("letters", "For the person's mail.")].map(|(name, what)| (name.to_string(), what.to_string()));
+    let ask = |weights, one| classify_asking(&Serves { weights, one }, "Put the review off by an hour", &[], "", &offered, false, false).unwrap();
+    assert_eq!(ask(&[("events", 0.9), ("letters", 0.02), ("none", 0.08)], false).services, ["events"]);
+    assert_eq!(ask(&[("letters", 0.4), ("events", 0.5), ("none", 0.1)], false).services, ["events", "letters"], "one that needs both, the surest first");
+    assert!(ask(&[("events", 0.3), ("letters", 0.1), ("none", 0.6)], false).services.is_empty(), "not sure enough");
+    assert!(ask(&[("other", 0.9), ("none", 0.1)], false).services.is_empty(), "only what was offered");
+    let alone = ask(&[("events", 0.9)], true);
+    assert!(alone.services.is_empty() && alone.route == Route::Personal, "a decision model of one question is asked the route");
+    assert!(classify(&Serves { weights: &[], one: false }, "Put the review off by an hour").unwrap().services.is_empty(), "with no skill on, it is not asked");
 }

@@ -5914,7 +5914,7 @@ person/skills/draft-preview/SKILL.md: 1574 characters, 65c39f92210a458f
 person/skills/gmail/SKILL.md: 4667 characters, 42589616931f0afe
 person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
 person/skills/google-calendar/SKILL.md: 3696 characters, c56ec0f49bafab08
-person/skills/google-docs/SKILL.md: 3118 characters, 2a96cac37330493d
+person/skills/google-docs/SKILL.md: 3225 characters, f77a0666376ba55f
 person/skills/google-drive/SKILL.md: 2274 characters, 0ae7a627a98b6ea8
 person/skills/google-people/SKILL.md: 1248 characters, 6aa5f5545236f240
 person/skills/google-search/SKILL.md: 1391 characters, 3242d0f8afe5a43b

@@ -25,7 +25,9 @@ opens no tab for it.
   start empty and tells the run first to use the skill's functions (`start/intake/skills.rs`), as it does for a site a
   connected tool reaches (`Tool::reaches`); a scheduled run starts on the first of its own sites that no such skill reads
   (`conduct/unattended.rs`). The sheet a request is read into is told of the skills that are on and names those it needs
-  (`Sheet::skills`), so that "send a mail to Bo" finds its skill with no word of the service, and their texts come with the
+  (`Sheet::skills`), so that "send a mail to Bo" finds its skill with no word of the service; the decision model is asked the
+  same beside the route (`route::Routing::services`), since the sheet left the skill out of three of fourteen requests about
+  the calendar on 2026-12-28 and the runs went to its pages. Their texts come with the
   first look (`Task::skills_first`). A run of 2026-12-14 asked for the "most recent gmails" and began on Gmail
   before its first step. No page that a web search found is opened for such a run either (`intake::by_skill`), neither to
   begin on nor to check the search's draft on: runs of 2026-12-28 asked what a video says went to another site's page

@@ -11,6 +11,24 @@ pub(super) fn on_services(skills: &[Skill]) -> Vec<&Skill> {
     skills.iter().filter(|skill| crate::skillset::by_name(&skill.name).is_some()).collect()
 }
 
+/// The same as the router is offered them (`route::classify_asking`): each by its name, with what it is for.
+pub(crate) fn offered(skills: &[Skill]) -> Vec<(String, String)> {
+    on_services(skills).into_iter().map(|skill| (skill.name.clone(), skill.description.clone())).collect()
+}
+
+/// The skills the request needs: those the decision model named, then those the sheet did, each once.
+pub(super) fn needed(task: &Task, sheet: &[String]) -> Vec<String> {
+    let mut all = task.services.clone();
+    all.extend(sheet.iter().filter(|name| !task.services.contains(name)).cloned());
+    all.truncate(MAX_READ);
+    all
+}
+
+/// Whether the decision model named a skill the sheet knows nothing of: the sheet's own steps are then those of the service's pages.
+pub(super) fn missed(task: &Task, sheet: &[String]) -> bool {
+    task.services.iter().any(|name| !sheet.contains(name) && task.skills.iter().any(|skill| skill.name == *name))
+}
+
 /// The skills the sheet named, those of them it was told of, each once, and no more than a run may read.
 pub(super) fn chosen(named: Vec<String>, offered: &[&Skill]) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
@@ -71,6 +89,28 @@ pub(super) fn way_in(task: &Task, start: Option<&str>, chosen: &[String]) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The decision model named the skill, and the sheet, which knew nothing of it, laid out the way over the service's pages.
+    #[test]
+    fn a_skill_the_sheet_missed_is_the_way_in_and_the_sheets_steps_over_pages_are_left_out() {
+        let sheet = super::super::Sheet { approach: vec!["Look for the page that holds the events.".into()], done_when: "the review is an hour later".into(), ..Default::default() };
+        let mut run = task(&["google-calendar", "gmail"]);
+        run.services = vec!["google-calendar".into()];
+        assert!(super::super::by_skill(&sheet, &run), "no page of a search is opened for it either");
+        super::super::apply(&sheet, &mut run);
+        assert_eq!((run.skills_first.as_slice(), run.approach.len(), run.start_url.as_deref()), (["google-calendar".to_string()].as_slice(), 1, None));
+        assert!(run.approach[0].starts_with("Use the google-calendar skill's functions") && run.done_when == "the review is an hour later", "{:?}", run.approach);
+        // A sheet that named it knew what it does: its own lines stay, after the way in.
+        let knew = super::super::Sheet { skills: vec!["google-calendar".into()], ..sheet.clone() };
+        let mut run = task(&["google-calendar"]);
+        run.services = vec!["google-calendar".into()];
+        super::super::apply(&knew, &mut run);
+        assert_eq!((run.skills_first.len(), run.approach.len()), (1, 2));
+        // One that is off is no way in.
+        let mut off = task(&["gmail"]);
+        off.services = vec!["google-calendar".into()];
+        assert!(!super::super::by_skill(&sheet, &off));
+    }
 
     fn task(skills: &[&str]) -> Task {
         let mut task = Task::new("Read my most recent emails");
