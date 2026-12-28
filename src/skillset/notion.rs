@@ -1,8 +1,9 @@
 //! notion (`notion`): the person's Notion through their own login (the `token_v2` cookie the browser keeps), with no tab:
 //! Notion's own API (`/api/v3`), as its pages call it, at app.notion.com or www.notion.so, whichever holds the login. Notion
 //! reads by POST too, so what changes something is told by the call, not the method: a read goes out at once, and a write
-//! (`saveTransactions`) waits for the person's leave for the skill. The client (`notion_client.js`) is the skill's prelude:
-//! finding pages, reading them as Markdown, reading a database's rows, and writing Markdown as blocks.
+//! (`saveTransactions`) waits for the person's leave for the skill. The client is the skill's prelude, in parts: `client.js` (the
+//! workspaces, and a change sent once and looked at), `words.js` (Notion's text and Markdown), `read.js`, `write.js` (Markdown as
+//! blocks, new pages), `edit.js` (what stands there changed, the trash, comments) and `database.js`.
 
 use serde_json::{Value, json};
 
@@ -15,12 +16,26 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     sites: &["https://app.notion.com", "https://www.notion.so"],
     pages: &["www.notion.so", "notion.so", "app.notion.com"],
     sign_in: "https://www.notion.so/login",
-    changes: Some("write to your Notion pages (add blocks, make pages, rename them)"),
+    changes: Some("write to your Notion (make and change pages and rows, comment, and put pages in the trash)"),
     functions: &[Function { name: "__call", run: call }],
-    prelude: include_str!("notion_client.js"),
+    prelude: concat!(
+        "(",
+        include_str!("notion/client.js"),
+        ")({ words: ",
+        include_str!("notion/words.js"),
+        ", read: ",
+        include_str!("notion/read.js"),
+        ", write: ",
+        include_str!("notion/write.js"),
+        ", edit: ",
+        include_str!("notion/edit.js"),
+        ", database: ",
+        include_str!("notion/database.js"),
+        " });"
+    ),
     app: Some(App {
         title: "Notion",
-        summary: "Find, read and write your pages.",
+        summary: "Find, read, write and change your pages and databases.",
         group: Group::SignedIn,
         category: Category::Work,
         icon: "https://www.notion.so/",
@@ -33,7 +48,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
 static ACCOUNT: Account = Account { skill: &SKILL, run: spaces };
 
 /// The names of the workspaces of every user signed in, from whichever address holds the login, as the client's
-/// `listAccounts` finds them (`notion_client.js`): none when neither address knows a login.
+/// `listAccounts` finds them (`client.js`): none when neither address knows a login.
 fn spaces(ctx: &mut Ctx<'_>) -> Result<Vec<String>, String> {
     let headers = [("Content-Type", "application/json")];
     for origin in SKILL.sites {
@@ -82,15 +97,18 @@ pub(super) fn reads(path: &str) -> bool {
 }
 
 /// `notion.__call(origin, path, body, userId)`: one call of Notion's API, `{status, text}`. The client calls it; a call that
-/// is no read waits for the person's leave.
+/// is no read waits for the person's leave (`{notSent}`).
 fn call(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     let origin = text_arg(args.first(), "the origin")?;
     let path = text_arg(args.get(1), "the call")?;
     if !path.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(format!("{path:?} is not a call of Notion's API"));
     }
-    if !reads(path) {
-        ctx.change()?;
+    // A change that may not go out is told apart from one whose answer never came: nothing was sent.
+    if !reads(path)
+        && let Err(why) = ctx.change()
+    {
+        return Ok(json!({"status": 0, "notSent": why}));
     }
     let body = match args.get(2) {
         None | Some(Value::Null) => "{}".to_string(),

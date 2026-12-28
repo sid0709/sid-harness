@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 use crate::repl::{FetchCall, FetchReply, Script, run_script, skill_held};
 use crate::skillset::testing::FakeSite;
 
+mod changes;
+mod kept;
+
 const ORIGIN: &str = "https://app.notion.com";
 const USER: &str = "11111111-1111-4111-8111-111111111111";
 const SPACE: &str = "22222222-2222-4222-8222-222222222222";
@@ -145,11 +148,11 @@ return page.title + "\n" + page.markdown;"#;
         "Team Handbook".into(),
         "# Welcome".into(),
         "Read this first.".into(),
-        "[x] Set up your laptop".into(),
+        "- [x] Set up your laptop".into(),
         format!("Sub-page: Onboarding ({CHILD})"),
         "Holidays".into(),
         "  - Ten days a year".into(),
-        format!("Database (collection {COLLECTION}, view {VIEW})"),
+        format!("Database: Tasks ({DATABASE})"),
         format!("  Row {ROW}: Name: Write the guide | Status: Done"),
         "---".into(),
     ];
@@ -192,13 +195,20 @@ fn a_write_without_leave_is_held_before_it_goes_out_and_nothing_is_written() {
 }
 
 #[test]
+fn a_write_in_read_only_says_that_nothing_was_done() {
+    let mut site = notion_site();
+    let script = Script { source: format!("const n = await notion.getClient(); return await n.appendMarkdown('{PAGE}', 'x');"), skills: vec!["notion".into()], read_only: true, ..Script::default() };
+    let error = std::thread::Builder::new().stack_size(16 << 20).spawn(move || run_script(&script, &mut site).unwrap_err()).unwrap().join().unwrap();
+    assert!(error.contains("Read only") && !error.contains("not sure"), "{error}");
+}
+
+#[test]
 fn markdown_is_written_as_blocks_at_the_end_of_the_page_in_one_transaction() {
     let markdown = "## Heading\nWords with **bold** and a [link](https://example.com)\n- An item\n  - An item inside it\n| Name | Price |\n| --- | --- |\n| One | $1 |";
     let source = format!("const n = await notion.getClient(); return await n.appendMarkdown('https://app.notion.com/p/Team-Handbook-{}', {markdown:?});", PAGE.replace('-', ""));
     let (answer, calls) = run(&source, true, notion_site());
     let answer: Value = serde_json::from_str(&answer.unwrap()).unwrap();
-    assert_eq!(answer["wrote"], "7 of 7 blocks");
-    assert_eq!(answer["blocks"], json!(["sub_header: Heading", "text: Words with bold and a link", "bulleted_list: An item", "bulleted_list: An item inside it", "table", "table_row: Name | Price", "table_row: One | $1"]));
+    assert_eq!((answer["verified"].as_bool(), answer["wrote"].as_str()), (Some(true), Some("7 of 7 blocks")));
     let saved = calls.iter().find(|call| call.url.ends_with("/saveTransactions")).unwrap();
     let operations = body(saved)["transactions"][0]["operations"].as_array().unwrap().clone();
     let blocks: Vec<Value> = operations.iter().filter(|op| op["command"] == "set").map(|op| op["args"].clone()).collect();
@@ -212,16 +222,14 @@ fn markdown_is_written_as_blocks_at_the_end_of_the_page_in_one_transaction() {
 }
 
 #[test]
-fn a_new_page_goes_first_when_asked_and_a_title_is_set_in_one_change() {
-    let source = format!("const n = await notion.getClient(); const made = await n.createPage('{PAGE}', 'Results', '- [ ] Check\\n> Quoted', {{ at: 'top' }}); const renamed = await n.setTitle(made.id, 'Final'); return [made.blocks, renamed.title];");
+fn a_new_page_goes_first_when_asked() {
+    let source = format!("const n = await notion.getClient(); const made = await n.createPage('{PAGE}', 'Results', '- [ ] Check\\n> Quoted', {{ at: 'top' }}); return [made.wrote, made.title];");
     let (answer, calls) = run(&source, true, notion_site());
-    assert_eq!(serde_json::from_str::<Value>(&answer.unwrap()).unwrap(), json!([["page: Results", "to_do: Check", "quote: Quoted"], "Final"]));
+    assert_eq!(serde_json::from_str::<Value>(&answer.unwrap()).unwrap(), json!(["3 of 3 blocks", "Results"]));
     let saves: Vec<&FetchCall> = calls.iter().filter(|call| call.url.ends_with("/saveTransactions")).collect();
-    assert_eq!(saves.len(), 2);
+    assert_eq!(saves.len(), 1);
     let place = body(saves[0])["transactions"][0]["operations"][1].clone();
     assert_eq!((place["command"].as_str(), place["pointer"]["id"].as_str()), (Some("listBefore"), Some(PAGE)));
-    let rename = body(saves[1])["transactions"][0]["operations"][0].clone();
-    assert_eq!((rename["path"].clone(), rename["args"].clone()), (json!(["properties", "title"]), json!([["Final"]])));
 }
 
 #[test]
