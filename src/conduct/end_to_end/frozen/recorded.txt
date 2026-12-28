@@ -5879,7 +5879,7 @@ person/skills/gmail/SKILL.md: 7628 characters, 42d85052bd8ffcd9
 person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
 person/skills/google-calendar/SKILL.md: 2208 characters, 5d6d2a803a9beb9c
 person/skills/google-docs/SKILL.md: 2194 characters, 6f7a42b37f524bec
-person/skills/google-drive/SKILL.md: 1804 characters, bc0196c411afe1be
+person/skills/google-drive/SKILL.md: 2274 characters, 0ae7a627a98b6ea8
 person/skills/google-people/SKILL.md: 1248 characters, 6aa5f5545236f240
 person/skills/google-search/SKILL.md: 1391 characters, 3242d0f8afe5a43b
 person/skills/google-sheets/SKILL.md: 2776 characters, 369c1227bda6f540
@@ -5903,7 +5903,7 @@ person/skills/visual-browse/SKILL.md: 1829 characters, d1b156d831a70218
 person/skills/visualize/SKILL.md: 1279 characters, 7324f0ebe5eca962
 person/skills/x-twitter/SKILL.md: 3425 characters, ba0d6a7cc071eb3b
 person/skills/xlsx/SKILL.md: 1351 characters, ec845c340f6b6c8f
-person/skills/youtube/SKILL.md: 2107 characters, d2aa249da73f3e90
+person/skills/youtube/SKILL.md: 2166 characters, 6561e4105c7289fe
 start/prompts/candidates.md: 1012 characters, a907055f83ea3381
 start/prompts/clarify.md: 4136 characters, 7dbcda7a0cf1057c
 start/prompts/draft-online.md: 1366 characters, 5be4b6da15505b1d

@@ -1,12 +1,16 @@
 //! google-drive (`googleDrive`): the files of the person's Google Drive, with their own login and no tab, from the list
 //! Drive's own page holds for its first view: a JavaScript text of JSON, `window['_DRIVE_ivd']`, whose first item holds a
-//! row for each file (its id, its folders, its name, its kind, when it was made and changed). A folder's files, My Drive,
-//! the recent files and a search each have such a page, as the account the call names (`/drive/u/N/`). A file is read
+//! row for each file (its id, its folders, its name, its kind, when it was made and changed). A folder's files, My Drive and
+//! the recent files each have such a page, as the account the call names (`/drive/u/N/`). The page of a search comes with no
+//! list, so a search is asked of Drive's service, from a page of Drive's kept out of sight (`drive_page.js`). A file is read
 //! with the skill of its kind (Docs, Sheets, Slides); the list gives each its address.
+
+mod query;
 
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use super::ctx::{brief, parse_json};
 use super::google_docs::refused;
 use super::text::{encode, number_arg, text_arg};
 use super::{App, Category, Ctx, Function, Group, SiteSkill};
@@ -14,7 +18,7 @@ use super::{App, Category, Ctx, Function, Group, SiteSkill};
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-drive",
     global: "googleDrive",
-    sites: &["https://drive.google.com", "https://accounts.google.com"],
+    sites: &["https://drive.google.com", "https://clients6.google.com", "https://accounts.google.com"],
     pages: &["drive.google.com"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise&continue=https://drive.google.com/drive/",
     changes: None,
@@ -39,12 +43,60 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
 const ORIGIN: &str = "https://drive.google.com";
 /// Where the page sets its list.
 const MARK: &str = "window['_DRIVE_ivd'] = '";
+/// A small page of Drive's, which has the session's cookies and nothing to load.
+const PATH: &str = "/robots.txt";
+const PAGE: &str = include_str!("drive_page.js");
+/// Drive's service for lists of files, and the key Drive's web app asks it with, which its page carries for every visitor.
+const FILES: &str = "https://clients6.google.com/drive/v2internal/files";
+const WEB_KEY: &str = "AIzaSyD_InbmSFufIEps5UAt2NmB_3LvBH3Sz_8";
+/// What is asked of each file found, and how many are.
+const FIELDS: &str = "nextPageToken,items(id,title,mimeType,parents(id),createdDate,modifiedDate)";
+const MOST: usize = 50;
 
-/// `googleDrive.search(query, uid)`: the files Drive's search finds, with Drive's own words (`type:pdf`, `owner:me`).
+/// `googleDrive.search(query, uid)`: the files Drive finds, with the words its search box takes (`type:pdf`, `owner:me`).
 fn search(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let query = text_arg(args.first(), "the search words")?;
+    let words = text_arg(args.first(), "the search words")?;
     let uid = number_arg(args.get(1), "uid", 0)?;
-    list(ctx, uid, &format!("search?q={}", encode(query)), "the search")
+    let asked = query::asked(words)?;
+    let mut url = format!("{FILES}?q={}&fields={}&maxResults={MOST}&spaces=drive&key={WEB_KEY}", encode(&asked.query), encode(FIELDS));
+    url.push_str("&corpora=allDrives&includeItemsFromAllDrives=true&supportsAllDrives=true");
+    if !asked.words {
+        url.push_str("&orderBy=modifiedDate%20desc");
+    }
+    let answer = ctx.in_page(ORIGIN, PATH, PAGE, json!({"uid": uid, "url": url}))?;
+    let status = answer["status"].as_u64().unwrap_or(0);
+    let text = answer["text"].as_str().unwrap_or_default();
+    match status {
+        200 => {}
+        401 | 403 => {
+            if let Some(signed_out) = super::google_accounts::signed_out(ctx, Some(uid)) {
+                return Err(ctx.signed_out(&format!("Google Drive did not give the search: {signed_out}")));
+            }
+            return Err(format!("Google Drive did not search for uid {uid} (HTTP {status}): pass another uid from googleAccounts.list.{}", brief(text)));
+        }
+        _ => return Err(format!("Google Drive did not search (HTTP {status}){}", brief(text))),
+    }
+    let found = parse_json(text)?;
+    let files: Vec<Value> = found["items"].as_array().into_iter().flatten().filter_map(|item| found_file(item, uid)).collect();
+    Ok(json!({"count": files.len(), "files": files, "hasMore": found["nextPageToken"].is_string()}))
+}
+
+/// A file as Drive's service gives it, in the shape of the lists.
+fn found_file(item: &Value, uid: u64) -> Option<Value> {
+    let id = item["id"].as_str()?;
+    let mime = item["mimeType"].as_str().unwrap_or_default();
+    let folders: Vec<&str> = item["parents"].as_array().into_iter().flatten().filter_map(|parent| parent["id"].as_str()).collect();
+    let (kind, url) = kind_of(mime, id, uid);
+    Some(json!({
+        "id": id,
+        "name": item["title"],
+        "kind": kind,
+        "mimeType": mime,
+        "folders": folders,
+        "created": item["createdDate"],
+        "modified": item["modifiedDate"],
+        "url": url,
+    }))
 }
 
 /// `googleDrive.listFolder(folder, uid)`: a folder's files; the folder is its address (with its `/u/N/`) or its id.

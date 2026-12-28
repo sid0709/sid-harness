@@ -24,13 +24,35 @@ fn the_list_of_a_drive_page_is_read_from_its_escaped_text() {
 }
 
 #[test]
-fn search_my_drive_recent_and_a_folder_are_drives_own_pages_for_the_account() {
+fn a_search_is_asked_of_drives_service_in_its_page_for_the_account() {
+    let answer = json!({"nextPageToken": "more", "items": [
+        {"id": "1SheetSheetSheet", "title": "Budget", "mimeType": "application/vnd.google-apps.spreadsheet", "parents": [{"id": "root"}], "createdDate": "2026-12-01T09:00:00.000Z", "modifiedDate": "2026-12-02T09:00:00.000Z"},
+        {"title": "no id"},
+    ]});
+    let mut site = FakeSite::new().page("https://drive.google.com", move |call| {
+        let url = call.argument["url"].as_str().unwrap();
+        assert_eq!((call.path.as_str(), call.argument["uid"].as_u64()), ("/robots.txt", Some(1)));
+        assert!(url.starts_with("https://clients6.google.com/drive/v2internal/files?q=mimeType%20%3D"), "{url}");
+        assert!(url.contains("orderBy=modifiedDate%20desc"), "a search for no word comes the last changed first: {url}");
+        assert!(call.function.contains("SAPISIDHASH"), "the page script is the skill's own");
+        Ok(json!({"status": 200, "text": answer.to_string()}))
+    });
+    let found = call(&SKILL, "search", &[json!("type:pdf"), json!(1)], &mut site).unwrap();
+    assert_eq!(found, json!({"count": 1, "hasMore": true, "files": [{
+        "id": "1SheetSheetSheet", "name": "Budget", "kind": "spreadsheet", "mimeType": "application/vnd.google-apps.spreadsheet", "folders": ["root"],
+        "created": "2026-12-01T09:00:00.000Z", "modified": "2026-12-02T09:00:00.000Z", "url": "https://docs.google.com/spreadsheets/u/1/d/1SheetSheetSheet/edit",
+    }]}));
+    let mut site = FakeSite::new().page("https://drive.google.com", |_| Ok(json!({"status": 400, "text": "{\"error\": \"Invalid query\"}"})));
+    let error = call(&SKILL, "search", &[json!("plan")], &mut site).unwrap_err();
+    assert!(error.contains("HTTP 400") && error.contains("Invalid query"), "{error}");
+}
+
+#[test]
+fn my_drive_recent_and_a_folder_are_drives_own_pages_for_the_account() {
     let mut site = FakeSite::new()
-        .get("https://drive.google.com/drive/u/1/search?q=plan%20%C3%A9t%C3%A9", 200, PAGE)
         .get("https://drive.google.com/drive/u/0/my-drive", 200, PAGE)
         .get("https://drive.google.com/drive/u/0/recent", 200, PAGE)
         .get("https://drive.google.com/drive/u/2/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl", 200, PAGE);
-    assert_eq!(call(&SKILL, "search", &[json!("plan été"), json!(1)], &mut site).unwrap()["count"], 2);
     assert_eq!(call(&SKILL, "myDrive", &[], &mut site).unwrap()["files"][1]["kind"], "document");
     assert_eq!(call(&SKILL, "recent", &[json!(0)], &mut site).unwrap()["count"], 2);
     let folder = call(&SKILL, "listFolder", &[json!("https://drive.google.com/drive/u/2/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl?usp=sharing")], &mut site).unwrap();

@@ -1,6 +1,6 @@
 //! youtube (`youtube`): YouTube's search, a video's details, its transcript and its comments, as YouTube's own web pages get
 //! them, with the person's YouTube session and no tab: the search and watch pages' data, and the web app's own calls
-//! (`/youtubei/v1/next` for comments, `/youtubei/v1/get_transcript` for a transcript) with the context its pages give. The
+//! (`/youtubei/v1/next` for comments, `/youtubei/v1/get_panel` for the panel that shows a transcript) with the context its pages give. The
 //! skill asks as YouTube's web app does and nothing else: what YouTube keeps to its own player stays there, and the skill
 //! says so.
 
@@ -152,24 +152,16 @@ fn get_transcript(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
         return Err("YouTube lists no transcript for this video.".into());
     }
     let track = parse::choose_track(&tracks, want_lang.as_deref(), want_kind.as_deref())?;
-    let mut segments = Vec::new();
-    let mut refused = String::new();
-    if let Some(params) = parse::transcript_params(&watched.data) {
-        let asked = innertube(ctx, "get_transcript", &watched.version, "en", "US", json!({"params": params}));
-        match asked {
-            Ok(answer) => {
-                let (found, languages) = parse::transcript(&answer);
-                segments = found;
-                // The panel shows its default language: another is asked for through its menu, as the page does.
-                if let Some(other) = languages.iter().find(|language| !language.selected && language.title == track.name)
-                    && let Ok(answer) = innertube(ctx, "get_transcript", &watched.version, "en", "US", json!({"params": other.params}))
-                {
-                    segments = parse::transcript(&answer).0;
-                }
-            }
-            Err(error) => refused = error,
-        }
-    }
+    let video_ms = watched.player.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|length| length.parse::<u64>().ok()).unwrap_or(0) * 1000;
+    let panel = json!({
+        "panelId": parse::PANEL,
+        "params": parse::panel_params(&watched.data, &id),
+        "formData": {"timelineViewFormData": {"inlineCardsEnabled": true, "selectedLanguageCode": track.id}},
+    });
+    let (mut segments, refused) = match innertube(ctx, "get_panel", &watched.version, "en", "US", panel) {
+        Ok(answer) => (parse::transcript(&answer, video_ms), String::new()),
+        Err(error) => (Vec::new(), error),
+    };
     if segments.is_empty() {
         let reply = ctx.get(&format!("{}&fmt=json3", track.url))?;
         if reply.ok() && !reply.text.trim().is_empty() {
