@@ -141,6 +141,9 @@ fn with_no_language_asked_for_the_track_is_in_the_one_the_video_is_spoken_in() {
     assert_eq!(chosen(vec![track(".ar", "ar"), track(".bg", "bg"), track(".en", "en")], 2, None), ".en", "nothing says what is spoken: YouTube's own choice");
     assert_eq!(chosen(vec![track(".ar", "ar"), track(".en", "en"), track("a.en", "en")], 1, Some("ar")), ".ar");
     assert_eq!(chosen(vec![track(".fr", "fr"), track("a.ko", "ko")], 1, None), ".fr", "one written by a person comes before the automatic one");
+    // A script that takes the first of the list gets the same one: a run of 2026-12-28 did, and read an English video in Arabic.
+    let player = json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [track(".ar", "ar"), track(".en", "en"), track("a.en", "en")]}}});
+    assert_eq!(parse::tracks(&player).iter().map(|track| track.id.as_str()).collect::<Vec<_>>(), [".en", ".ar", "a.en"]);
 }
 
 #[test]

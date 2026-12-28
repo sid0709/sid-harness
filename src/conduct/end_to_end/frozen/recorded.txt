@@ -5903,7 +5903,7 @@ person/skills/visual-browse/SKILL.md: 1829 characters, d1b156d831a70218
 person/skills/visualize/SKILL.md: 1279 characters, 7324f0ebe5eca962
 person/skills/x-twitter/SKILL.md: 3425 characters, ba0d6a7cc071eb3b
 person/skills/xlsx/SKILL.md: 1351 characters, ec845c340f6b6c8f
-person/skills/youtube/SKILL.md: 2166 characters, 6561e4105c7289fe
+person/skills/youtube/SKILL.md: 2226 characters, 8812c902496ca715
 start/prompts/candidates.md: 1012 characters, a907055f83ea3381
 start/prompts/clarify.md: 4136 characters, 7dbcda7a0cf1057c
 start/prompts/draft-online.md: 1366 characters, 5be4b6da15505b1d

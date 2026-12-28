@@ -119,13 +119,14 @@ impl Track {
     }
 }
 
+/// The caption tracks of a video, the one to read first: those written by a person before the automatic one, and of them the one in the
+/// language the video is spoken in, then YouTube's own choice. YouTube lists them by the alphabet, and its first is often a translation.
 pub(super) fn tracks(player: &Value) -> Vec<Track> {
     let listed = &player["captions"]["playerCaptionsTracklistRenderer"];
     let sound = listed["defaultAudioTrackIndex"].as_u64().unwrap_or(0) as usize;
     let default = listed["audioTracks"][sound]["defaultCaptionTrackIndex"].as_u64().map(|at| at as usize);
-    player
-        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
-        .and_then(Value::as_array)
+    let mut tracks: Vec<Track> = listed["captionTracks"]
+        .as_array()
         .map(|tracks| {
             tracks
                 .iter()
@@ -144,23 +145,21 @@ pub(super) fn tracks(player: &Value) -> Vec<Track> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let base = |track: &Track| track.code.split('-').next().unwrap_or_default().to_lowercase();
+    // The automatic track is what is said, written down.
+    let spoken = tracks.iter().find(|track| track.asr).map(base);
+    tracks.sort_by_key(|track| (track.asr, spoken != Some(base(track)), !track.default));
+    tracks
 }
 
-/// The track asked for: by language and kind, a manual one before the automatic one. With several, the one in the language the
-/// video is spoken in comes first, then YouTube's own choice: YouTube lists them by the alphabet, and the first is often a
-/// translation.
+/// The first of the tracks that is in the language and of the kind asked for.
 pub(super) fn choose_track<'t>(tracks: &'t [Track], lang: Option<&str>, kind: Option<&str>) -> Result<&'t Track, String> {
     let fits = |track: &&Track| {
         lang.is_none_or(|lang| track.code.eq_ignore_ascii_case(lang) || track.code.split('-').next().is_some_and(|base| base.eq_ignore_ascii_case(lang)))
             && kind.is_none_or(|kind| (kind == "asr") == track.asr)
     };
-    let base = |track: &Track| track.code.split('-').next().unwrap_or_default().to_lowercase();
-    // The automatic track is what is said, written down.
-    let spoken = tracks.iter().find(|track| track.asr).map(base);
-    let mut fitting: Vec<&Track> = tracks.iter().filter(fits).collect();
-    fitting.sort_by_key(|track| (track.asr, spoken != Some(base(track)), !track.default));
-    fitting.first().copied().ok_or_else(|| {
+    tracks.iter().find(fits).ok_or_else(|| {
         let listed: Vec<String> = tracks.iter().map(|track| format!("{} ({}{})", track.name, track.code, if track.asr { ", automatic" } else { "" })).collect();
         format!("There is no such transcript; YouTube lists: {}", listed.join(", "))
     })
