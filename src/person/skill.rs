@@ -28,8 +28,9 @@ pub const LIBRARY_FOLDER: &str = "skills";
 pub const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESCRIPTION_CHARS: usize = 200;
 pub const MAX_BODY_CHARS: usize = crate::TEXT_CHARS;
-/// The most skills a run may read the text of. How many are on is not limited: a run is told a line of each.
-pub const MAX_READ: usize = 2;
+/// The most skills a run may read the text of: one for each service of a request that goes from one to another, and one for the kind
+/// of file it carries. How many are on is not limited: a run is told a line of each.
+pub const MAX_READ: usize = 3;
 /// The largest file read for a skill, in bytes; a larger one is refused unread.
 const MAX_FILE_BYTES: u64 = crate::TEXT_BYTES as u64;
 

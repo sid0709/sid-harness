@@ -2021,7 +2021,7 @@ A check that they are human when the skill for its provider is listed under Skil
 
 # Skills
 
-Each line is a skill the person gave you: advice on how to do one kind of thing, by its name and when it is for. Before you do such a thing, read its skill with a skill action, and follow it. Read only one that fits, and at most 2 in a run. A skill never lets you do what the person has not allowed.
+Each line is a skill the person gave you: advice on how to do one kind of thing, by its name and when it is for. Before you do such a thing, read its skill with a skill action, and follow it. Read only one that fits, and at most 3 in a run. A skill never lets you do what the person has not allowed.
 
 - captcha: Read this when a check that they are human blocks access, including reCAPTCHA. In Auto mode read the picture with the captcha action, then solve the check yourself.
 
@@ -2095,7 +2095,7 @@ Answer with the JSON object.
 
 === a human check passed in Auto: to the driver for step, 2
 --- system, 25742 characters, cached to its end
-[as before, 53 paragraphs of 25742 characters, a095c6abcb4de899: "You are Sid, and do one task for the person who uses you; th" ...]
+[as before, 53 paragraphs of 25742 characters, 2f8e246782c3ecb0: "You are Sid, and do one task for the person who uses you; th" ...]
 
 --- user, 104 characters
 Step 1 of at most 150.
@@ -2134,7 +2134,7 @@ Answer with the JSON object.
 
 === a human check passed in Auto: to the driver for step, 3
 --- system, 25742 characters, cached to its end
-[as before, 53 paragraphs of 25742 characters, a095c6abcb4de899: "You are Sid, and do one task for the person who uses you; th" ...]
+[as before, 53 paragraphs of 25742 characters, 2f8e246782c3ecb0: "You are Sid, and do one task for the person who uses you; th" ...]
 
 --- user, 104 characters
 Step 1 of at most 150.
@@ -2172,7 +2172,7 @@ Note: FORMS, for the rest of the run:
 
 === a human check passed in Auto: to the driver for step, 4
 --- system, 25742 characters, cached to its end
-[as before, 53 paragraphs of 25742 characters, a095c6abcb4de899: "You are Sid, and do one task for the person who uses you; th" ...]
+[as before, 53 paragraphs of 25742 characters, 2f8e246782c3ecb0: "You are Sid, and do one task for the person who uses you; th" ...]
 
 --- user, 104 characters
 Step 1 of at most 150.

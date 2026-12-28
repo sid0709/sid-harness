@@ -135,7 +135,7 @@ fn the_skills_a_task_was_given_are_listed_and_a_task_with_none_is_told_nothing_o
         let with = system_prompt(&task, &Profile::default(), &Config::default(), false);
         assert!(with.contains("# Skills") && with.contains("- skill: \"name\""), "{with}");
         assert!(with.contains("- captcha: Read this when a check that they are human"), "{with}");
-        assert!(with.contains("at most 2 in a run") && !with.contains("{{"), "{with}");
+        assert!(with.contains(&format!("at most {} in a run", crate::skill::MAX_READ)) && !with.contains("{{"), "{with}");
     }
 }
 

@@ -278,12 +278,13 @@ impl Agent {
         }
         let mut session = Session::new(task, profile);
         session.files = self.files.clone();
-        // The skills the run is to begin with (`Task::skills_first`), then those the request names (`skill::named`), come with the
-        // first look, with no step spent asking for them.
-        let mut first = session.task.skills_first.clone();
-        for skill in crate::skill::named(&session.task.goal, &session.task.skills) {
-            if !first.contains(&skill.name) {
-                first.push(skill.name.clone());
+        // The skills the request names (`skill::named`), then those the run is to begin with (`Task::skills_first`), come with the
+        // first look, with no step spent asking for them. The person's own word goes before what was made of it: a request for an
+        // Excel file in their drive was read as one for the two services, which left no room for how such a file is made (2026-12-28).
+        let mut first: Vec<String> = crate::skill::named(&session.task.goal, &session.task.skills).into_iter().map(|skill| skill.name.clone()).collect();
+        for name in &session.task.skills_first {
+            if !first.contains(name) {
+                first.push(name.clone());
             }
         }
         for name in first.iter().take(crate::skill::MAX_READ) {
