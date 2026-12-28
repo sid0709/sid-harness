@@ -187,7 +187,7 @@ fn change(ctx: &mut Ctx<'_>, uid: u64, files: &[Named], call: impl Fn(&str, &Val
 }
 
 /// The folder a call names, as Drive shows it: a folder, and not one in the bin.
-fn folder_of(ctx: &mut Ctx<'_>, uid: u64, folder: &Named) -> Result<Value, String> {
+pub(super) fn folder_of(ctx: &mut Ctx<'_>, uid: u64, folder: &Named) -> Result<Value, String> {
     let found = read_one(ctx, uid, &folder.id, ABOUT)?;
     if found["mimeType"] != FOLDER {
         return Err(format!("{} is no folder", found["title"]));
@@ -202,7 +202,7 @@ fn folder_of(ctx: &mut Ctx<'_>, uid: u64, folder: &Named) -> Result<Value, Strin
 pub(super) fn beside(ctx: &mut Ctx<'_>, uid: u64, name: &str, folder: &str, kind: Option<&str>) -> Result<Option<Value>, String> {
     let kind = kind.map(|kind| format!(" and mimeType = {}", query::text(kind))).unwrap_or_default();
     let asked = format!("title = {} and {} in parents and trashed = false{kind}", query::text(name), query::text(folder));
-    let path = format!("/files?q={}&fields={}&maxResults=10&includeItemsFromAllDrives=true&{ANYWHERE}", encode(&asked), encode(&format!("items({ABOUT})")));
+    let path = format!("/files?q={}&fields={}&maxResults=10&includeItemsFromAllDrives=true&{ANYWHERE}", encode(&asked), encode(&format!("items({ABOUT},fileSize)")));
     let reply = SERVICE.ask_all(ctx, uid, &[Call::get(path)])?.pop().unwrap_or_default();
     if !reply.ok() {
         return Err(SERVICE.refusal(ctx, uid, "Google Drive did not look into the folder", &reply));

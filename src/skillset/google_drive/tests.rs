@@ -33,7 +33,7 @@ pub(super) fn drive(kept: &Kept, changes: &Changes) -> FakeSite {
         let query = |name: &str| url.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
         assert_eq!(query("supportsAllDrives").as_deref(), Some("true"), "{url}");
         let body: Value = one["body"].as_str().map_or(Value::Null, |body| serde_json::from_str(body).unwrap());
-        let parts: Vec<String> = url.path().trim_start_matches("/drive/v2internal/files").split('/').filter(|part| !part.is_empty()).map(str::to_string).collect();
+        let parts: Vec<String> = url.path().trim_start_matches("/upload").trim_start_matches("/drive/v2internal/files").split('/').filter(|part| !part.is_empty()).map(str::to_string).collect();
         let mut files = kept.lock().unwrap();
         if method != "GET" {
             changes.lock().unwrap().push(format!("{method} {} {body}", parts.join("/")));
@@ -49,6 +49,11 @@ pub(super) fn drive(kept: &Kept, changes: &Changes) -> FakeSite {
             let id = format!("1NewNewNewNewNew{:05}", files.len());
             let mut new = json!({"id": id, "labels": {"trashed": false}, "ownedByMe": true, "permissions": []});
             body.as_object().unwrap().iter().for_each(|(name, value)| new[name] = value.clone());
+            if let Some(data) = one["file"]["data"].as_str() {
+                assert_eq!(query("uploadType").as_deref(), Some("multipart"));
+                use base64::Engine;
+                new["fileSize"] = json!(base64::engine::general_purpose::STANDARD.decode(data).unwrap().len().to_string());
+            }
             files.push(new);
             return ok(json!({"id": id}));
         };

@@ -3,10 +3,12 @@
 //! row for each file (its id, its folders, its name, its kind, when it was made and changed). A folder's files, My Drive and
 //! the recent files each have such a page, as the account the call names (`/drive/u/N/`). The page of a search comes with no
 //! list, so a search is asked of Drive's service (`google_service.rs`). The same service puts the files in order
-//! (`google_drive/tidy.rs`) and says and changes who a file is shared with (`google_drive/share.rs`). A file is read
-//! with the skill of its kind (Docs, Sheets, Slides); the list gives each its address.
+//! (`google_drive/tidy.rs`), says and changes who a file is shared with (`google_drive/share.rs`), and takes files of the chat, which
+//! gets Drive's (`google_drive/bytes.rs`). A file is read with the skill of its kind (Docs, Sheets, Slides); the list gives each its
+//! address.
 
 mod api;
+mod bytes;
 mod query;
 mod share;
 mod tidy;
@@ -25,10 +27,10 @@ use super::{App, Category, Ctx, Function, Group, SiteSkill};
 pub(super) static SKILL: SiteSkill = SiteSkill {
     name: "google-drive",
     global: "googleDrive",
-    sites: &["https://drive.google.com", "https://clients6.google.com", "https://accounts.google.com"],
+    sites: &["https://drive.google.com", "https://docs.google.com", "https://clients6.google.com", "https://accounts.google.com"],
     pages: &["drive.google.com"],
     sign_in: "https://accounts.google.com/ServiceLogin?service=wise&continue=https://drive.google.com/drive/",
-    changes: Some("move, rename, copy and share your Google Drive files, make folders, and put files in Drive's bin"),
+    changes: Some("add, move, rename, copy and share your Google Drive files, make folders, and put files in Drive's bin"),
     functions: &[
         Function { name: "search", run: search },
         Function { name: "listFolder", run: list_folder },
@@ -43,6 +45,8 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
         Function { name: "restore", run: tidy::restore },
         Function { name: "share", run: share::share },
         Function { name: "unshare", run: share::unshare },
+        Function { name: "upload", run: bytes::upload },
+        Function { name: "download", run: bytes::download },
     ],
     prelude: "",
     app: Some(App {
