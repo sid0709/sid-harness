@@ -30,6 +30,7 @@ pub(crate) use given::own_words;
 /// platform's `Workshop`, which opens the kinds the harness does not, and turns some of them into a page first.
 pub use kind::{FileKind, Shape, extension, of as kind_of};
 pub use markup::{is_same_address, words_of_document as words_of_page};
+pub(crate) use markup::words_of_html;
 pub(crate) use workshop::Nothing;
 pub use workshop::{Document, End, Offers, Program, Ran, Workshop};
 

@@ -86,6 +86,10 @@ impl SessionPort for Through {
         self.0.fetch(call)
     }
 
+    fn fetch_all(&mut self, calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+        self.0.fetch_all(calls)
+    }
+
     fn native(&mut self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
         self.0.native(call)
     }

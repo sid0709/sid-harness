@@ -5875,7 +5875,7 @@ person/skills/captcha/SKILL.md: 2235 characters, 0b65e81b8d4664d0
 person/skills/cloudflare-turnstile/SKILL.md: 1901 characters, 7cbca1be54db011b
 person/skills/docx/SKILL.md: 1547 characters, 51a667014078838f
 person/skills/draft-preview/SKILL.md: 1574 characters, 65c39f92210a458f
-person/skills/gmail/SKILL.md: 7628 characters, 42d85052bd8ffcd9
+person/skills/gmail/SKILL.md: 4606 characters, cc1c84de7bc7ed75
 person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
 person/skills/google-calendar/SKILL.md: 2208 characters, 5d6d2a803a9beb9c
 person/skills/google-docs/SKILL.md: 2194 characters, 6f7a42b37f524bec

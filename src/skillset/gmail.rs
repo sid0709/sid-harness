@@ -1,7 +1,7 @@
 //! google-gmail (`gmail`): the person's Gmail through their own signed-in session. Gmail's lists come from a Gmail page the
-//! platform keeps out of sight for the run (`gmail_page.js` reads the rows it shows for a search); a thread comes whole from
-//! Gmail's print view of it, fetched from that page. No tab opens, and nothing of the session leaves the page. Drafts are
-//! kept and mail is sent the same way (`gmail/write.rs`), with the person's leave; a reply is the person's tab's.
+//! platform keeps out of sight for the run (`gmail_page.js` reads the rows it shows for a search); the mails themselves come
+//! from Gmail's print view (`gmail/read.rs`). No tab opens, and nothing of the session leaves the page. Drafts are kept and
+//! mail is sent on a page out of sight too (`gmail/write.rs`), with the person's leave; a reply is the person's tab's.
 
 use serde_json::{Value, json};
 
@@ -18,6 +18,7 @@ pub(super) static SKILL: SiteSkill = SiteSkill {
     functions: &[
         Function { name: "search", run: search },
         Function { name: "getInbox", run: get_inbox },
+        Function { name: "read", run: read::read },
         Function { name: "getThread", run: get_thread },
         Function { name: "saveDraft", run: write::save_draft },
         Function { name: "send", run: write::send },
@@ -84,14 +85,10 @@ fn list(ctx: &mut Ctx<'_>, uid: u64, query: &str, offset: u64) -> Result<Value, 
     }))
 }
 
-/// `gmail.getThread(uid, threadId, {bodyFormat})`: every message of a thread, whole, its body as Markdown (or the HTML Gmail
-/// gives with `bodyFormat: "raw"`).
+/// `gmail.getThread(uid, threadId)`: every message of one thread, whole, as `gmail.read` gives them.
 fn get_thread(ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
-    let uid = uid(args)?;
-    let thread = thread_id(text_arg(args.get(1), "the threadId")?)?;
-    let raw = args.get(2).and_then(|opts| opts.get("bodyFormat")).and_then(Value::as_str) == Some("raw");
-    let argument = json!({"op": "thread", "uid": uid, "threadId": thread, "bodyFormat": if raw { "raw" } else { "markdown" }});
-    ctx.in_page(ORIGIN, &mailbox(uid), PAGE, argument)
+    let thread = text_arg(args.get(1), "the threadId")?;
+    read::read(ctx, &[json!(uid(args)?), json!({"ids": [thread], "each": u32::MAX, "last": u32::MAX})])
 }
 
 /// A thread's id as Gmail's print view takes it, `thread-f:<decimal>`, from that, from `#thread-f:…`, or from the hex id of
@@ -138,6 +135,7 @@ fn thread_url(_ctx: &mut Ctx<'_>, args: &[Value]) -> Result<Value, String> {
     Ok(json!({ "url": format!("{ORIGIN}/mail/u/{uid}/#all/{number:x}") }))
 }
 
+mod read;
 mod write;
 
 #[cfg(test)]

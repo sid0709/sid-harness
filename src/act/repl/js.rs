@@ -75,6 +75,10 @@ impl Port {
         (self.fetch)(self.data, call)
     }
 
+    pub(crate) fn fetch_all(&self, calls: &[FetchCall]) -> Vec<Result<FetchReply, String>> {
+        (self.batch)(self.data, calls)
+    }
+
     pub(crate) fn native(&self, call: &crate::browse::SkillRequest) -> Result<Value, String> {
         (self.native)(self.data, call)
     }
