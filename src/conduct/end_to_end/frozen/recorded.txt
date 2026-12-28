@@ -5916,8 +5916,8 @@ person/skills/google-accounts/SKILL.md: 1863 characters, a4cb1a29f69d7cf0
 person/skills/google-calendar/SKILL.md: 3863 characters, 4bae5a8fcd51e126
 person/skills/google-docs/SKILL.md: 3225 characters, f77a0666376ba55f
 person/skills/google-drive/SKILL.md: 2274 characters, 0ae7a627a98b6ea8
-person/skills/google-people/SKILL.md: 1248 characters, 6aa5f5545236f240
-person/skills/google-search/SKILL.md: 1391 characters, 3242d0f8afe5a43b
+person/skills/google-people/SKILL.md: 1489 characters, d402b6c9d4360702
+person/skills/google-search/SKILL.md: 1871 characters, cfc6ebf69b9655c3
 person/skills/google-sheets/SKILL.md: 2776 characters, 369c1227bda6f540
 person/skills/google-slides/SKILL.md: 1410 characters, 953d2fad5f90b25b
 person/skills/hcaptcha/SKILL.md: 2112 characters, 207fcd4978f59e94
@@ -5925,7 +5925,7 @@ person/skills/image-generation/SKILL.md: 1262 characters, 5a732bb6ef819cc0
 person/skills/image-search/SKILL.md: 1453 characters, db7d63311d555303
 person/skills/messages/SKILL.md: 1292 characters, c6e10dd920515b13
 person/skills/notification-activation/SKILL.md: 1551 characters, 68a4af372c0715f5
-person/skills/notion/SKILL.md: 2849 characters, 880b356ab1ce6d78
+person/skills/notion/SKILL.md: 3753 characters, 5d7652069f0a93be
 person/skills/onboarding/SKILL.md: 2091 characters, dc6fc766b175b841
 person/skills/password-manager/SKILL.md: 2308 characters, 4334112f693f04d3
 person/skills/password-managers/SKILL.md: 1528 characters, 72dd00c21d429aec
